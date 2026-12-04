@@ -160,6 +160,20 @@ class RoundGeomTest(unittest.TestCase):
         self.assertEqual(build.round_geom({"type": "MultiLineString", "coordinates": []})["coordinates"], [])
 
 
+class MergePointsTest(unittest.TestCase):
+    def test_close_points_join_the_busiest(self):
+        pts = [(4071135, -7396142, 13), (4071136, -7396142, 200), (4071139, -7396145, 5),  # one cluster
+               (4071200, -7396142, 9),  # 65 units away: its own point
+               (4070000, -7300000, 1)]
+        moved = build.merge_points(pts)
+        self.assertEqual(moved, {(4071135, -7396142): (4071136, -7396142), (4071139, -7396145): (4071136, -7396142)})
+
+    def test_ties_and_edges(self):
+        self.assertEqual(build.merge_points([(10, 10, 2), (13, 14, 2)]), {(10, 10): (13, 14)})  # exactly at the limit
+        self.assertEqual(build.merge_points([(10, 10, 2), (14, 10, 2)]), {})  # one unit past it
+        self.assertEqual(build.merge_points([]), {})
+
+
 class BuildSummonsTest(unittest.TestCase):
     """build_summons on the two samples: no plates out, both datasets in, districts assigned."""
 
@@ -203,6 +217,17 @@ class BuildSummonsTest(unittest.TestCase):
         self.assertEqual(row[0], 23)
         self.assertEqual(row[1], 23)
         self.assertEqual(row[2] // 100, 1)
+
+    def test_no_two_map_points_within_the_merge_distance(self):
+        n = self.con.execute(f"""WITH p AS (SELECT DISTINCT lat5, lon5 FROM summons WHERE lat5 IS NOT NULL)
+          SELECT count(*) FROM p a JOIN p b ON (a.lat5, a.lon5) < (b.lat5, b.lon5)
+          AND abs(a.lat5 - b.lat5) <= {build.MERGE_LAT5} AND abs(a.lon5 - b.lon5) <= {build.MERGE_LON5}""").fetchone()[0]
+        self.assertEqual(n, 0)
+
+    def test_map_points_move_a_few_meters_at_most(self):
+        far = self.con.execute("""SELECT max(sqrt(pow((lat5 / 1e5 - latitude) * 111320, 2) + pow((lon5 / 1e5 - longitude) * 84300, 2)))
+          FROM summons WHERE has_geom""").fetchone()[0]
+        self.assertLess(far, 8)
 
     def test_plate_column_in_raw_stops_the_build(self):
         bad = self.tmp / "bad"

@@ -118,6 +118,48 @@ def clean_sql() -> str:
     FROM raw"""
 
 
+# Map points this close (lat5/lon5 units, 1e-5 degrees: about 3.3 m north-south, 3.4 m east-west)
+# are one NYPD point. For the same midblock, NYPD's latitude/longitude for 2018-2021 and for 2022 on
+# often differ by one in the fifth decimal (about a meter), and its x/y feet by a foot or two, which
+# drew two piles with two totals on top of each other (Noel's Williamsburg screenshot, 2026-12-04).
+# x/y alone can't join them: some x/y points carry latitudes hundreds of meters apart in NYPD's data.
+# latitude and longitude stay as published; only the map point (lat5, lon5) moves, at most ~5 m.
+MERGE_LAT5, MERGE_LON5 = 3, 4
+
+
+def merge_points(points: list[tuple[int, int, int]]) -> dict[tuple[int, int], tuple[int, int]]:
+    """Join map points within MERGE_LAT5/MERGE_LON5 of each other (and chains of them) into one,
+    at the point with the most summonses (ties: the larger lat5, then lon5). `points` is
+    (lat5, lon5, count); returns {point: kept point} for the points that move."""
+    parent = {(a, o): (a, o) for a, o, _ in points}
+    count = {(a, o): n for a, o, n in points}
+
+    def find(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    buckets: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for a, o, _ in points:
+        buckets.setdefault((a // (MERGE_LAT5 + 1), o // (MERGE_LON5 + 1)), []).append((a, o))
+    for (ba, bo), ks in buckets.items():
+        near = [k for da in (-1, 0, 1) for do in (-1, 0, 1) for k in buckets.get((ba + da, bo + do), [])]
+        for k in ks:
+            for m in near:
+                if m != k and abs(m[0] - k[0]) <= MERGE_LAT5 and abs(m[1] - k[1]) <= MERGE_LON5:
+                    parent[find(m)] = find(k)
+    groups: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for k in parent:
+        groups.setdefault(find(k), []).append(k)
+    out = {}
+    for ks in groups.values():
+        if len(ks) > 1:
+            keep = max(ks, key=lambda k: (count[k], k))
+            out.update({k: keep for k in ks if k != keep})
+    return out
+
+
 def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     files = {ds: sorted((RAW / ds).glob("part-*.csv")) for ds in (YTD, HIST)}
     files = {k: v for k, v in files.items() if v}
@@ -143,6 +185,14 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
         CASE WHEN has_geom THEN CAST(round(longitude * 1e5) AS INTEGER) END AS lon5,
         {picks}
       FROM s {joins}""")
+    moved = merge_points(con.execute(
+        "SELECT lat5, lon5, count(*) FROM summons WHERE lat5 IS NOT NULL GROUP BY 1, 2").fetchall())
+    if moved:
+        con.execute("CREATE OR REPLACE TEMP TABLE mv (lat5 INTEGER, lon5 INTEGER, to_lat5 INTEGER, to_lon5 INTEGER)")
+        con.executemany("INSERT INTO mv VALUES (?, ?, ?, ?)", [(a, o, b, p) for (a, o), (b, p) in moved.items()])
+        con.execute("""UPDATE summons SET lat5 = mv.to_lat5, lon5 = mv.to_lon5 FROM mv
+          WHERE summons.lat5 = mv.lat5 AND summons.lon5 = mv.lon5""")
+    print(f"map points within {MERGE_LAT5}/{MERGE_LON5} lat5/lon5 units joined: {len(moved):,} moved")
     n, dmin, dmax, mapped = con.execute(
         "SELECT count(*), min(violation_date), max(violation_date), count(*) FILTER (WHERE has_geom) FROM summons").fetchone()
     print(f"summonses {n:,}  dates {dmin} .. {dmax}  mapped {mapped:,}")
@@ -170,7 +220,7 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     return {"rows": n, "mapped": mapped, "min_date": str(dmin), "max_date": str(dmax),
             "min_month": str(dmin)[:7], "max_month": str(dmax)[:7], "years": years, "sizes_mb": sizes,
             "counts": counts, "codes": codes, "commands": commands, "unplaced": unplaced, "summons_sources": sources,
-            "history": HIST in files}
+            "history": HIST in files, "points_merged": len(moved)}
 
 
 def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
