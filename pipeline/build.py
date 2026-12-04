@@ -1,0 +1,266 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["duckdb>=1.1,<3"]
+# ///
+"""
+Build BikeStat's data files from the raw downloads.
+
+Inputs
+  data/raw/57p3-pdcj/part-*.csv      summonses, year to date (fetch_summons.py)
+  data/raw/bme5-7ty4/part-*.csv      summonses, 2018 to last year (optional: without it, YTD only)
+  data/raw/mzxg-pwib/*.geojson       NYC DOT bike routes, Current and Retired (fetch_routes.py)
+  data/reference/boundaries_wkb/     NYC Planning district lines, release 26c (fetch_boundaries.py)
+
+Output (site/static/data/, published with the site, never committed)
+  summons/<year>.parquet   one row per summons; every field NYPD publishes except the plate number
+                           and plate state, plus the districts each point falls in
+  meta.json                dates, counts, codes, sources, what BetaNYC changed
+  boundaries/<type>.geojson district outlines for the map (simplified for drawing only)
+  routes/current.geojson, routes/retired.geojson   bike routes, fewer fields and lighter lines
+
+What BetaNYC changes, in order (also written to meta.json `modified` for the About text):
+  1. Only veh_category BIKE, EBIKE, ESCOOTER, DBIKE, MOPED (filtered on the portal).
+  2. reg_plate_num and reg_state_cd are never downloaded (fetch_summons.py) and, as a second
+     guard, this script stops if either column is in its input.
+  3. A summons in both datasets (same evnt_key) is kept once, the year-to-date copy.
+  4. Points outside New York City's box, or at 0/0, are kept as rows but not mapped.
+  5. Each mapped point is placed in NYC Planning's 26c districts (community district, council,
+     Assembly, Senate, NTA, police precinct). Socrata's computed region columns are not used.
+"""
+import argparse
+import json
+import pathlib
+import sys
+
+import duckdb
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+RAW = ROOT / "data/raw"
+REF = ROOT / "data/reference/boundaries_wkb"
+SITE = ROOT / "site/static/data"
+
+YTD, HIST, ROUTES = "57p3-pdcj", "bme5-7ty4", "mzxg-pwib"
+CATEGORIES = ("BIKE", "EBIKE", "ESCOOTER", "DBIKE", "MOPED")
+PLATES = ("reg_plate_num", "reg_state_cd")
+# New York City's extent with a margin (WGS 84). NYPD codes some summonses with no place at 0/0.
+NYC_BOX = (-74.30, 40.45, -73.65, 40.95)
+
+BOUNDARIES = {
+    # column : (boundary table, SQL cast of identifier)
+    "community_board": ("nyc_community_board", "CAST(identifier AS INTEGER)"),
+    "city_council": ("nyc_city_council", "CAST(identifier AS INTEGER)"),
+    "assembly": ("nyc_assembly", "CAST(identifier AS INTEGER)"),
+    "senate": ("nyc_senate", "CAST(identifier AS INTEGER)"),
+    "neighborhood": ("nyc_neighborhood", "CAST(identifier AS VARCHAR)"),
+    "nypd_precinct": ("nyc_nypd_precinct", "CAST(identifier AS INTEGER)"),
+}
+
+# The fields the map's legend and route popup use (site/src/routes/+page.svelte routePopup).
+ROUTE_PROPS = ["street", "fromstreet", "tostreet", "facilitycl", "ft_facilit", "tf_facilit", "instdate", "ret_date",
+               "grnwy", "gwsystem"]
+# Line simplification for the route files, in degrees (about 1 m in NYC). Changes the drawing only.
+ROUTE_TOLERANCE = 0.00001
+
+
+def assign_sql(points: str, tbl: str, cast: str) -> str:
+    """One district per point (evnt_key, v): inside a polygon first, then on its line; on a tie
+    the lowest cartodb_id. From Crash Mapper's build.py (assign_sql), keyed on evnt_key."""
+    return f"""
+        SELECT c.evnt_key,
+          arg_min({cast}, [CASE WHEN ST_Within(c.geom, t.geom) THEN 0 ELSE 1 END, t.cartodb_id]) AS v
+        FROM {points} c JOIN {tbl} t ON ST_Intersects(c.geom, t.geom) GROUP BY 1"""
+
+
+def load_boundaries(con: duckdb.DuckDBPyConnection) -> None:
+    for tbl, _ in BOUNDARIES.values():
+        con.execute(f"""CREATE OR REPLACE TABLE {tbl} AS
+          SELECT * EXCLUDE (the_geom, cartodb_id), CAST(cartodb_id AS INTEGER) AS cartodb_id,
+                 ST_GeomFromHEXEWKB(the_geom) AS geom
+          FROM read_csv('{REF / (tbl + '.csv')}', all_varchar=true)""")
+
+
+def raw_sql(files: dict[str, list[pathlib.Path]]) -> str:
+    """Both datasets as text, one row per evnt_key (the year-to-date copy wins)."""
+    parts = []
+    for ds, fs in files.items():
+        lst = "[" + ", ".join(f"'{f}'" for f in fs) + "]"
+        rank = 1 if ds == YTD else 0
+        parts.append(f"SELECT *, '{ds}' AS source_dataset, {rank} AS _rank FROM read_csv({lst}, all_varchar=true, header=true, union_by_name=true)")
+    union = " UNION ALL BY NAME ".join(parts)
+    return f"""SELECT * EXCLUDE (_rank) FROM ({union})
+      QUALIFY row_number() OVER (PARTITION BY evnt_key ORDER BY _rank DESC) = 1"""
+
+
+def clean_sql() -> str:
+    """Typed columns, plus year, month and the point. violation_date is a Socrata floating
+    timestamp ("2026-01-01T00:00:00.000"); only its date part is used."""
+    w, s, e, n = NYC_BOX
+    lat, lon = "TRY_CAST(nullif(trim(latitude), '') AS DOUBLE)", "TRY_CAST(nullif(trim(longitude), '') AS DOUBLE)"
+    inbox = f"({lon} BETWEEN {w} AND {e} AND {lat} BETWEEN {s} AND {n})"
+    return f"""
+    SELECT evnt_key,
+      CAST(left(violation_date, 10) AS DATE) AS violation_date,
+      nullif(trim(violation_time), '') AS violation_time,
+      nullif(trim(chg_law_cd), '') AS chg_law_cd,
+      nullif(trim(violation_code), '') AS violation_code,
+      trim(veh_category) AS veh_category,
+      nullif(trim(city_nm), '') AS city_nm,
+      TRY_CAST(nullif(trim(rpt_owning_cmd), '') AS INTEGER) AS rpt_owning_cmd,
+      TRY_CAST(nullif(trim(x_coord_cd), '') AS DOUBLE) AS x_coord_cd,
+      TRY_CAST(nullif(trim(y_coord_cd), '') AS DOUBLE) AS y_coord_cd,
+      {lat} AS latitude, {lon} AS longitude,
+      nullif(trim(juris_cd), '') AS juris_cd,
+      source_dataset,
+      CAST(year(CAST(left(violation_date, 10) AS DATE)) AS INTEGER) AS year,
+      CAST(month(CAST(left(violation_date, 10) AS DATE)) AS INTEGER) AS month,
+      {inbox} AS has_geom,
+      CASE WHEN {inbox} THEN ST_Point({lon}, {lat}) END AS geom
+    FROM raw"""
+
+
+def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
+    files = {ds: sorted((RAW / ds).glob("part-*.csv")) for ds in (YTD, HIST)}
+    files = {k: v for k, v in files.items() if v}
+    if YTD not in files:
+        sys.exit(f"no raw files in {RAW / YTD}; run pipeline/fetch_summons.py first")
+    con.execute(f"CREATE OR REPLACE TABLE raw AS {raw_sql(files)}")
+    cols = {r[0] for r in con.execute("DESCRIBE raw").fetchall()}
+    leaked = [c for c in PLATES if c in cols]
+    if leaked:
+        sys.exit(f"raw input has {leaked}; plates must never be downloaded (fetch_summons.py NEVER)")
+    bad = con.execute(f"SELECT DISTINCT veh_category FROM raw WHERE veh_category NOT IN {CATEGORIES}").fetchall()
+    if bad:
+        sys.exit(f"raw input has other vehicle categories {bad}; the portal filter did not hold")
+    con.execute(f"CREATE OR REPLACE TABLE s AS {clean_sql()}")
+    load_boundaries(con)
+    for col, (tbl, cast) in BOUNDARIES.items():
+        con.execute(f"CREATE OR REPLACE TABLE j_{col} AS {assign_sql('(SELECT * FROM s WHERE geom IS NOT NULL)', tbl, cast)}")
+    joins = " ".join(f"LEFT JOIN j_{c} USING (evnt_key)" for c in BOUNDARIES)
+    picks = ", ".join(f"j_{c}.v AS {c}" for c in BOUNDARIES)
+    con.execute(f"""CREATE OR REPLACE TABLE summons AS
+      SELECT s.* EXCLUDE (geom),
+        CASE WHEN has_geom THEN CAST(round(latitude * 1e5) AS INTEGER) END AS lat5,
+        CASE WHEN has_geom THEN CAST(round(longitude * 1e5) AS INTEGER) END AS lon5,
+        {picks}
+      FROM s {joins}""")
+    n, dmin, dmax, mapped = con.execute(
+        "SELECT count(*), min(violation_date), max(violation_date), count(*) FILTER (WHERE has_geom) FROM summons").fetchone()
+    print(f"summonses {n:,}  dates {dmin} .. {dmax}  mapped {mapped:,}")
+    out = SITE / "summons"
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("*.parquet"):
+        old.unlink()
+    years = [r[0] for r in con.execute("SELECT DISTINCT year FROM summons ORDER BY 1").fetchall()]
+    for y in years:
+        con.execute(f"""COPY (SELECT * FROM summons WHERE year = {y} ORDER BY violation_date, evnt_key)
+          TO '{out / f'{y}.parquet'}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)""")
+    sizes = {y: round((out / f"{y}.parquet").stat().st_size / 1e6, 2) for y in years}
+    print(f"wrote {out}/<year>.parquet: {sizes} MB")
+    counts = {}
+    for y, c, k in con.execute("SELECT year, veh_category, count(*) FROM summons GROUP BY ALL ORDER BY ALL").fetchall():
+        counts.setdefault(str(y), {})[c] = k
+    codes = [{"law": law, "code": code, "n": k} for law, code, k in con.execute(
+        "SELECT coalesce(chg_law_cd, ''), coalesce(violation_code, ''), count(*) FROM summons GROUP BY ALL ORDER BY 3 DESC, 2").fetchall()]
+    commands = [r[0] for r in con.execute("SELECT DISTINCT rpt_owning_cmd FROM summons WHERE rpt_owning_cmd IS NOT NULL ORDER BY 1").fetchall()]
+    unplaced = {c: con.execute(f"SELECT count(*) FROM summons WHERE has_geom AND {c} IS NULL").fetchone()[0] for c in BOUNDARIES}
+    sources = {}
+    for ds in files:
+        rec = json.loads((RAW / ds / "fetch.json").read_text())
+        sources[ds] = {k: rec[k] for k in ("dataset", "name", "rowsUpdatedAt", "rows", "url")}
+    return {"rows": n, "mapped": mapped, "min_date": str(dmin), "max_date": str(dmax),
+            "min_month": str(dmin)[:7], "max_month": str(dmax)[:7], "years": years, "sizes_mb": sizes,
+            "counts": counts, "codes": codes, "commands": commands, "unplaced": unplaced, "summons_sources": sources,
+            "history": HIST in files}
+
+
+def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
+    """Outlines for the map, dissolved by identifier, simplified for drawing (as Crash Mapper)."""
+    bdir = SITE / "boundaries"
+    bdir.mkdir(parents=True, exist_ok=True)
+    for key, (tbl, _) in BOUNDARIES.items():
+        rows = con.execute(f"""
+          WITH u AS (SELECT CAST(identifier AS VARCHAR) AS id, ST_Union_Agg(geom) AS g FROM {tbl} GROUP BY 1)
+          SELECT id, ST_AsGeoJSON(ST_SimplifyPreserveTopology(g, 0.0001)) FROM u ORDER BY 1""").fetchall()
+        fc = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": {"identifier": i}, "geometry": json.loads(g)} for i, g in rows]}
+        (bdir / f"{key}.geojson").write_text(json.dumps(fc, separators=(",", ":")))
+    # Boroughs: the community districts by their first digit (101 -> 1, Manhattan), so a borough on
+    # this map is exactly the community districts in it (sql.js areaWhere).
+    rows = con.execute("""
+      WITH u AS (SELECT CAST(CAST(identifier AS INTEGER) // 100 AS VARCHAR) AS id, ST_Union_Agg(geom) AS g
+                 FROM nyc_community_board GROUP BY 1)
+      SELECT id, ST_AsGeoJSON(ST_SimplifyPreserveTopology(g, 0.0001)) FROM u ORDER BY 1""").fetchall()
+    fc = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"identifier": i}, "geometry": json.loads(g)} for i, g in rows]}
+    (bdir / "borough.geojson").write_text(json.dumps(fc, separators=(",", ":")))
+    print(f"wrote boundaries to {bdir}")
+
+
+def build_routes(con: duckdb.DuckDBPyConnection) -> dict:
+    """Bike routes: the fields the map shows, lines simplified to about 1 m and coordinates rounded
+    to 5 decimals (about 1 m), so the files stay small. Changes the drawing only."""
+    rdir = SITE / "routes"
+    rdir.mkdir(parents=True, exist_ok=True)
+    info = {}
+    for st in ("current", "retired"):
+        src = RAW / ROUTES / f"{st}.geojson"
+        if not src.exists():
+            sys.exit(f"no {src}; run pipeline/fetch_routes.py first")
+        doc = json.loads(src.read_text())
+        feats = []
+        for f in doc["features"]:
+            g = f.get("geometry")
+            if not g:
+                continue
+            p = f.get("properties") or {}
+            feats.append({"type": "Feature", "properties": {k: p.get(k) for k in ROUTE_PROPS if p.get(k) not in (None, "")},
+                          "geometry": g})
+        # Simplify each line in DuckDB, keyed by its position. A line too short to survive the
+        # tolerance (simplified to nothing) keeps its original shape.
+        con.execute("CREATE OR REPLACE TEMP TABLE rin (i INTEGER, g VARCHAR)")
+        con.executemany("INSERT INTO rin VALUES (?, ?)", [(i, json.dumps(f["geometry"])) for i, f in enumerate(feats)])
+        geoms = con.execute(f"""SELECT i, ST_AsGeoJSON(CASE WHEN ST_IsEmpty(s) THEN o ELSE s END) FROM (
+            SELECT i, ST_GeomFromGeoJSON(g) AS o, ST_SimplifyPreserveTopology(ST_GeomFromGeoJSON(g), {ROUTE_TOLERANCE}) AS s
+            FROM rin) ORDER BY i""").fetchall()
+        if [i for i, _ in geoms] != list(range(len(feats))):
+            sys.exit(f"routes {st}: {len(geoms)} shapes back for {len(feats)} features")
+        out = [{"type": "Feature", "properties": f["properties"], "geometry": round_geom(json.loads(g))}
+               for f, (_, g) in zip(feats, geoms)]
+        path = rdir / f"{st}.geojson"
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": out}, separators=(",", ":")))
+        info[st] = {"features": len(out), "fields": ROUTE_PROPS, "dropped_no_geometry": len(doc["features"]) - len(feats),
+                    "mb": round(path.stat().st_size / 1e6, 2)}
+    rec = json.loads((RAW / ROUTES / "fetch.json").read_text())
+    print(f"wrote routes: {info}")
+    return {**{k: rec[k] for k in ("dataset", "name", "rowsUpdatedAt", "url")}, "files": info,
+            "tolerance_deg": ROUTE_TOLERANCE}
+
+
+def round_geom(g: dict, nd: int = 5) -> dict:
+    def r(c):
+        if not c:
+            return c
+        return [round(c[0], nd), round(c[1], nd)] if isinstance(c[0], (int, float)) else [r(x) for x in c]
+    return {"type": g["type"], "coordinates": r(g["coordinates"])}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.parse_args()
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial;")
+    SITE.mkdir(parents=True, exist_ok=True)
+    meta = build_summons(con)
+    build_boundaries(con)
+    meta["routes"] = build_routes(con)
+    bnd = json.loads((REF / "boundaries.json").read_text())
+    meta["boundaries"] = {"release": bnd["release"], "publisher": bnd["publisher"],
+                          "datasets": {k.removeprefix("nyc_"): v["dataset"] for k, v in bnd["layers"].items()},
+                          "jia_names": bnd.get("jia_names", {})}
+    meta["categories"] = list(CATEGORIES)
+    (SITE / "meta.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
+    print(f"wrote {SITE / 'meta.json'}")
+
+
+if __name__ == "__main__":
+    main()
