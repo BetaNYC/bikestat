@@ -1,8 +1,8 @@
 // The context layer (epic #5): cyclist deaths (#2) and ghost bikes (#3) as one layer, drawn over the
 // summonses to compare by eye. No correlation numbers (#4, as Crash Mapper's "Illegal parking (311)"
 // layer). Noel, 2026-12-04: one switch and one legend entry; a linked crash and ghost bike read as
-// one place; the layer is independent of the summons filters (dates, vehicle types, codes) and
-// shows every death from 2012 on and every ghost bike. It follows the area filter only.
+// one place. Noel, about 16:00: the layer is fully independent of every filter (dates, vehicle
+// types, codes and areas) and always shows every located death from 2012 on and every ghost bike.
 // Pure functions, tested in tests/context.test.mjs; the page (+page.svelte) draws what they return.
 //
 // Data (pipeline/context.py, written by build.py):
@@ -12,13 +12,11 @@
 //   data/context/ghost_bikes.geojson      OpenStreetMap nodes and ways tagged memorial=ghost_bike,
 //     tags as published under `tags`, osm_type, osm_id, the district ids, and `crash_link`
 //   (c) OpenStreetMap contributors, ODbL (ghost_bikes.LICENSE.txt beside it).
-import { GEOS } from './sql.js';
-
 /** The two kinds of point in the one layer. */
 export const KINDS = /** @type {const} */ (['deaths', 'ghosts']);
 export const LAYER_LABEL = 'Cyclist deaths and ghost bikes';
 /** What the layer follows, said the same way in the switch hint, legend and About. */
-export const LAYER_SCOPE = 'Shows every record (crashes from 2012 on), whatever the dates, vehicle types and codes set for the summonses. Only the area filter applies.';
+export const LAYER_SCOPE = 'Always shows every located crash (2012 on) and every ghost bike: the layer ignores every filter, areas included.';
 
 /**
  * Red is for the context layers only (Noel, 2026-12-04): no summons category uses it
@@ -57,27 +55,12 @@ export function readLayer(value) {
 /** The `ctx` value: '1' when on, '' when off. */
 export const writeLayer = (on) => (on ? '1' : '');
 
-/** True when a feature's district ids put it in the picked area (sql.js areaWhere, in JS). */
-export function inArea(p, geo, id) {
-	if (!id || geo === 'citywide' || !GEOS.includes(geo)) return true;
-	if (geo === 'borough') return Math.floor(+p.community_board / 100) === +id;
-	if (geo === 'neighborhood') return p.neighborhood === id;
-	return p[geo] != null && +p[geo] === +id;
-}
-
 /**
- * The features to draw under the filter `f` (state.js): the area only; dates, vehicle types and
- * codes are the summonses' and do not apply. Each feature gets `k`, its place in the full
- * collection, so a click finds the original.
+ * The features to draw: all of them. No filter applies, not even the area (Noel, 2026-12-04).
+ * Each feature gets `k`, its place in the full collection, so a click finds the original.
  */
-export function visible(fc, kind, f) {
-	const out = [];
-	(fc?.features ?? []).forEach((x, k) => {
-		const p = x.properties;
-		if (!inArea(p, f.geo, f.identifier)) return;
-		out.push({ type: 'Feature', geometry: x.geometry, properties: { k, kind } });
-	});
-	return { type: 'FeatureCollection', features: out };
+export function visible(fc, kind) {
+	return { type: 'FeatureCollection', features: (fc?.features ?? []).map((x, k) => ({ type: 'Feature', geometry: x.geometry, properties: { k, kind } })) };
 }
 
 /** The OSM key a ghost bike is linked by ("node/123"). */

@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import * as X from '../src/lib/context.js';
 import { lighten, LIGHTEN_FILL } from '../src/lib/basemap.js';
 
-const f = (over = {}) => ({ startDate: '2020-01', endDate: '2020-12', geo: 'citywide', identifier: '', ...over });
 const death = (id, ym, lon, lat, extra = {}) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] },
 	properties: { collision_id: id, ym, crash_date: `${String(ym).slice(0, 4)}-${String(ym).slice(4)}-07`, community_board: 301,
 		city_council: 33, neighborhood: 'Williamsburg', ...extra } });
@@ -22,47 +21,29 @@ test('one layer in the link: ctx=1, and older ctx=deaths,ghosts links still turn
 	assert.equal(X.LAYER_LABEL, 'Cyclist deaths and ghost bikes');
 });
 
-test('area: borough, numbered districts and neighborhoods, as the summons filter', () => {
-	const p = { community_board: 301, city_council: 33, neighborhood: 'Williamsburg' };
-	assert.ok(X.inArea(p, 'citywide', ''));
-	assert.ok(X.inArea(p, 'borough', '3'));
-	assert.ok(!X.inArea(p, 'borough', '1'));
-	assert.ok(X.inArea(p, 'city_council', '33'));
-	assert.ok(!X.inArea(p, 'city_council', '34'));
-	assert.ok(X.inArea(p, 'neighborhood', 'Williamsburg'));
-	assert.ok(!X.inArea({}, 'nypd_precinct', '90'), 'a point in no precinct is not in any');
-	assert.ok(X.inArea(p, 'city_council', ''), 'a type with no area picked shows all');
-});
-
-test('the layer ignores the summons dates, vehicle types and codes, and follows the area', () => {
+test('the layer ignores every filter: dates, vehicle types, codes and areas', () => {
 	const deaths = { features: [death('a', 202003, -73.95, 40.71), death('b', 201207, -73.95, 40.71), death('c', 202005, -73.9, 40.7, { community_board: 101, city_council: 1 })] };
-	const shown = X.visible(deaths, 'deaths', f({ geo: 'borough', identifier: '3' }));
-	assert.deepEqual(shown.features.map((x) => x.properties.k), [0, 1]);
-	// months that hold none of them, one vehicle type and one code: every death still shows
-	const narrow = f({ startDate: '2026-01', endDate: '2026-01', vehicles: { BIKE: true }, code: 'NYC 406B1' });
-	assert.equal(X.visible(deaths, 'deaths', narrow).features.length, 3);
+	assert.deepEqual(X.visible(deaths, 'deaths').features.map((x) => x.properties), [{ k: 0, kind: 'deaths' }, { k: 1, kind: 'deaths' }, { k: 2, kind: 'deaths' }]);
+	// visible() takes no filter at all, so nothing the summons filters hold can narrow it
+	assert.equal(X.visible.length, 2);
 	const ghosts = { features: [ghost(1, -73.95, 40.71), ghost(2, -73.9, 40.7, { community_board: 101, city_council: 1 })] };
-	assert.deepEqual(X.visible(ghosts, 'ghosts', f({ startDate: '2026-01', endDate: '2026-01', geo: 'city_council', identifier: '1' }))
-		.features.map((x) => x.properties.k), [1]);
+	assert.equal(X.visible(ghosts, 'ghosts').features.length, 2);
+	assert.match(X.LAYER_SCOPE, /ignores every filter, areas included/);
 });
 
 test('a link line only when both ends are drawn', () => {
 	const link = { ghost: 'node/7', method: 'nearby', distance_m: 20, days_apart: 3, crash_candidates: 1 };
 	const deaths = { features: [death('a', 202003, -73.95, 40.71, { ghost_link: link }), death('b', 202004, -73.9, 40.7)] };
 	const ghosts = { features: [ghost(7, -73.9502, 40.7101)] };
-	const lines = X.linkLines(deaths, ghosts, X.visible(deaths, 'deaths', f()), X.visible(ghosts, 'ghosts', f()));
+	const lines = X.linkLines(deaths, ghosts, X.visible(deaths, 'deaths'), X.visible(ghosts, 'ghosts'));
 	assert.equal(lines.features.length, 1);
 	assert.deepEqual(lines.features[0].geometry.coordinates, [[-73.95, 40.71], [-73.9502, 40.7101]]);
-	assert.equal(X.linkLines(deaths, ghosts, X.visible(deaths, 'deaths', f()), { features: [] }).features.length, 0);
+	assert.equal(X.linkLines(deaths, ghosts, X.visible(deaths, 'deaths'), { features: [] }).features.length, 0);
 	// one place: a circle at the pair's middle, keyed to the crash
-	const { places } = X.linkedPlaces(deaths, ghosts, X.visible(deaths, 'deaths', f()), X.visible(ghosts, 'ghosts', f()));
+	const { places } = X.linkedPlaces(deaths, ghosts, X.visible(deaths, 'deaths'), X.visible(ghosts, 'ghosts'));
 	assert.equal(places.features.length, 1);
 	assert.deepEqual(places.features[0].properties, { k: 0, kind: 'deaths', method: 'nearby' });
 	assert.deepEqual(places.features[0].geometry.coordinates.map((c) => +c.toFixed(5)), [-73.9501, 40.71005]);
-	// a pair split by the area filter is not drawn as one place
-	const away = { features: [ghost(7, -73.9502, 40.7101, { community_board: 101 })] };
-	assert.equal(X.linkedPlaces(deaths, away, X.visible(deaths, 'deaths', f({ geo: 'borough', identifier: '3' })),
-		X.visible(away, 'ghosts', f({ geo: 'borough', identifier: '3' }))).places.features.length, 0);
 });
 
 const CRASH = { crash_date: '2020-09-07', crash_time: '9:05', on_street_name: 'WILLIAMSBURG STREET EAST', cross_street_name: 'WYTHE AVENUE',
