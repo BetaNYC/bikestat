@@ -26,8 +26,12 @@
 
 		<h3>Where each point is</h3>
 		<p>NYPD gives each summons the midblock point of the street segment where it was issued, not the exact spot.
-			Many summonses on the same block share one point, so the map draws one circle per point, sized by count.
-			Zoomed out, nearby points are added up in a grid.</p>
+			Many summonses on the same block share one point. Zoomed out, the map adds up nearby summonses in a grid of circles.
+			Zoomed in, it draws one chip per summons, piled at its point and colored by vehicle type. A pile stops at 12 chips
+			with the total written above; past 12, the chips show the point's mix of vehicle types in proportion.</p>
+		<p>Press <strong>3D</strong> (or tilt the map) and the piles stand up as columns of discs, one disc per summons, that you
+			can turn and look across. Press <strong>2D</strong> to lay them flat again. When a view holds too many summonses to pile
+			up, the map shows the grid and asks you to zoom in or pick fewer months.</p>
 
 		<h3>Sources</h3>
 		<ul>

@@ -72,9 +72,6 @@ export const codeListSQL = (p) => `SELECT chg_law_cd AS law, violation_code AS c
 const COS_NYC = Math.cos((40.7 * Math.PI) / 180);
 /** Grid cell width in screen pixels. */
 export const CELL_PX = 36;
-/** From this zoom, one circle per point; with an area picked, from AREA_POINT_ZOOM. */
-export const POINT_ZOOM = 14;
-export const AREA_POINT_ZOOM = 13;
 export const R_MIN = 3;
 export const R_MAX = 20;
 
@@ -96,8 +93,6 @@ export function padBox([[w, s], [e, n]], f = 0.5) {
 
 export const boxInside = (a, b) => a[0][0] >= b[0][0] && a[0][1] >= b[0][1] && a[1][0] <= b[1][0] && a[1][1] <= b[1][1];
 
-export const usePoints = (zoom, areaPicked) => zoom >= (areaPicked ? AREA_POINT_ZOOM : POINT_ZOOM);
-
 /** Grid cells in a box: count, and the count-weighted center of each cell. */
 export function gridSQL(p, [dx, dy], box) {
 	return `SELECT CAST(COUNT(*) AS DOUBLE) AS n, avg(lon5) / 1e5 AS lon, avg(lat5) / 1e5 AS lat
@@ -109,16 +104,6 @@ export function gridSQL(p, [dx, dy], box) {
 export function gridMaxSQL(p, [dx, dy]) {
 	return `SELECT CAST(max(s) AS DOUBLE) AS max FROM (SELECT COUNT(*) AS s FROM ${T} WHERE ${where(p)} AND has_geom
     GROUP BY floor(lon5 / ${dx}), floor(lat5 / ${dy}))`;
-}
-
-/** One row per point (NYPD's midblock spot) in a box. */
-export function pointsSQL(p, box) {
-	return `SELECT lat5, lon5, lat5 / 1e5 AS lat, lon5 / 1e5 AS lon, CAST(COUNT(*) AS DOUBLE) AS n
-    FROM ${T} WHERE ${where(p)} AND has_geom ${bboxWhere(box)} GROUP BY lat5, lon5`;
-}
-
-export function pointsMaxSQL(p) {
-	return `SELECT CAST(max(s) AS DOUBLE) AS max FROM (SELECT COUNT(*) AS s FROM ${T} WHERE ${where(p)} AND has_geom GROUP BY lat5, lon5)`;
 }
 
 /** What one tapped point holds, for the popup. */

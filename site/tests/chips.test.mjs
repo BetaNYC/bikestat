@@ -1,0 +1,166 @@
+// Chips, 3D discs and the grid/stack choice (src/lib/chips.js). Ported from Crash Mapper's
+// tests/parking.test.mjs, with tests for the category colors and the per-category mix.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as C from '../src/lib/chips.js';
+import { CATEGORIES } from '../src/lib/sql.js';
+import { CATEGORY, FACILITY } from '../src/lib/labels.js';
+
+test('mode: grid zoomed out, chips zoomed in while they fit, grid again (dense) when they do not', () => {
+	assert.equal(C.chooseMode({ zoom: 12, areaPicked: false, chips: null }), 'grid');
+	assert.equal(C.chooseMode({ zoom: C.CHIP_ZOOM - 0.01, areaPicked: false, chips: 10 }), 'grid');
+	assert.equal(C.chooseMode({ zoom: C.CHIP_ZOOM, areaPicked: false, chips: C.CHIP_LIMIT }), 'stacks');
+	assert.equal(C.chooseMode({ zoom: 17, areaPicked: false, chips: C.CHIP_LIMIT + 1 }), 'dense');
+	assert.equal(C.chooseMode({ zoom: C.AREA_CHIP_ZOOM, areaPicked: true, chips: 500 }), 'stacks');
+	assert.equal(C.chooseMode({ zoom: C.AREA_CHIP_ZOOM - 0.5, areaPicked: true, chips: 500 }), 'grid');
+	assert.equal(C.needsChipCount(C.AREA_CHIP_ZOOM, true), true);
+	assert.equal(C.needsChipCount(C.AREA_CHIP_ZOOM, false), false);
+});
+
+test('mixChips: one chip per summons up to the cap, in category order from the bottom', () => {
+	assert.deepEqual(C.mixChips({ MOPED: 1, BIKE: 2 }), ['BIKE', 'BIKE', 'MOPED']);
+	assert.deepEqual(C.mixChips({}), []);
+	assert.equal(C.mixChips({ EBIKE: C.STACK_CAP }).length, C.STACK_CAP);
+});
+
+test('mixChips: past the cap, the chips are shared in proportion and a rare category keeps one', () => {
+	const m = C.mixChips({ BIKE: 300, EBIKE: 100, MOPED: 2 });
+	assert.equal(m.length, C.STACK_CAP);
+	const k = (c) => m.filter((x) => x === c).length;
+	assert.equal(k('MOPED'), 1); // 2 of 402 would round to 0
+	assert.ok(k('BIKE') >= 8 && k('BIKE') <= 9, `${k('BIKE')} bike chips`);
+	assert.ok(k('EBIKE') >= 2 && k('EBIKE') <= 3);
+	// every category present, five on a cap of 12
+	const all = C.mixChips(Object.fromEntries(CATEGORIES.map((c, i) => [c, 1000 * (i + 1)])));
+	assert.equal(all.length, C.STACK_CAP);
+	for (const c of CATEGORIES) assert.ok(all.includes(c), c);
+	// a small cap with more categories than chips: the biggest win, never over the cap
+	assert.equal(C.mixChips({ BIKE: 50, EBIKE: 40, ESCOOTER: 30, DBIKE: 20, MOPED: 10 }, 3).length, 3);
+	// the order is the same in every pile, so the bands line up across the map
+	const order = (a) => a.map((c) => CATEGORIES.indexOf(c));
+	assert.deepEqual(order(m), [...order(m)].sort((a, b) => a - b));
+});
+
+test('stackChips: levels from the bottom, each chip its category, `k` its row', () => {
+	const rows = [{ lon: -73.9, lat: 40.7, n: 3, BIKE: 2, EBIKE: 1 }, { lon: -73.8, lat: 40.6, n: 40, MOPED: 40 }];
+	const fc = C.stackChips(rows);
+	assert.deepEqual(fc.features.slice(0, 3).map((f) => [f.properties.i, f.properties.c]), [[0, 'BIKE'], [1, 'BIKE'], [2, 'EBIKE']]);
+	const big = fc.features.filter((f) => f.properties.k === 1);
+	assert.equal(big.length, C.STACK_CAP);
+	assert.equal(big.at(-1).properties.i, C.STACK_CAP - 1);
+	assert.equal(big[0].properties.n, 40);
+});
+
+test('tilt: 3D at TILT_ON, flat at TILT_OFF, no flicker in between; the button tilts past TILT_ON', () => {
+	assert.equal(C.chipView(0), 'flat');
+	assert.equal(C.chipView(C.TILT_ON), '3d');
+	assert.equal(C.chipView(C.TILT_OFF), 'flat');
+	const mid = (C.TILT_ON + C.TILT_OFF) / 2;
+	assert.equal(C.chipView(mid, '3d'), '3d');
+	assert.equal(C.chipView(mid, 'flat'), 'flat');
+	assert.ok(C.TILT_3D > C.TILT_ON && C.TILT_3D <= 60); // MapLibre's default maxPitch is 60
+});
+
+test('discs: sizes follow the zoom, so a tilted column looks about as tall as a flat stack', () => {
+	assert.ok(Math.abs(C.metersPerPixel(15) - 1.81) < 0.01);
+	const d = C.discSize(16);
+	assert.ok(Math.abs(d.step - (d.h + d.gap)) < 1e-9);
+	const columnPx = (C.STACK_CAP * d.step) / C.metersPerPixel(16);
+	assert.equal(Math.round(columnPx), C.STACK_CAP * (C.DISC_HEIGHT_PX + C.DISC_GAP_PX));
+	const flat = C.STACK_CAP * C.STACK_STEP_PX;
+	assert.ok(columnPx >= flat && columnPx * Math.sin((55 * Math.PI) / 180) <= flat * 1.05);
+	assert.ok(C.columnTop(16) > C.STACK_CAP * d.step);
+});
+
+test('discRing: a closed circle of DISC_SIDES points, r meters from the point', () => {
+	const ring = C.discRing(-73.9365, 40.7969, 10);
+	assert.equal(ring.length, C.DISC_SIDES + 1);
+	assert.deepEqual(ring[0], ring.at(-1));
+	const m = (a) => Math.hypot((a[0] + 73.9365) * 111320 * Math.cos((40.7969 * Math.PI) / 180), (a[1] - 40.7969) * 111320);
+	for (const pt of ring) assert.ok(Math.abs(m(pt) - 10) < 0.01);
+});
+
+test('stackDiscs: one disc per chip from the street up, with gaps, colored like the flat chips', () => {
+	const rows = [{ lon: -73.9, lat: 40.7, n: 3, ESCOOTER: 3 }, { lon: -73.8, lat: 40.6, n: 17, BIKE: 10, EBIKE: 7 }];
+	const fc = C.stackDiscs(rows, 16);
+	assert.equal(fc.features.length, 3 + C.STACK_CAP);
+	const col = fc.features.filter((f) => f.properties.k === 1);
+	const { h, step } = C.discSize(16);
+	col.forEach((f, i) => {
+		assert.equal(f.geometry.type, 'Polygon');
+		assert.equal(f.properties.i, i);
+		assert.ok(Math.abs(f.properties.b - i * step) < 0.01);
+		assert.ok(Math.abs(f.properties.h - (i * step + h)) < 0.01);
+		if (i) assert.ok(f.properties.b > col[i - 1].properties.h);
+	});
+	assert.deepEqual(col.map((f) => f.properties.c), C.stackChips([rows[1]]).features.map((f) => f.properties.c));
+});
+
+test('SQL: chip count caps each point, the stack query counts each category', () => {
+	const p = { startDate: '2026-08', endDate: '2026-09', geo: 'citywide', identifier: '', code: 'NYCTRR 406B1',
+		vehicles: Object.fromEntries(CATEGORIES.map((c) => [c, true])) };
+	const box = [[-73.95, 40.79], [-73.92, 40.80]];
+	assert.match(C.chipCountSQL(p, box), /LEAST\(t, 12\)/);
+	assert.match(C.chipCountSQL(p, box), /has_geom AND lon5 BETWEEN/);
+	const s = C.stackPointsSQL(p, box);
+	for (const c of CATEGORIES) assert.match(s, new RegExp(`veh_category = '${c}'\\) AS DOUBLE\\) AS "${c}"`));
+	assert.match(s, /406B1/);
+	assert.doesNotMatch(s, /plate/);
+});
+
+test('colorExpr matches the legend colors', () => {
+	const e = C.colorExpr();
+	for (const c of CATEGORIES) assert.equal(e[e.indexOf(c) + 1], CATEGORY[c].color);
+});
+
+// ---- colors: WCAG 2.2 SC 1.4.11 asks 3:1 for graphical objects against what is next to them.
+const lum = (hex) => {
+	const [r, g, b] = hex.match(/\w\w/g).map((h) => parseInt(h, 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+// The fills under the points, read from the live styles 2026-12-04 (map.getStyle() in the page):
+// NYC OTI NYC_Basemap_v3: Land_NYC #F5F0EA, Roadbed #EDECEB, Sidewalk #CCC9C4, Building #DCDBDA,
+// Parking Lots #BFBDB8, Parks #96A797, water #88A9BC. OpenFreeMap positron: background
+// rgb(242,243,240), residential rgb(234,234,230), water rgb(194,200,202).
+const STREET = ['#f5f0ea', '#edeceb', '#ccc9c4', '#dcdbda', '#bfbdb8', '#f2f3f0', '#eaeae6'];
+const PARK_WATER = ['#96a797', '#88a9bc', '#c2c8ca'];
+
+test('flat chips: each category color reaches 3:1 on every basemap fill, and the white edge sets it off the routes', () => {
+	for (const c of CATEGORIES) {
+		for (const bg of [...STREET, ...PARK_WATER]) {
+			const k = contrast(C.chipColor(c), bg);
+			assert.ok(k >= 3, `${c} chip on ${bg}: ${k.toFixed(2)}`);
+		}
+		// against the darkest route line the chip color alone is close; its white edge is what reads
+		for (const r of Object.values(FACILITY).map((x) => x.color)) assert.ok(contrast(C.CHIP_EDGE, r) >= 3, `edge vs route ${r}`);
+	}
+});
+
+test('3D discs: every lit face reaches 3:1 on the street fills NYPD points sit on', () => {
+	for (const c of CATEGORIES) {
+		const top = C.shade(C.chipColor(c), 0.996);
+		for (const bg of STREET) {
+			assert.ok(contrast(top, bg) >= 3, `${c} disc top ${top} on ${bg}: ${contrast(top, bg).toFixed(2)}`);
+			for (const dot of [0, 0.3, 0.575]) {
+				const side = C.shade(C.chipColor(c), dot);
+				assert.ok(contrast(side, bg) >= 3, `${c} disc side ${side} on ${bg}`);
+			}
+		}
+	}
+	assert.equal(C.shade('#808080', 0), '#444444');
+	assert.equal(C.shade('#808080', 1), '#888888');
+});
+
+test('grid circles: the edge reaches 3:1 on every basemap fill', () => {
+	for (const bg of [...STREET, ...PARK_WATER]) assert.ok(contrast(C.GRID_EDGE, bg) >= 3, bg);
+});
+
+test('labels: a font each basemap serves, and plain notes for each mode', () => {
+	assert.deepEqual(C.labelFont('city'), ['Source Sans Pro Bold']);
+	assert.deepEqual(C.labelFont('fallback'), ['Noto Sans Bold']);
+	assert.match(C.drawNote('grid'), /Zoom in/);
+	assert.match(C.drawNote('dense', 'flat', 4200), /4,200 NYPD points.*fewer months/);
+	assert.match(C.drawNote('stacks', 'flat'), /one summons.*Press 3D/);
+	assert.match(C.drawNote('stacks', '3d'), /press 2D/);
+});

@@ -45,12 +45,6 @@ test('cellSize: square-ish cells that halve with each zoom', () => {
 	assert.ok(Math.abs(a / c - 2) < 0.01);
 });
 
-test('usePoints: one circle per point from zoom 14, or 13 with an area picked', () => {
-	assert.equal(S.usePoints(13.9, false), false);
-	assert.equal(S.usePoints(14, false), true);
-	assert.equal(S.usePoints(13, true), true);
-});
-
 test('radius: area grows with count, from R_MIN to R_MAX', () => {
 	assert.equal(S.radius(1, 100), S.R_MIN);
 	assert.equal(S.radius(100, 100), S.R_MAX);

@@ -1,0 +1,239 @@
+// How the summonses are drawn: a grid zoomed out, stacked chips zoomed in, and 3D discs when the
+// map is tilted. Ported from Crash Mapper's illegal parking layer (BetaNYC/crash-mapper-nyc,
+// site/src/lib/parking.js, read from origin/main 2026-12-04), which takes its stacked chips from
+// SLAM v2 (site/src/lib/c311Display.js). What changed here: chips are colored by vehicle category,
+// and each row is one summons (no `n` column to add up).
+//
+// - Zoomed out: GRID. Summonses added up in square cells CELL_PX wide (sql.js gridSQL), one
+//   circle per cell, area by count.
+// - Zoomed in: STACKS. One chip per summons, piled straight up at its NYPD midblock point,
+//   STACK_STEP_PX screen pixels apart, stopping at STACK_CAP with the total written above. From
+//   CHIP_ZOOM on (AREA_CHIP_ZOOM with an area picked), while the chips in and around the view stay
+//   at or under CHIP_LIMIT.
+// - Zoomed in and TILTED (pitch at or above TILT_ON): the same stacks as real 3D discs, one disc
+//   per summons, extruded off the street with a fill-extrusion layer and a small gap between them,
+//   so a busy point grows a column. Flat again at or below TILT_OFF.
+// - Zoomed in with too many chips (long date ranges, or an area picked at zoom 14): DENSE, drawn
+//   as the grid, with a note to zoom in or pick fewer months.
+//
+// Measured on this data, 2026-12-04 (pipeline/build.py output; DuckDB over the per-year Parquet):
+// 2026 citywide is 46,774 summonses at 7,351 points; the busiest point has 680 (Harlem River
+// Drive area, precinct 25). The busiest zoom-15 desktop view with its padding holds 2,346 chips
+// for 2026, 2,917 for 2025-2026 and 8,195 for every year since 2018, all under CHIP_LIMIT. Around
+// 2nd Ave and E 116 St at zoom 15: 1,334 chips at 265 points for 2026, 35 chips at 8 points for
+// NYCTRR 406B1 in Aug-Sep 2026. Frame times: README "What it does" and the engineering journal.
+//
+// MapLibre properties used, checked against the style spec shipped with maplibre-gl 6.21.0
+// (node_modules/@maplibre/maplibre-gl-style-spec/dist/latest.json): fill-extrusion-color, -base,
+// -height and -opacity are data-driven (meters for base and height); symbol-height-offset is a
+// data-driven layout property, "the height above the anchor, in meters, at which the symbol is placed".
+import { CATEGORIES, T, where, bboxWhere } from './sql.js';
+import { CATEGORY } from './labels.js';
+
+/** Chips, in screen pixels, so a stack keeps its height at every zoom (SLAM's sizes). */
+export const STACK_CAP = 12;
+export const STACK_STEP_PX = 3;
+export const CHIP_RADIUS = 3.5;
+
+/** Zoom from which chips are drawn. At 15 a pixel is about 1.8 m in NYC, so NYPD's midblock
+ * points (usually a block apart) sit tens of pixels apart and their piles stay separate. */
+export const CHIP_ZOOM = 15;
+/** With an area picked, chips from this zoom on. */
+export const AREA_CHIP_ZOOM = 14;
+/** Most chips drawn at once (Crash Mapper: 15,000 kept panning at 60 fps on desktop and phone). */
+export const CHIP_LIMIT = 15000;
+
+/** Grid circles: a neutral blue-gray, so they never read as one vehicle category. */
+export const GRID_COLOR = '#455a64';
+export const GRID_EDGE = '#263238';
+export const GRID_OPACITY = 0.55;
+/** The white edge keeps stacked chips apart (SLAM), and sets them off the green route lines. */
+export const CHIP_EDGE = '#ffffff';
+/** The totals above full stacks. */
+export const LABEL_COLOR = '#1f1f1f';
+
+/** Chip color for a category: the same colors as the legend and the totals' bars (labels.js). */
+export const chipColor = (c) => CATEGORY[c]?.color ?? '#222222';
+
+/** MapLibre expression: a chip or disc's color from its category `c`. */
+export function colorExpr() {
+	/** @type {any[]} */
+	const e = ['match', ['get', 'c']];
+	for (const c of CATEGORIES) e.push(c, chipColor(c));
+	e.push('#222222');
+	return e;
+}
+
+// ---- tilt and discs
+
+/** Tilt (degrees) at or above which chips stand up as 3D discs, and at or below which they lie flat
+ * again; two numbers so a map held near the line does not flicker. MapLibre tilts to 60. */
+export const TILT_ON = 10;
+export const TILT_OFF = 5;
+/** The 3D button tilts to this. */
+export const TILT_3D = 60;
+
+/** '3d' or 'flat' for a pitch, given what is shown now. */
+export function chipView(pitch, now = 'flat') {
+	if (pitch >= TILT_ON) return '3d';
+	if (pitch <= TILT_OFF) return 'flat';
+	return now;
+}
+
+const COS_NYC = Math.cos((40.7 * Math.PI) / 180);
+
+/** Meters per screen pixel at a zoom, in NYC: MapLibre's world is 512 px wide at zoom 0. */
+export function metersPerPixel(zoom) {
+	return (40075016.686 * COS_NYC) / (512 * 2 ** zoom);
+}
+
+/** Disc sizes in screen pixels at the zoom they are built for (Crash Mapper's: 10 px across, 2 px
+ * thick, 1.5 px gap, so a full column is 42 px tall), turned into meters. Rebuilt when the zoom
+ * moves by DISC_REBUILD_ZOOM. */
+export const DISC_RADIUS_PX = 5;
+export const DISC_HEIGHT_PX = 2;
+export const DISC_GAP_PX = 1.5;
+export const DISC_SIDES = 16;
+export const DISC_REBUILD_ZOOM = 0.5;
+
+/** {r, h, gap, step} in meters for discs built at `zoom`. */
+export function discSize(zoom) {
+	const m = metersPerPixel(zoom);
+	return { r: DISC_RADIUS_PX * m, h: DISC_HEIGHT_PX * m, gap: DISC_GAP_PX * m, step: (DISC_HEIGHT_PX + DISC_GAP_PX) * m };
+}
+
+/** A closed ring of `sides` points, radius `r` meters around [lon, lat]. */
+export function discRing(lon, lat, r, sides = DISC_SIDES) {
+	const dLat = r / 111320;
+	const dLon = dLat / Math.cos((lat * Math.PI) / 180);
+	const ring = [];
+	for (let j = 0; j < sides; j++) {
+		const a = (2 * Math.PI * j) / sides;
+		ring.push([lon + dLon * Math.cos(a), lat + dLat * Math.sin(a)]);
+	}
+	ring.push(ring[0]);
+	return ring;
+}
+
+const round2 = (v) => Math.round(v * 100) / 100;
+
+/** Height in meters of the total above a full column: just over its top disc. */
+export const columnTop = (zoom, cap = STACK_CAP) => round2(cap * discSize(zoom).step + 8 * metersPerPixel(zoom));
+
+/**
+ * The color a disc face is drawn in, as MapLibre's fill-extrusion shader computes it with the
+ * default light (Crash Mapper's port of fill_extrusion.vertex.glsl, maplibre-gl 6.19). `dot` is
+ * how squarely the face meets the light: a disc's top 0.996, a side between 0 and 0.575. Used by
+ * the tests to check each face against the basemap.
+ */
+export function shade(hex, dot, intensity = 0.5) {
+	const c = hex.match(/\w\w/g).map((x) => parseInt(x, 16) / 255);
+	const value = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+	const lo = 1 - intensity, hi = Math.max(1 - value + intensity, 1);
+	const d = lo + (hi - lo) * dot;
+	return '#' + c.map((x) => Math.round(Math.min(1, Math.max(0, (x + 0.03) * d)) * 255).toString(16).padStart(2, '0')).join('');
+}
+
+// ---- which way to draw
+
+/** @returns {'grid' | 'stacks' | 'dense'} `chips` is null when not counted (zoomed out). */
+export function chooseMode({ zoom, areaPicked, chips }) {
+	if (zoom < (areaPicked ? AREA_CHIP_ZOOM : CHIP_ZOOM)) return 'grid';
+	return chips != null && chips <= CHIP_LIMIT ? 'stacks' : 'dense';
+}
+
+export const needsChipCount = (zoom, areaPicked) => zoom >= (areaPicked ? AREA_CHIP_ZOOM : CHIP_ZOOM);
+
+// ---- SQL
+
+/** How many points, and how many chips they would make, in a box. */
+export function chipCountSQL(p, box, cap = STACK_CAP) {
+	return `SELECT CAST(COUNT(*) AS DOUBLE) AS points, CAST(COALESCE(sum(LEAST(t, ${cap})), 0) AS DOUBLE) AS chips
+    FROM (SELECT COUNT(*) AS t FROM ${T} WHERE ${where(p)} AND has_geom ${bboxWhere(box)} GROUP BY lat5, lon5)`;
+}
+
+/** One row per point in a box: its total `n` and its count for each category (columns named by code). */
+export function stackPointsSQL(p, box) {
+	const per = CATEGORIES.map((c) => `CAST(COUNT(*) FILTER (WHERE veh_category = '${c}') AS DOUBLE) AS "${c}"`).join(', ');
+	return `SELECT lat5, lon5, lat5 / 1e5 AS lat, lon5 / 1e5 AS lon, CAST(COUNT(*) AS DOUBLE) AS n, ${per}
+    FROM ${T} WHERE ${where(p)} AND has_geom ${bboxWhere(box)} GROUP BY lat5, lon5`;
+}
+
+// ---- chips
+
+/**
+ * The categories of a stack's chips, bottom first, in CATEGORIES order. Up to the cap there is one
+ * chip per summons. Past it, the cap's chips are shared out in proportion (largest remainder), so a
+ * full stack shows the point's mix; a category with any summonses keeps at least one chip while
+ * the cap allows.
+ * @param {Record<string, number>} row counts by category code
+ */
+export function mixChips(row, cap = STACK_CAP) {
+	const counts = CATEGORIES.map((c) => Math.max(0, +row[c] || 0));
+	const n = counts.reduce((a, b) => a + b, 0);
+	if (!n) return [];
+	let take;
+	if (n <= cap) take = counts;
+	else {
+		const present = counts.filter((k) => k > 0).length;
+		const floor1 = present <= cap;
+		const shares = counts.map((k) => (k * cap) / n);
+		take = shares.map((s, i) => (counts[i] && floor1 ? Math.max(1, Math.floor(s)) : Math.floor(s)));
+		let left = cap - take.reduce((a, b) => a + b, 0);
+		// too many after the one-chip floor: take back from the biggest
+		while (left < 0) {
+			const i = take.indexOf(Math.max(...take));
+			take[i]--; left++;
+		}
+		const order = shares.map((s, i) => [s - Math.floor(s), i]).filter(([, i]) => counts[i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+		for (let j = 0; left > 0 && order.length; j = (j + 1) % order.length, left--) take[order[j][1]]++;
+	}
+	const out = [];
+	CATEGORIES.forEach((c, i) => { for (let j = 0; j < take[i]; j++) out.push(c); });
+	return out;
+}
+
+const point = (lon, lat, properties) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties });
+
+/** Flat stacks: one feature per chip with its level `i` (0 = bottom), category `c`, the point's
+ * total `n` and the row's place `k` in `rows` (a tap finds the point by `k`). */
+export function stackChips(rows, cap = STACK_CAP) {
+	const features = [];
+	rows.forEach((r, k) => mixChips(r, cap).forEach((c, i) => features.push(point(r.lon, r.lat, { i, c, n: r.n, k }))));
+	return { type: 'FeatureCollection', features };
+}
+
+/** 3D stacks: one disc polygon per chip, base `b` and top `h` in meters. */
+export function stackDiscs(rows, zoom, cap = STACK_CAP) {
+	const { r, h, step } = discSize(zoom);
+	const features = [];
+	rows.forEach((row, k) => {
+		const ring = discRing(row.lon, row.lat, r);
+		mixChips(row, cap).forEach((c, i) => {
+			const b = i * step;
+			features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] },
+				properties: { i, c, n: row.n, k, b: round2(b), h: round2(b + h) } });
+		});
+	});
+	return { type: 'FeatureCollection', features };
+}
+
+/** One feature per point, for the total above a full stack. */
+export function pointFeatures(rows) {
+	const features = rows.map((r, k) => point(r.lon, r.lat, { n: r.n, k }));
+	features.sort((a, b) => b.properties.n - a.properties.n);
+	return { type: 'FeatureCollection', features };
+}
+
+/** A bold font the basemap's glyph server has: NYC OTI's style uses Source Sans Pro, OpenFreeMap's
+ * Noto Sans (both read from the live styles' symbol layers, 2026-12-04). */
+export const labelFont = (kind) => (kind === 'city' ? ['Source Sans Pro Bold'] : ['Noto Sans Bold']);
+
+/** The line under the map for what is drawn. */
+export function drawNote(mode, view, shown = 0) {
+	if (mode === 'grid') return 'Circles add up the summonses nearby. Zoom in to see one chip per summons.';
+	if (mode === 'dense') return `Too many summonses to pile up here (${shown.toLocaleString('en-US')} NYPD points in view), so circles add them up. Zoom in more, or pick fewer months.`;
+	const base = `Each chip is one summons, piled at its NYPD midblock point and colored by vehicle type; a pile stops at ${STACK_CAP} with the total above, its colors in proportion.`;
+	return view === '3d' ? `${base} Turn and tilt with a right-click drag (or Ctrl and drag), Shift and the arrow keys, or two fingers; press 2D to lay the piles flat.`
+		: `${base} Press 3D, or tilt the map, to stand them up.`;
+}

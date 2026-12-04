@@ -38,8 +38,25 @@ enforcement happens as about what people do.
 - The view is kept in the URL, so a link opens the same filters.
 
 Each summons point is the midblock point of the street segment where it was issued, not the exact
-spot. Zoomed out, points are added up in a grid; zoomed in, there is one circle per point, sized by
-count.
+spot. How the map draws them:
+
+- **Zoomed out:** a grid. Nearby summonses are added up in one circle, sized by count.
+- **Zoomed in (zoom 15, or 14 with an area picked):** one chip per summons, piled at its point and
+  colored by vehicle type. A pile stops at 12 chips with the total written above; past 12, the
+  chips show the point's mix of vehicle types in proportion.
+- **3D:** the **3D** button under the zoom buttons tilts the map, and the piles stand up as columns
+  of discs, one disc per summons. Turn and tilt with a right-click drag (or Ctrl and drag), Shift
+  and the arrow keys, or two fingers. **2D** lays them flat again. A tilted link opens tilted.
+- **Too many to pile up** (more than 15,000 chips in and around the view, for example many years
+  with an area picked): the grid again, with a note to zoom in or pick fewer months.
+
+Click a chip or a disc for that point's summonses by vehicle type and code. The method is
+Crash Mapper's illegal parking layer, which takes its stacked chips from SLAM.
+
+Measured 2026-12-04 on the office Mac mini (Apple M4), Chromium and WebKit, 1400x900: turning a
+tilted map with 4,682 discs (2026, East Harlem, zoom 15) and with 6,898 discs (2018 to 2026, zoom
+16) held 60 frames a second (16.7 ms a frame). Building the discs after a move took about half a
+second. In software rendering (no GPU) the same 3D view drew at about 11 frames a second.
 
 **Precinct, two ways.** The "Police Precinct" area filter uses NYC Planning's precinct lines: the
 precinct the point is in. The "Issuing command" breakdown uses NYPD's `rpt_owning_cmd`, the command
