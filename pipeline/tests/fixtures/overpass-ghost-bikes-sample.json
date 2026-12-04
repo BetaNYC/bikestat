@@ -1,0 +1,57 @@
+{
+ "version": 0.6,
+ "generator": "Overpass API 0.7.62.11 87bfad18",
+ "osm3s": {
+  "timestamp_osm_base": "2026-12-04T19:58:51Z",
+  "timestamp_areas_base": "2026-12-04T17:48:35Z",
+  "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+ },
+ "elements": [
+  {
+   "type": "relation",
+   "id": 175905,
+   "tags": {
+    "type": "boundary",
+    "boundary": "administrative",
+    "admin_level": "5",
+    "name": "New York",
+    "official_name": "City of New York"
+   }
+  },
+  {
+   "type": "node",
+   "id": 6744726761,
+   "lat": 40.7457097,
+   "lon": -73.9259734,
+   "tags": {
+    "historic": "memorial",
+    "memorial": "ghost_bike",
+    "name": "Gelasio Reyes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 8390776327,
+   "lat": 40.7431494,
+   "lon": -73.9924884,
+   "tags": {
+    "check_date": "2026-02-18",
+    "material": "metal",
+    "memorial": "ghost_bike",
+    "name": "Robyn Hightman",
+    "removed:historic": "memorial"
+   }
+  },
+  {
+   "type": "node",
+   "id": 5229432616,
+   "lat": 40.6019776,
+   "lon": -73.9983411,
+   "tags": {
+    "historic": "memorial",
+    "material": "metal",
+    "memorial": "ghost_bike"
+   }
+  }
+ ]
+}
