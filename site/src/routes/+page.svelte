@@ -93,6 +93,16 @@
 	let maxCache = { key: '', grid: /** @type {Record<number, number>} */ ({}), points: 0 };
 	let last = { key: '', mode: '', zb: -1, box: /** @type {any} */ (null), near: false };
 	let popup = /** @type {maplibregl.Popup | null} */ (null);
+	let cardOpen = $state(false); // a map card (popup) is open; on phones the map tips step aside for it
+
+	/** Open one map card, closing the one before. */
+	function showPopup(html, lngLat, maxWidth) {
+		popup?.remove();
+		const p = new maplibregl.Popup({ maxWidth }).setLngLat(lngLat).setHTML(html);
+		p.on('close', () => { if (popup === p) { popup = null; cardOpen = false; } });
+		popup = p.addTo(map);
+		cardOpen = true;
+	}
 	let retiredLoaded = false;
 	// Chips (src/lib/chips.js): grid zoomed out, flat stacks zoomed in, 3D discs when tilted.
 	const STACKS = Array.from({ length: C.STACK_CAP }, (_, i) => `chip-${i}`);
@@ -400,8 +410,7 @@
 			<p class="muted">${[s.neighborhood && areaLabel('neighborhood', s.neighborhood, meta.boundaries),
 				s.community_board && areaLabel('community_board', s.community_board, meta.boundaries),
 				s.city_council && `Council District ${s.city_council}`, s.nypd_precinct && `Precinct ${s.nypd_precinct}`].filter(Boolean).map(esc).join(' · ')}</p></div>`;
-		popup?.remove();
-		popup = new maplibregl.Popup({ maxWidth: '280px' }).setLngLat(lngLat).setHTML(html).addTo(map);
+		showPopup(html, lngLat, '280px');
 	}
 
 	function routePopup(p, lngLat) {
@@ -414,8 +423,7 @@
 			${p.instdate ? `<br>Installed or changed: ${esc(String(p.instdate).slice(0, 10))}` : ''}
 			${p.ret_date ? `<br>Retired: ${esc(String(p.ret_date).slice(0, 10))}` : ''}</p>
 			<p class="muted">NYC DOT bike routes (mzxg-pwib)</p></div>`;
-		popup?.remove();
-		popup = new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(lngLat).setHTML(html).addTo(map);
+		showPopup(html, lngLat, '260px');
 	}
 
 	/** Load both context files once (a death's popup names its ghost bike, and the other way). */
@@ -457,13 +465,6 @@
 		hash();
 	}
 
-	/** Where a context point is, from its district ids. */
-	function areaText(p) {
-		return [p.neighborhood && areaLabel('neighborhood', p.neighborhood, meta.boundaries),
-			p.community_board && areaLabel('community_board', String(p.community_board), meta.boundaries),
-			p.city_council && `Council District ${p.city_council}`, p.nypd_precinct && `Precinct ${p.nypd_precinct}`].filter(Boolean).join(' · ');
-	}
-
 	function contextPopup(hit) {
 		const kind = hit.properties.kind;
 		const x = ctxData[kind]?.features[hit.properties.k];
@@ -472,10 +473,9 @@
 		// a linked crash and ghost bike are one place: one popup with both
 		const death = kind === 'deaths' ? x : p.crash_link && ctxData.deaths?.features.find((c) => c.properties.collision_id === p.crash_link.crash);
 		const ghost = kind === 'ghosts' ? x : p.ghost_link && ctxData.ghosts?.features.find((g) => X.ghostKey(g.properties) === p.ghost_link.ghost);
-		const html = death?.properties.ghost_link && ghost ? X.pairPopup(death.properties, ghost.properties, areaText(p))
-			: kind === 'deaths' ? X.deathPopup(p, null, areaText(p)) : X.ghostPopup(p, areaText(p));
-		popup?.remove();
-		popup = new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(/** @type {any} */ (x.geometry.coordinates)).setHTML(html).addTo(map);
+		const html = death?.properties.ghost_link && ghost ? X.pairPopup(death.properties, ghost.properties)
+			: kind === 'deaths' ? X.deathPopup(p) : X.ghostPopup(p);
+		showPopup(html, /** @type {any} */ (x.geometry.coordinates), '280px');
 	}
 
 	/** The two marker images, drawn from X.markerSVG at twice their size. */
@@ -766,7 +766,9 @@
 					{/if}
 				</div>
 			{/if}
-			{#if tipsOpen}
+			<!-- On phones an open card would sit under the tips, so they step aside until it closes (Noel, 2026-12-04). -->
+			{#if phone && cardOpen}
+			{:else if tipsOpen}
 				<!-- No box until there is a tip to show: while the data loads it was an empty box with only its × (2026-12-04). -->
 				{#if drawNote || mapNote}
 				<div class="note" id="map-tips">
@@ -895,10 +897,6 @@
 	.mk :global(svg) { width: 18px; height: auto; max-height: 22px; }
 	:global(.pop.ctx) { max-height: min(46vh, 420px); overflow-y: auto; }
 	:global(.pop.ctx .link) { background: #fbeaec; border-left: 3px solid #c8102e; padding: 4px 6px; }
-	:global(.pop table.ppl) { border-collapse: collapse; margin: 4px 0; font-size: 12.5px; }
-	:global(.pop table.ppl th), :global(.pop table.ppl td) { padding: 1px 6px 1px 0; text-align: left; font-weight: 400; }
-	:global(.pop table.ppl thead th) { font-weight: 700; }
-	:global(.pop table.ppl td) { text-align: right; }
 	.ret { cursor: pointer; min-height: 32px; }
 	.ret input { width: 18px; height: 18px; margin: 0; accent-color: var(--nys-color-theme); }
 	.note { position: absolute; left: 10px; bottom: 28px; z-index: 2; margin: 0; max-width: min(520px, calc(100% - 20px)); font-size: 12.5px;

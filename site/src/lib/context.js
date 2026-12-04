@@ -117,83 +117,69 @@ export function linkLines(deaths, ghosts, shownDeaths, shownGhosts) {
 }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** "2020-09-07" -> "September 7, 2020". */
 export const longDate = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d ?? '') ? `${LONG[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}, ${d.slice(0, 4)}` : String(d ?? ''));
 
-/** The sentence a crash's popup gives about its linked ghost bike. */
-export function crashLinkText(l, ghostTags) {
-	if (!l) return '';
-	const where = `about ${l.distance_m} m away`;
-	const when = l.days_apart != null ? `, placed ${plural(l.days_apart, 'day', 'days')} after this crash`
-		: ghostTags?.start_date ? `, placed ${ghostTags.start_date} (OpenStreetMap start_date)` : '';
-	const more = l.crash_candidates > 1 ? ` ${l.crash_candidates} ghost bikes were candidates; the nearest is shown.` : '';
-	if (l.method === 'tag') return `Linked ghost bike ${where}${when}: its text gives this crash's date. A match on place and date, not proof.${more}`;
-	return `Possible match: a ghost bike ${where}${when}. A match on place and time only, not proof.${more}`;
-}
-
-/** The sentence a ghost bike's popup gives about its linked crash. */
-export function ghostLinkText(l) {
-	if (!l) return '';
-	const where = `about ${l.distance_m} m away, on ${longDate(l.crash_date)}`;
-	const when = l.days_apart != null ? `, ${plural(l.days_apart, 'day', 'days')} before this ghost bike was placed` : '';
-	const more = l.ghost_candidates > 1 ? ` ${l.ghost_candidates} crashes were candidates; the nearest is shown.` : '';
-	if (l.method === 'tag') return `Linked crash record ${where}${when}: this memorial's text gives that date. A match on place and date, not proof.${more}`;
-	return `Possible match: a crash record ${where}${when}. A match on place and time only, not proof.${more}`;
-}
-
-const PEOPLE = [['pedestrians', 'Pedestrians'], ['cyclist', 'Cyclists'], ['motorist', 'Motorists (vehicle occupants)']];
-
-/** Popup for one crash: date, time, location as published, people killed and injured by type. */
-export function deathPopup(p, linkedGhostTags = null, areaText = '') {
-	return `<div class="pop ctx">${deathBody(p, linkedGhostTags, areaText)}</div>`;
-}
-
-function deathBody(p, linkedGhostTags, areaText, h = 'h4') {
-	const place = [p.on_street_name, p.cross_street_name && `at ${p.cross_street_name}`, p.off_street_name].filter(Boolean).join(' ');
-	const rows = PEOPLE.map(([k, label]) => `<tr><th scope="row">${label}</th><td>${p[`number_of_${k}_killed`] ?? 0}</td><td>${p[`number_of_${k}_injured`] ?? 0}</td></tr>`).join('');
-	return `<${h}>Crash in which a cyclist was killed</${h}>
-		<p>${esc(longDate(p.crash_date))}${p.crash_time ? `, ${esc(p.crash_time)}` : ''}</p>
-		<p>${esc(place || 'No street given')}${p.borough ? `, ${esc(p.borough)}` : ''}${p.zip_code ? ` ${esc(p.zip_code)}` : ''}</p>
-		<table class="ppl"><thead><tr><th scope="col">People</th><th scope="col">Killed</th><th scope="col">Injured</th></tr></thead>
-		<tbody>${rows}<tr><th scope="row">All persons</th><td>${p.number_of_persons_killed ?? 0}</td><td>${p.number_of_persons_injured ?? 0}</td></tr></tbody></table>
-		${p.ghost_link ? `<p class="link">${esc(crashLinkText(p.ghost_link, linkedGhostTags))}</p>` : ''}
-		${areaText ? `<p class="muted">${esc(areaText)}</p>` : ''}
-		<p class="muted">NYPD crash record (h9gi-nx95), preliminary. A crash record is not a summons.</p>`;
-}
-
-/** Popup for one ghost bike: name, start_date and inscription if any, and a link to the OSM object. */
-export function ghostPopup(p, areaText = '') {
-	return `<div class="pop ctx">${ghostBody(p, areaText)}</div>`;
-}
-
-function ghostBody(p, areaText, h = 'h4') {
-	const t = p.tags ?? {};
-	const removed = Object.keys(t).filter((k) => /^(removed|was|demolished|disused):/.test(k));
-	const url = `https://www.openstreetmap.org/${encodeURIComponent(p.osm_type)}/${encodeURIComponent(p.osm_id)}`;
-	return `<${h}>${t.name ? esc(t.name) : 'Ghost bike'}</${h}>
-		${t.name ? '<p class="muted">Ghost bike (name as tagged in OpenStreetMap)</p>' : ''}
-		${t.start_date ? `<p>Placed: ${esc(t.start_date)}</p>` : ''}
-		${t.inscription ? `<p>Inscription: “${esc(t.inscription)}”</p>` : ''}
-		${removed.length ? `<p>OpenStreetMap marks this memorial as removed (${removed.map((k) => esc(`${k}=${t[k]}`)).join(', ')}).</p>` : ''}
-		${p.crash_link ? `<p class="link">${esc(ghostLinkText(p.crash_link))}</p>` : ''}
-		${areaText ? `<p class="muted">${esc(areaText)}</p>` : ''}
-		<p class="muted"><a href="${url}" target="_blank" rel="noopener">See it on OpenStreetMap</a>.
-		© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL.</p>`;
-}
-
 /**
- * One popup for a linked crash and ghost bike, read as one place: a heading that says how they
- * were matched (never as fact), then the crash record, then the ghost bike.
+ * The one line a card gives about a linked pair: how they were matched and how far apart.
+ * Never stated as fact (Noel, 2026-12-04: "Possible match" or "Matched by the date on the ghost bike").
  */
-export function pairPopup(death, ghost, areaText = '') {
-	const l = death.ghost_link;
-	const how = l.method === 'tag' ? 'Linked: the memorial’s text gives the crash date' : 'Possible match by place and time';
-	return `<div class="pop ctx pair"><h4>One place: a crash record and a ghost bike</h4>
-		<p class="link">${esc(how)}, about ${l.distance_m} m apart. A match, not proof.</p>
-		${deathBody(death, ghost.tags, '', 'h5')}
-		${ghostBody({ ...ghost, crash_link: null }, areaText, 'h5')}</div>`;
+export function matchText(l) {
+	if (!l) return '';
+	return l.method === 'tag' ? `Matched by the date on the ghost bike, about ${l.distance_m} m away.`
+		: `Possible match by place and time, about ${l.distance_m} m away. Not proof.`;
+}
+
+const CRASH_SRC = `<p class="muted">Source: <a href="https://data.cityofnewyork.us/d/h9gi-nx95" target="_blank" rel="noopener">NYPD crash record (h9gi-nx95)</a>, preliminary.</p>`;
+const osmSrc = (p) => `<p class="muted">Source: <a href="https://www.openstreetmap.org/${encodeURIComponent(p.osm_type)}/${encodeURIComponent(p.osm_id)}" target="_blank" rel="noopener">OpenStreetMap</a>,
+		© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL.</p>`;
+
+/** "A cyclist was killed here", or "2 cyclists were killed here". */
+export function killedText(p) {
+	const n = Number(p.number_of_cyclist_killed) || 1;
+	return n === 1 ? 'A cyclist was killed here' : `${n} cyclists were killed here`;
+}
+
+/** Street address as NYPD published it. */
+const address = (p) => {
+	const street = [p.on_street_name, p.cross_street_name && `at ${p.cross_street_name}`, p.off_street_name].filter(Boolean).join(' ');
+	return `${street || 'No street given'}${p.borough ? `, ${p.borough}` : ''}${p.zip_code ? ` ${p.zip_code}` : ''}`;
+};
+
+/** Ghost bike name and placed date, in one line. */
+const ghostLine = (t) => [t.name ? `Ghost bike for ${t.name}` : 'Ghost bike', t.start_date && `placed ${t.start_date}`].filter(Boolean).join(', ');
+const removedLine = (t) => (Object.keys(t).some((k) => /^(removed|was|demolished|disused):/.test(k)) ? '<p>OpenStreetMap marks it as removed.</p>' : '');
+
+/** Card for one crash: killed, date, address, the match if any, the source. Nothing else (Noel, 2026-12-04). */
+export function deathPopup(p) {
+	return `<div class="pop ctx"><h4>${killedText(p)}</h4>
+		<p>${esc(longDate(p.crash_date))}</p>
+		<p>${esc(address(p))}</p>
+		${p.ghost_link ? `<p class="link">${esc(matchText(p.ghost_link))}</p>` : ''}
+		${CRASH_SRC}</div>`;
+}
+
+/** Card for one ghost bike: name and placed date, removed if so, the match if any, the source. */
+export function ghostPopup(p) {
+	const t = p.tags ?? {};
+	return `<div class="pop ctx"><h4>${esc(ghostLine(t))}</h4>
+		${removedLine(t)}
+		${p.crash_link ? `<p class="link">${esc(matchText(p.crash_link))} Crash on ${esc(longDate(p.crash_link.crash_date))}.</p>` : ''}
+		${osmSrc(p)}</div>`;
+}
+
+/** One card for a linked crash and ghost bike, read as one place. */
+export function pairPopup(death, ghost) {
+	const t = ghost.tags ?? {};
+	return `<div class="pop ctx pair"><h4>${killedText(death)}</h4>
+		<p>${esc(longDate(death.crash_date))}</p>
+		<p>${esc(address(death))}</p>
+		<p>${esc(ghostLine(t))}.</p>
+		${removedLine(t)}
+		<p class="link">${esc(matchText(death.ghost_link))}</p>
+		${CRASH_SRC}
+		${osmSrc(ghost)}</div>`;
 }
 
 /** Map attribution for the ghost-bike source (MapLibre shows it while the layer is drawn). */

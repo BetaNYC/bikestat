@@ -65,53 +65,54 @@ test('a link line only when both ends are drawn', () => {
 		X.visible(away, 'ghosts', f({ geo: 'borough', identifier: '3' }))).places.features.length, 0);
 });
 
-test('a linked pair opens one popup with both records, as a match, not proof', () => {
-	const d = { crash_date: '2020-09-07', crash_time: '0:35', on_street_name: 'WILLIAMSBURG STREET EAST', number_of_cyclist_killed: 1,
-		collision_id: 'x', ghost_link: { ghost: 'node/1', method: 'tag', distance_m: 11, days_apart: null, crash_candidates: 2 } };
-	const g = { osm_type: 'node', osm_id: 1, tags: { description: 'Ghost bike in memory of Sarah Pitts' }, crash_link: { crash: 'x' } };
-	const html = X.pairPopup(d, g, 'Brooklyn 1');
-	assert.match(html, /One place: a crash record and a ghost bike/);
-	assert.match(html, /about 11 m apart\. A match, not proof\./);
-	assert.match(html, /Crash in which a cyclist was killed/);
-	assert.match(html, /September 7, 2020/);
-	assert.match(html, /openstreetmap\.org\/node\/1/);
-	assert.match(X.pairPopup({ ...d, ghost_link: { ...d.ghost_link, method: 'nearby' } }, g), /Possible match by place and time/);
-});
+const CRASH = { crash_date: '2020-09-07', crash_time: '9:05', on_street_name: 'WILLIAMSBURG STREET EAST', cross_street_name: 'WYTHE AVENUE',
+	borough: 'BROOKLYN', zip_code: '11211', number_of_cyclist_killed: 1, number_of_cyclist_injured: 0, number_of_persons_killed: 1,
+	number_of_persons_injured: 2, number_of_motorist_injured: 2, collision_id: 'x', community_board: 301, city_council: 33 };
 
-test('link sentences: a nearby match is a possible match, never a fact; two candidates are named', () => {
-	const near = { method: 'nearby', distance_m: 30, days_apart: 12, crash_candidates: 2, ghost_candidates: 1, crash_date: '2023-05-01' };
-	const c = X.crashLinkText(near);
-	assert.match(c, /^Possible match: a ghost bike about 30 m away, placed 12 days after this crash\./);
-	assert.match(c, /not proof/);
-	assert.match(c, /2 ghost bikes were candidates; the nearest is shown/);
-	assert.match(X.ghostLinkText(near), /^Possible match: a crash record about 30 m away, on May 1, 2023, 12 days before this ghost bike was placed\./);
-	const tag = { ...near, method: 'tag', days_apart: null, crash_candidates: 1 };
-	assert.match(X.crashLinkText(tag, { start_date: '2020-09' }), /^Linked ghost bike about 30 m away, placed 2020-09 \(OpenStreetMap start_date\): its text gives this crash's date\./);
-	assert.equal(X.crashLinkText(null), '');
-	assert.match(X.crashLinkText({ ...near, days_apart: 1, crash_candidates: 1 }), /placed 1 day after/);
-});
-
-test('popups: what the layer promises, escaped, with the OSM link and credit', () => {
-	const d = X.deathPopup({ crash_date: '2020-09-07', crash_time: '9:05', on_street_name: 'WILLIAMSBURG STREET EAST', cross_street_name: 'WYTHE AVENUE',
-		borough: 'BROOKLYN', zip_code: '11211', number_of_cyclist_killed: 1, number_of_cyclist_injured: 0, number_of_persons_killed: 1,
-		number_of_persons_injured: 2, number_of_motorist_injured: 2, collision_id: '<x>' });
-	assert.match(d, /September 7, 2020, 9:05/);
+test('death card: killed, date, address, source; no people table, no districts', () => {
+	const d = X.deathPopup(CRASH);
+	assert.match(d, /<h4>A cyclist was killed here<\/h4>/);
+	assert.match(d, /September 7, 2020/);
 	assert.match(d, /WILLIAMSBURG STREET EAST at WYTHE AVENUE, BROOKLYN 11211/);
-	assert.match(d, /<th scope="row">Cyclists<\/th><td>1<\/td><td>0<\/td>/);
-	assert.match(d, /<th scope="row">Motorists \(vehicle occupants\)<\/th><td>0<\/td><td>2<\/td>/);
-	assert.match(d, /not a summons/);
-	assert.ok(!d.includes('<x>'));
-	const g = X.ghostPopup({ osm_type: 'node', osm_id: 8390776327, tags: { name: 'Robyn Hightman', 'removed:historic': 'memorial', inscription: 'A & B' } });
-	assert.match(g, /<h4>Robyn Hightman<\/h4>/);
+	assert.match(d, /NYPD crash record \(h9gi-nx95\)<\/a>, preliminary/);
+	assert.match(d, /href="https:\/\/data\.cityofnewyork\.us\/d\/h9gi-nx95"/);
+	assert.doesNotMatch(d, /<table|Injured|Killed<|Council|Community|9:05/);
+	assert.doesNotMatch(d, /class="link"/, 'no match line without a ghost bike');
+	assert.match(X.deathPopup({ ...CRASH, number_of_cyclist_killed: 2 }), /<h4>2 cyclists were killed here<\/h4>/);
+	assert.ok(!X.deathPopup({ ...CRASH, on_street_name: '<b>' }).includes('<b>'), 'escaped');
+	const near = X.deathPopup({ ...CRASH, ghost_link: { ghost: 'node/1', method: 'nearby', distance_m: 30 } });
+	assert.match(near, /Possible match by place and time, about 30 m away\. Not proof\./);
+	assert.match(X.deathPopup({ ...CRASH, ghost_link: { ghost: 'node/1', method: 'tag', distance_m: 11 } }), /Matched by the date on the ghost bike, about 11 m away\./);
+});
+
+test('ghost bike card: name and placed date, removed if so, match, OSM source and credit', () => {
+	const g = X.ghostPopup({ osm_type: 'node', osm_id: 8390776327, tags: { name: 'Robyn Hightman', start_date: '2019-06', 'removed:historic': 'memorial', inscription: 'long text' },
+		crash_link: { crash: 'x', crash_date: '2019-06-03', method: 'nearby', distance_m: 20 } });
+	assert.match(g, /<h4>Ghost bike for Robyn Hightman, placed 2019-06<\/h4>/);
+	assert.match(g, /OpenStreetMap marks it as removed/);
+	assert.match(g, /Possible match by place and time, about 20 m away\. Not proof\. Crash on June 3, 2019\./);
 	assert.match(g, /https:\/\/www\.openstreetmap\.org\/node\/8390776327/);
-	assert.match(g, /OpenStreetMap marks this memorial as removed \(removed:historic=memorial\)/);
-	assert.match(g, /A &amp; B/);
 	assert.match(g, /openstreetmap\.org\/copyright/);
+	assert.doesNotMatch(g, /long text|Council|Community/);
 	assert.match(X.ghostPopup({ osm_type: 'node', osm_id: 1, tags: {} }), /<h4>Ghost bike<\/h4>/);
 });
 
+test('pair card: one place, both sources, as short as the others', () => {
+	const d = { ...CRASH, ghost_link: { ghost: 'node/1', method: 'tag', distance_m: 11 } };
+	const g = { osm_type: 'node', osm_id: 1, tags: { name: 'Sarah Pitts', start_date: '2020-09' }, crash_link: { crash: 'x' } };
+	const html = X.pairPopup(d, g);
+	assert.match(html, /<h4>A cyclist was killed here<\/h4>/);
+	assert.match(html, /September 7, 2020/);
+	assert.match(html, /Ghost bike for Sarah Pitts, placed 2020-09\./);
+	assert.match(html, /Matched by the date on the ghost bike, about 11 m away\./);
+	assert.match(html, /h9gi-nx95/);
+	assert.match(html, /openstreetmap\.org\/node\/1/);
+	assert.doesNotMatch(html, /<table|Council|Community/);
+	assert.match(X.pairPopup({ ...d, ghost_link: { ...d.ghost_link, method: 'nearby' } }, g), /Possible match by place and time/);
+});
+
 test('no correlation numbers in the words the layers show', () => {
-	const words = [X.crashLinkText({ method: 'nearby', distance_m: 1, days_apart: 1, crash_candidates: 1 }), X.LAYER_LABEL, X.LAYER_SCOPE].join(' ');
+	const words = [X.matchText({ method: 'nearby', distance_m: 1 }), X.matchText({ method: 'tag', distance_m: 1 }), X.LAYER_LABEL, X.LAYER_SCOPE].join(' ');
 	assert.doesNotMatch(words, /correlat|per summons|rate|ratio|%/i);
 });
 
