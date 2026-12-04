@@ -98,8 +98,7 @@
 		const p = params();
 		const zoom = map.getZoom();
 		const areaPicked = p.geo !== 'citywide' && !!p.identifier;
-		const b = map.getBounds();
-		const viewBox = [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]];
+		const viewBox = queryBox();
 		const zb = Math.floor(zoom);
 		const key = S.where(p);
 		const near = C.needsChipCount(zoom, areaPicked);
@@ -114,7 +113,7 @@
 			const [c] = await query(C.chipCountSQL(p, box));
 			chips = c.chips; shown = c.points;
 		}
-		const m = C.chooseMode({ zoom, areaPicked, chips });
+		const m = C.chooseMode({ zoom, areaPicked, chips, points: shown || null });
 		let fc = null, pts = null;
 		if (m === 'stacks') {
 			pts = await query(C.stackPointsSQL(p, box));
@@ -129,7 +128,6 @@
 		mode = m;
 		if (m === 'stacks') {
 			rows = pts;
-			setData('chip-points', C.pointFeatures(rows));
 			setData('summons', EMPTY);
 			drawStats.drawn = drawStacks();
 		} else {
@@ -146,6 +144,21 @@
 		Object.assign(drawStats, { mode: m, view, zoom: Math.round(zoom * 100) / 100, pitch: Math.round(map.getPitch()) });
 	}
 
+	/** What to count and draw: the map's bounds, or on a tilted map the near part of the screen
+	 * (the top of a tilted view reaches toward the horizon, far more ground than anyone can read). */
+	function queryBox() {
+		const pitch = map.getPitch();
+		if (pitch <= C.TILT_OFF) {
+			const b = map.getBounds();
+			return [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]];
+		}
+		const { clientWidth: w, clientHeight: h } = map.getCanvas();
+		const top = h * (pitch > 45 ? 0.2 : 0.1);
+		const pts = [[0, top], [w, top], [0, h], [w, h]].map(([x, y]) => map.unproject([x, y]));
+		const xs = pts.map((q) => q.lng), ys = pts.map((q) => q.lat);
+		return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
+	}
+
 	/** The layers for what is drawn now: grid circles, flat stacks, or 3D stacks. */
 	function show() {
 		const on = mode !== 'stacks' ? GRID : view === '3d' ? DISCS : FLAT;
@@ -157,12 +170,13 @@
 		view = C.chipView(map.getPitch(), view);
 		if (view === '3d') {
 			const zoom = map.getZoom();
-			const discs = C.stackDiscs(rows, zoom);
-			setData('discs', discs); setData('chips', EMPTY);
-			map.setLayoutProperty('disc-label', 'symbol-height-offset', C.columnTop(zoom));
+			const { fc, tops } = C.stackColumns(rows, zoom);
+			setData('discs', fc); setData('chips', EMPTY);
+			setData('chip-points', C.pointFeatures(rows, tops));
 			discZoom = zoom;
-			return discs.features.length;
+			return fc.features.length;
 		}
+		setData('chip-points', C.pointFeatures(rows));
 		const chips = C.stackChips(rows);
 		setData('chips', chips); setData('discs', EMPTY);
 		discZoom = -1;
@@ -327,17 +341,18 @@
 				'circle-stroke-width': 0.75, 'circle-translate': [0, -i * C.STACK_STEP_PX], 'circle-translate-anchor': 'viewport' } }));
 		map.addLayer({ id: 'chip-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
 			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
-				'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true },
+				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'] },
 			paint: { 'text-color': C.LABEL_COLOR, 'text-halo-color': '#fff', 'text-halo-width': 1.5,
 				'text-translate': [0, -(C.STACK_CAP * C.STACK_STEP_PX + 8)], 'text-translate-anchor': 'viewport' } });
-		// Tilted map: each chip a disc extruded off the street (base and top in meters per feature).
+		// Tilted map: a column per point, as tall as its count (C.stackColumns: base and top in meters
+		// per feature).
 		// A little see-through, so a bike route behind a column still shows.
 		map.addLayer({ id: 'discs', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' },
 			paint: { 'fill-extrusion-color': C.colorExpr(), 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'],
 				'fill-extrusion-opacity': 0.92 } });
 		map.addLayer({ id: 'disc-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
 			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
-				'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true, 'symbol-height-offset': C.columnTop(16) },
+				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'], 'symbol-height-offset': ['get', 'top'] },
 			paint: { 'text-color': C.LABEL_COLOR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 } });
 		map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#333', 'line-width': 1, 'line-opacity': 0.7 } });
 		map.addLayer({ id: 'area-selected', type: 'line', source: 'area', filter: ['==', ['get', 'identifier'], '__none__'],
