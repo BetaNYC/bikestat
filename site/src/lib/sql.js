@@ -63,9 +63,10 @@ export const byMonthSQL = (p) => `SELECT year, month, COUNT(*) AS n FROM ${T} WH
 export const topCommandsSQL = (p, limit = 10) => `SELECT rpt_owning_cmd AS k, COUNT(*) AS n FROM ${T}
   WHERE ${where(p)} AND rpt_owning_cmd IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ${limit}`;
 
-/** Every code in the data for the current dates and vehicles (the code menu), most common first. */
+/** Every code in the data for the current dates, vehicles and area (the code menu), most common
+ * first. Every filter but the code itself, so the menu lists the other codes too. */
 export const codeListSQL = (p) => `SELECT chg_law_cd AS law, violation_code AS code, COUNT(*) AS n FROM ${T}
-  WHERE ${dateWhere(p.startDate, p.endDate)} ${vehicleWhere(p.vehicles)} GROUP BY 1, 2 ORDER BY 3 DESC, 2`;
+  WHERE ${dateWhere(p.startDate, p.endDate)} ${vehicleWhere(p.vehicles)} ${areaWhere(p.geo, p.identifier)} GROUP BY 1, 2 ORDER BY 3 DESC, 2`;
 
 // ---- drawing (Crash Mapper parking.js): grid cells zoomed out, one mark per point zoomed in
 

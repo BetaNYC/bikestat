@@ -58,6 +58,16 @@ test('circleFeatures: big first, so small circles draw on top', () => {
 	assert.deepEqual(fc.features[1].geometry.coordinates, [-74, 40.7]);
 });
 
+test('the code menu counts follow the area, dates and vehicles, but not the picked code', () => {
+	const p = { ...base, geo: 'city_council', identifier: '9', code: 'VTL 1234', vehicles: { ...all, BIKE: false } };
+	const sql = S.codeListSQL(p);
+	assert.match(sql, /city_council = 9/);
+	assert.match(sql, /BETWEEN 202601 AND 202609/);
+	assert.match(sql, /veh_category IN/);
+	assert.doesNotMatch(sql, /violation_code =/);
+	assert.doesNotMatch(S.codeListSQL(base), /city_council/);
+});
+
 test('the download never names a plate column', () => {
 	assert.doesNotMatch(S.downloadSQL(base), /plate|reg_state/);
 });
