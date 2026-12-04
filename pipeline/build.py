@@ -306,7 +306,7 @@ def main() -> None:
     bnd = json.loads((REF / "boundaries.json").read_text())
     meta["boundaries"] = {"release": bnd["release"], "publisher": bnd["publisher"],
                           "datasets": {k.removeprefix("nyc_"): v["dataset"] for k, v in bnd["layers"].items()},
-                          "jia_names": bnd.get("jia_names", {})}
+                          "jia_names": bnd.get("jia_names", {}), "nta_boroughs": bnd.get("nta_boroughs", {})}
     meta["categories"] = list(CATEGORIES)
     (SITE / "meta.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
     print(f"wrote {SITE / 'meta.json'}")

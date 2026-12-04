@@ -93,7 +93,7 @@
 	const params = () => $state.snapshot(f);
 	const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 	let place = $derived(f ? (f.geo === 'citywide' || !f.identifier ? (f.geo === 'citywide' ? 'Citywide' : `All ${GEO_LABEL[f.geo]}s`)
-		: areaLabel(f.geo, f.identifier, meta?.boundaries?.jia_names)) : '');
+		: areaLabel(f.geo, f.identifier, meta?.boundaries)) : '');
 
 	function hash() {
 		if (!ready) return;
@@ -278,8 +278,7 @@
 				src.setData(/** @type {any} */ (EMPTY));
 			} else {
 				const fc = await (await fetch(`${DATA}boundaries/${geo}.geojson`)).json();
-				const jia = meta.boundaries.jia_names ?? {};
-				areas = fc.features.map((x) => ({ id: String(x.properties.identifier), label: areaLabel(geo, x.properties.identifier, jia) }))
+				areas = fc.features.map((x) => ({ id: String(x.properties.identifier), label: areaLabel(geo, x.properties.identifier, meta.boundaries) }))
 					.sort((a, b) => (isNaN(+a.id) || isNaN(+b.id) ? a.label.localeCompare(b.label) : +a.id - +b.id));
 				src.setData(fc);
 				areaFC = fc;
@@ -378,7 +377,8 @@
 			<p class="muted">${esc(s.first)}${s.first !== s.last ? ` to ${esc(s.last)}` : ''} · midblock of the street segment, not the exact spot</p>
 			<h5>Vehicle type</h5><ul>${cats.map((r) => `<li>${esc(categoryLabel(r.k))}: ${fmt(r.n)}</li>`).join('')}</ul>
 			<h5>Violation code</h5><ul>${cds.map((r) => `<li>${esc(codeLabel(r.law, r.code))}: ${fmt(r.n)}</li>`).join('')}</ul>
-			<p class="muted">${[s.community_board && areaLabel('community_board', s.community_board, meta.boundaries.jia_names),
+			<p class="muted">${[s.neighborhood && areaLabel('neighborhood', s.neighborhood, meta.boundaries),
+				s.community_board && areaLabel('community_board', s.community_board, meta.boundaries),
 				s.city_council && `Council District ${s.city_council}`, s.nypd_precinct && `Precinct ${s.nypd_precinct}`].filter(Boolean).map(esc).join(' · ')}</p></div>`;
 		popup?.remove();
 		popup = new maplibregl.Popup({ maxWidth: '280px' }).setLngLat(lngLat).setHTML(html).addTo(map);
@@ -409,7 +409,15 @@
 	}
 
 	async function download() {
-		const rows = await query(S.downloadSQL(params()));
+		// a readable "Name (Borough)" next to NYPD-placed neighborhood, which stays the NTA name
+		const rows = (await query(S.downloadSQL(params()))).map((r) => {
+			const o = {};
+			for (const [k, v] of Object.entries(r)) {
+				o[k] = v;
+				if (k === 'neighborhood') o.neighborhood_label = v ? areaLabel('neighborhood', v, meta.boundaries) : '';
+			}
+			return o;
+		});
 		if (!rows.length) return;
 		const cols = Object.keys(rows[0]);
 		const cell = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v);

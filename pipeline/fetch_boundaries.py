@@ -126,6 +126,22 @@ def jia_names(con: duckdb.DuckDBPyConnection, geojson: pathlib.Path) -> dict:
     return dict(sorted(out.items()))
 
 
+def nta_boroughs(con: duckdb.DuckDBPyConnection, geojson: pathlib.Path) -> dict:
+    """Each 2020 NTA name's borough, from the layer's own `boroname` field ("Borough Name." in
+    9nt8-h7nd's column metadata, read 2026-12-04 from /api/views/9nt8-h7nd.json). The site shows
+    neighborhoods as "Name (Borough)", as Crash Mapper does; the name stays the identifier."""
+    rows = con.execute(f"SELECT DISTINCT ntaname, boroname FROM ST_Read('{geojson}')").fetchall()
+    out: dict[str, str] = {}
+    for name, boro in rows:
+        name, boro = (name or "").strip(), (boro or "").strip()
+        if not name or not boro:
+            raise SystemExit(f"9nt8-h7nd: an NTA without a name or boroname ({name!r}, {boro!r})")
+        if out.get(name, boro) != boro:
+            raise SystemExit(f"9nt8-h7nd: NTA name {name!r} in two boroughs; names are not unique")
+        out[name] = boro
+    return dict(sorted(out.items()))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--release", default=RELEASE, help=f"NYC Planning release every layer must be on (default {RELEASE})")
@@ -155,6 +171,7 @@ def main() -> None:
             info = write_table(con, t, gj)
             if t == "nyc_neighborhood":
                 record["jia_names"] = jia_names(con, gj)
+                record["nta_boroughs"] = nta_boroughs(con, gj)
             meta = metas[t]
             record["layers"][t] = {
                 "dataset": ds, "name": meta["name"], "id_field": field,

@@ -28,7 +28,11 @@ enforcement happens as about what people do.
 ## What it does
 
 - Filter by community board, City Council district, Assembly district, State Senate district,
-  neighborhood (NTA) or police precinct, or citywide. Pick an area by clicking the map or from a list.
+  neighborhood (NTA) or police precinct, or citywide. Pick an area by clicking the map or from a list;
+  a search box narrows the long lists, matching every word typed. Neighborhoods read "Name
+  (Borough)", for example "Bay Terrace-Clearview (Queens)", with the borough from NYC Planning's
+  own `boroname` field in the NTA dataset (9nt8-h7nd). Links and filters still use the NTA name
+  alone, so older links keep working.
 - Filter by month range (2018 to the newest month), vehicle type (a toggle for each of BIKE,
   EBIKE, ESCOOTER, DBIKE and MOPED) and violation code, for example NYC Traffic Rule 4-06(b)(1),
   which NYPD publishes as `NYCTRR 406B1` (listed as NYC Traffic Rules; see below).
@@ -45,7 +49,8 @@ enforcement happens as about what people do.
   filters** button at the top right of the map brings it back, next to the total and the applied
   filters, which can still be cleared there. The device remembers the choice; the link does not
   change. On a phone the panel stays the "Filters and totals" sheet.
-- Download the summonses in view as CSV.
+- Download the summonses in view as CSV. It keeps NYPD's fields and the `neighborhood` NTA name,
+  and adds `neighborhood_label` ("Name (Borough)") next to it.
 - The view is kept in the URL, so a link opens the same filters.
 
 Each summons point is the midblock point of the street segment where it was issued, not the exact

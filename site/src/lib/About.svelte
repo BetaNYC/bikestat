@@ -62,7 +62,8 @@
 				own map-point column (latitude and longitude hold the same point).</li>
 			<li>Where a summons is in both datasets, kept it once (the year-to-date copy).</li>
 			<li>Placed each point in NYC Planning's {b.release} community districts, council, Assembly, State Senate and police precinct
-				districts, and neighborhoods (NTAs). A borough here is the borough of that community district.</li>
+				districts, and neighborhoods (NTAs). A borough here is the borough of that community district. A neighborhood is shown
+				with its borough, from NYC Planning's own borough field for that NTA.</li>
 			<li>Summonses with no usable location ({fmt(meta.rows - meta.mapped)} of {fmt(meta.rows)}) are counted but not mapped.</li>
 			<li>Joined map points a few meters apart. NYPD gives the same midblock slightly different coordinates in different
 				years, which drew two piles side by side, so points within about 3 meters of each other are drawn at the busiest one

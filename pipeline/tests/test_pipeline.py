@@ -18,6 +18,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 import build
+import fetch_boundaries
 import fetch_routes
 import fetch_summons
 import soda
@@ -158,6 +159,34 @@ class RoundGeomTest(unittest.TestCase):
         g = build.round_geom({"type": "LineString", "coordinates": [[-73.123456789, 40.987654321]]})
         self.assertEqual(g["coordinates"], [[-73.12346, 40.98765]])
         self.assertEqual(build.round_geom({"type": "MultiLineString", "coordinates": []})["coordinates"], [])
+
+
+class NtaBoroughsTest(unittest.TestCase):
+    """Neighborhood boroughs come from 9nt8-h7nd's own boroname field, by NTA name."""
+
+    def write(self, rows):
+        feats = [{"type": "Feature", "properties": {"ntaname": n, "boroname": b},
+                  "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}} for n, b in rows]
+        path = pathlib.Path(tempfile.mkdtemp()) / "nta.geojson"
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+        con = build.duckdb.connect()
+        con.execute("INSTALL spatial; LOAD spatial;")
+        return con, path
+
+    def test_name_to_borough(self):
+        con, path = self.write([("Bay Terrace-Clearview", "Queens"), ("Midtown-Times Square", "Manhattan")])
+        self.assertEqual(fetch_boundaries.nta_boroughs(con, path),
+                         {"Bay Terrace-Clearview": "Queens", "Midtown-Times Square": "Manhattan"})
+
+    def test_a_name_in_two_boroughs_stops(self):
+        con, path = self.write([("Bay Terrace", "Queens"), ("Bay Terrace", "Staten Island")])
+        with self.assertRaises(SystemExit):
+            fetch_boundaries.nta_boroughs(con, path)
+
+    def test_a_missing_borough_stops(self):
+        con, path = self.write([("Somewhere", "")])
+        with self.assertRaises(SystemExit):
+            fetch_boundaries.nta_boroughs(con, path)
 
 
 class MergePointsTest(unittest.TestCase):
