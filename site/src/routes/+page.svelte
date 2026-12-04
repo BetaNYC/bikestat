@@ -38,6 +38,15 @@
 	const LEGEND_KEY = 'bikestat.legend';
 	let filtersOpen = $state(true); // desktop only; the phone has its own sheet
 	const FILTERS_KEY = 'bikestat.filters';
+	let tipsOpen = $state(true); // the map note at the bottom left
+	const TIPS_KEY = 'bikestat.tips';
+
+	/** Hide or show the map tips, remembered on this device; focus moves to the button that replaces the one pressed. */
+	function setTips(open) {
+		tipsOpen = open;
+		try { localStorage.setItem(TIPS_KEY, open ? 'open' : 'closed'); } catch { /* not remembered */ }
+		tick().then(() => /** @type {HTMLElement | null} */ (document.querySelector(open ? '.note-close' : '.note-pill'))?.focus());
+	}
 
 	/** Hide or show the filters panel (desktop), remembered on this device; the link is not changed. */
 	function setFilters(open) {
@@ -301,7 +310,7 @@
 	/** Room the area leaves for what sits over the map: the legend (top left), the zoom and 3D
 	 * buttons (top right), the note (bottom). The filters panel is beside the map, not over it. */
 	function areaPadding() {
-		const noteH = /** @type {HTMLElement | null} */ (document.querySelector('.mapwrap .note'))?.offsetHeight ?? 0;
+		const noteH = /** @type {HTMLElement | null} */ (document.querySelector('.mapwrap .note, .mapwrap .note-min'))?.offsetHeight ?? 0;
 		const bottom = Math.max(40, noteH + 36);
 		if (phone) return { top: 64, left: 16, right: 56, bottom };
 		const lg = /** @type {HTMLElement | null} */ (document.querySelector('section.legend'));
@@ -490,6 +499,7 @@
 		try { saved = localStorage.getItem(LEGEND_KEY); } catch { /* storage blocked */ }
 		legendOpen = saved === 'open' ? true : saved === 'closed' ? false : !phone;
 		try { filtersOpen = localStorage.getItem(FILTERS_KEY) !== 'closed'; } catch { /* storage blocked */ }
+		try { tipsOpen = localStorage.getItem(TIPS_KEY) !== 'closed'; } catch { /* storage blocked */ }
 		mq.addEventListener('change', (e) => (phone = e.matches));
 		addEventListener('hashchange', () => location.reload());
 		(async () => {
@@ -639,7 +649,21 @@
 					{/if}
 				</div>
 			{/if}
-			<p class="note" role="status">{drawNote}{mapNote ? ` ${mapNote}` : ''}</p>
+			{#if tipsOpen}
+				<div class="note" id="map-tips">
+					<p role="status">{drawNote}{mapNote ? ` ${mapNote}` : ''}</p>
+					<button type="button" class="note-close" aria-label="Hide map tips" title="Hide map tips" onclick={() => setTips(false)}>
+						<span aria-hidden="true">×</span>
+					</button>
+				</div>
+			{:else}
+				<div class="note-min">
+					{#if mapNote}<p class="note-alert" role="status">{mapNote}</p>{/if}
+					<button type="button" class="note-pill" aria-expanded="false" onclick={() => setTips(true)}>
+						<span class="i" aria-hidden="true">i</span> Map tips
+					</button>
+				</div>
+			{/if}
 		</div>
 
 		{#if phone && f}
@@ -746,6 +770,21 @@
 	.ret input { width: 18px; height: 18px; margin: 0; accent-color: var(--nys-color-theme); }
 	.note { position: absolute; left: 10px; bottom: 28px; z-index: 2; margin: 0; max-width: min(520px, calc(100% - 20px)); font-size: 12.5px;
 		background: rgba(255, 255, 255, .92); padding: 4px 8px; border-radius: 4px; }
+	.note { display: flex; align-items: flex-start; gap: 6px; padding-right: 2px !important; }
+	.note p { margin: 0; }
+	.note-close { flex: 0 0 28px; width: 28px; height: 28px; margin: -2px 0 -2px 0; padding: 0; border: 0; border-radius: 4px; background: none;
+		color: #1f1f1f; font: 700 18px/1 var(--nys-font-family-ui); cursor: pointer; }
+	.note-close:hover { background: #e9edf0; }
+	.note-min { position: absolute; left: 10px; bottom: 28px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+		max-width: min(520px, calc(100% - 20px)); }
+	.note-alert { margin: 0; font-size: 12.5px; background: rgba(255, 255, 255, .92); padding: 4px 8px; border-radius: 4px; }
+	.note-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px 0 8px; cursor: pointer;
+		border: 1px solid var(--nys-color-theme); border-radius: 16px; background: #fff; color: var(--nys-color-theme-strong);
+		font: 600 13px var(--nys-font-family-ui); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+	.note-pill:hover { background: #eef4f8; }
+	.note-pill .i { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--nys-color-theme);
+		color: #fff; font: 700 12px/1 Georgia, serif; font-style: italic; }
+	.note-close:focus-visible, .note-pill:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
 	:global(.maplibregl-popup-content) { font-family: var(--nys-font-family-body); font-size: 13px; line-height: 1.4; }
 	:global(.pop h4) { margin: 0 0 4px; font-size: 14px; }
 	:global(.pop h5) { margin: 8px 0 2px; font-size: 13px; }
@@ -770,4 +809,5 @@
 		background: var(--nys-color-theme); color: #fff; font-weight: 600; }
 	.phone .legend { font-size: 12px; max-width: 190px; padding: 6px 8px; }
 	.phone .note { bottom: 40px; font-size: 12px; }
+	.phone .note-min { bottom: 40px; }
 </style>

@@ -49,6 +49,9 @@ enforcement happens as about what people do.
   filters** button at the top right of the map brings it back, next to the total and the applied
   filters, which can still be cleared there. The device remembers the choice; the link does not
   change. On a phone the panel stays the "Filters and totals" sheet.
+- The map tips at the bottom left (what the circles, chips or columns mean) close with their ×
+  button ("Hide map tips"); a **Map tips** button in the same corner brings them back. The device
+  remembers the choice. A notice that the backup street map is in use stays visible either way.
 - Download the summonses in view as CSV. It keeps NYPD's fields and the `neighborhood` NTA name,
   and adds `neighborhood_label` ("Name (Borough)") next to it.
 - The view is kept in the URL, so a link opens the same filters.
