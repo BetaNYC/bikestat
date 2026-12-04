@@ -39,7 +39,9 @@ test('bad values fall back: dates clamped and ordered, unknown area types and id
 });
 
 test('a code under a long law name (NYCTRR, TBTA) survives the link', () => {
-	assert.equal(readHash('#/?code=NYCTRR%20406B1', meta).f.code, 'NYCTRR 406B1');
+	// NYCTRR and NYC are one law on the map: old links with either label open the same key
+	assert.equal(readHash('#/?code=NYCTRR%20406B1', meta).f.code, 'NYC 406B1');
+	assert.equal(readHash('#/?code=nyc%20406b1', meta).f.code, 'NYC 406B1');
 	assert.equal(readHash('#/?code=TBTA%201', meta).f.code, 'TBTA 1');
 });
 

@@ -18,9 +18,34 @@ test('vehicleWhere: all on is no clause; none on matches nothing, never everythi
 
 test('codeWhere: the law and the code together, quoted', () => {
 	assert.equal(S.codeWhere(''), '');
-	assert.equal(S.codeWhere('NYC 406B1'), "AND chg_law_cd = 'NYC' AND violation_code = '406B1'");
 	assert.equal(S.codeWhere("VTL 1'1"), "AND chg_law_cd = 'VTL' AND violation_code = '1''1'");
+	assert.equal(S.codeWhere('TBTA 1'), "AND chg_law_cd = 'TBTA' AND violation_code = '1'");
+});
+
+test('NYC and NYCTRR are one law: one key, a filter that matches both, grouped in the lists', () => {
 	assert.equal(S.codeKey('NYC', '406B1'), 'NYC 406B1');
+	assert.equal(S.codeKey('NYCTRR', '406B1'), 'NYC 406B1');
+	assert.equal(S.codeKey('TBTA', '1'), 'TBTA 1');
+	const both = "AND chg_law_cd IN ('NYC', 'NYCTRR') AND violation_code = '406B1'";
+	assert.equal(S.codeWhere('NYC 406B1'), both);
+	assert.equal(S.codeWhere('NYCTRR 406B1'), both);
+	assert.equal(S.lawGroup('nyctrr'), 'NYC');
+	assert.equal(S.lawGroup('VTL'), 'VTL');
+	for (const sql of [S.codeListSQL(base), S.topCodesSQL(base), S.pointDetailSQL(base, 1, 2).codes]) {
+		assert.match(sql, /CASE WHEN chg_law_cd IN \('NYC', 'NYCTRR'\) THEN 'NYC' ELSE chg_law_cd END AS law/);
+	}
+	// the download keeps NYPD's own label
+	assert.doesNotMatch(S.downloadSQL(base), /CASE WHEN/);
+});
+
+test('the code menu counts follow the area, dates and vehicles, but not the picked code', () => {
+	const p = { ...base, geo: 'city_council', identifier: '9', code: 'NYC 406B1', vehicles: { ...all, BIKE: false } };
+	const sql = S.codeListSQL(p);
+	assert.match(sql, /city_council = 9/);
+	assert.match(sql, /BETWEEN 202601 AND 202609/);
+	assert.match(sql, /veh_category IN/);
+	assert.doesNotMatch(sql, /violation_code =/);
+	assert.doesNotMatch(S.codeListSQL(base), /city_council/);
 });
 
 test('areaWhere: districts are numbers, boroughs come from the community district, junk matches nothing', () => {
@@ -56,16 +81,6 @@ test('circleFeatures: big first, so small circles draw on top', () => {
 	const fc = S.circleFeatures([{ n: 1, lat: 40.7, lon: -74, lat5: 4070000, lon5: -7400000 }, { n: 9, lat: 40.8, lon: -73.9 }], 9);
 	assert.deepEqual(fc.features.map((x) => x.properties.n), [9, 1]);
 	assert.deepEqual(fc.features[1].geometry.coordinates, [-74, 40.7]);
-});
-
-test('the code menu counts follow the area, dates and vehicles, but not the picked code', () => {
-	const p = { ...base, geo: 'city_council', identifier: '9', code: 'VTL 1234', vehicles: { ...all, BIKE: false } };
-	const sql = S.codeListSQL(p);
-	assert.match(sql, /city_council = 9/);
-	assert.match(sql, /BETWEEN 202601 AND 202609/);
-	assert.match(sql, /veh_category IN/);
-	assert.doesNotMatch(sql, /violation_code =/);
-	assert.doesNotMatch(S.codeListSQL(base), /city_council/);
 });
 
 test('the download never names a plate column', () => {

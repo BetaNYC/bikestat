@@ -31,7 +31,7 @@ enforcement happens as about what people do.
   neighborhood (NTA) or police precinct, or citywide. Pick an area by clicking the map or from a list.
 - Filter by month range (2018 to the newest month), vehicle type (a toggle for each of BIKE,
   EBIKE, ESCOOTER, DBIKE and MOPED) and violation code, for example NYC Traffic Rule 4-06(b)(1),
-  which NYPD publishes as `NYCTRR 406B1`.
+  which NYPD publishes as `NYCTRR 406B1` (listed as NYC Traffic Rules; see below).
 - Totals by vehicle type, the most common codes, counts by year and by month, and the issuing
   command.
 - Download the summonses in view as CSV.
@@ -92,6 +92,12 @@ ESCOOTER row in 2019) and no MOPED or DBIKE rows before 2025, so compare years w
 This is BetaNYC's copy, not the official record. BetaNYC modified the data:
 
 - Kept only the vehicle categories BIKE, EBIKE, ESCOOTER, DBIKE and MOPED.
+- Grouped two law labels on the map. NYPD's `chg_law_cd` for the New York City Traffic Rules is
+  `NYC` through 2024 and `NYCTRR` from 2024 on (in the built data: `NYC` every year 2018 to 2024,
+  `NYCTRR` 374 rows in 2024, then 6,188 in 2025 and 5,319 in 2026 through September). BikeStat
+  lists each such code once, as NYC Traffic Rules, counts both labels, and opens old links with
+  either label. The data files and the CSV download keep NYPD's own `chg_law_cd`. `TBTA` stays its
+  own code.
 - Left out the license plate number and plate state (`reg_plate_num`, `reg_state_cd`). They are
   never downloaded. Every other field NYPD publishes is kept, except Socrata's map-point column
   (`latitude` and `longitude` hold the same point).

@@ -1,4 +1,5 @@
 // Words shown for codes. Only what a source says, or the code itself.
+import { lawGroup } from './sql.js';
 
 /**
  * veh_category values on this map. NYPD's data dictionary (NYPD_B-Summons_DataDictionary.xlsx,
@@ -27,9 +28,11 @@ export function categoryLabel(code) {
  * Traffic Law NYC = Local New York City Traffic Rules". */
 export const LAW = { VTL: 'NYS Vehicle and Traffic Law', NYC: 'NYC Traffic Rules' };
 
-/** "NYC 406B1" -> "406B1 · NYC Traffic Rules". No description: NYPD publishes none for the codes. */
+/** "NYC 406B1" or "NYCTRR 406B1" -> "406B1 · NYC Traffic Rules" (lawGroup in sql.js). No
+ * description: NYPD publishes none for the codes. */
 export function codeLabel(law, code) {
-	const l = LAW[law] ?? law ?? 'law not given';
+	const g = lawGroup(law);
+	const l = LAW[g] ?? (g || 'law not given');
 	return `${code ?? '(no code)'} · ${l}`;
 }
 

@@ -26,15 +26,27 @@ export function vehicleWhere(v) {
 	return `AND veh_category IN (${on.map(q).join(', ')})`;
 }
 
-/** A violation code key is "LAW CODE" ("NYC 406B1", "VTL 1111D1C"); empty means every code. */
+/** NYPD's chg_law_cd for the NYC Traffic Rules: "NYC" through 2024, "NYCTRR" from 2024 on (built
+ * data: NYC 2018-2024, NYCTRR 374 rows in 2024, then every year). The map treats them as one law,
+ * keyed "NYC"; the data files and the CSV download keep the raw value. */
+export const NYC_RULES = ['NYC', 'NYCTRR'];
+/** The law a chg_law_cd belongs to on the map: NYC and NYCTRR are one ("NYC"); others as given. */
+export const lawGroup = (law) => (NYC_RULES.includes(String(law ?? '').toUpperCase()) ? 'NYC' : law ?? '');
+/** The same grouping in SQL. */
+export const LAW_SQL = `CASE WHEN chg_law_cd IN (${NYC_RULES.map(q).join(', ')}) THEN 'NYC' ELSE chg_law_cd END`;
+
+/** A violation code key is "LAW CODE" ("NYC 406B1", "VTL 1111D1C"), with the law grouped
+ * (lawGroup), so "NYCTRR 406B1" and "NYC 406B1" are one key; empty means every code. */
 export function codeKey(law, code) {
-	return `${law ?? ''} ${code ?? ''}`.trim();
+	return `${lawGroup(law)} ${code ?? ''}`.trim();
 }
 export function codeWhere(key) {
 	if (!key) return '';
 	const i = key.indexOf(' ');
 	if (i < 0) return `AND violation_code = ${q(key)}`;
-	return `AND chg_law_cd = ${q(key.slice(0, i))} AND violation_code = ${q(key.slice(i + 1))}`;
+	const law = lawGroup(key.slice(0, i));
+	const lawSql = law === 'NYC' ? `chg_law_cd IN (${NYC_RULES.map(q).join(', ')})` : `chg_law_cd = ${q(law)}`;
+	return `AND ${lawSql} AND violation_code = ${q(key.slice(i + 1))}`;
 }
 
 /** Boundary types the map can filter by, all placed by where the point is (NYC Planning 26c). */
@@ -55,7 +67,7 @@ export function where(p) {
 
 export const totalsSQL = (p) => `SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE has_geom) AS mapped FROM ${T} WHERE ${where(p)}`;
 export const byCategorySQL = (p) => `SELECT veh_category AS k, COUNT(*) AS n FROM ${T} WHERE ${where(p)} GROUP BY 1 ORDER BY 2 DESC`;
-export const topCodesSQL = (p, limit = 10) => `SELECT chg_law_cd AS law, violation_code AS code, COUNT(*) AS n FROM ${T}
+export const topCodesSQL = (p, limit = 10) => `SELECT ${LAW_SQL} AS law, violation_code AS code, COUNT(*) AS n FROM ${T}
   WHERE ${where(p)} GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT ${limit}`;
 export const byYearSQL = (p) => `SELECT year AS k, COUNT(*) AS n FROM ${T} WHERE ${where(p)} GROUP BY 1 ORDER BY 1`;
 export const byMonthSQL = (p) => `SELECT year, month, COUNT(*) AS n FROM ${T} WHERE ${where(p)} GROUP BY 1, 2 ORDER BY 1, 2`;
@@ -65,7 +77,7 @@ export const topCommandsSQL = (p, limit = 10) => `SELECT rpt_owning_cmd AS k, CO
 
 /** Every code in the data for the current dates, vehicles and area (the code menu), most common
  * first. Every filter but the code itself, so the menu lists the other codes too. */
-export const codeListSQL = (p) => `SELECT chg_law_cd AS law, violation_code AS code, COUNT(*) AS n FROM ${T}
+export const codeListSQL = (p) => `SELECT ${LAW_SQL} AS law, violation_code AS code, COUNT(*) AS n FROM ${T}
   WHERE ${dateWhere(p.startDate, p.endDate)} ${vehicleWhere(p.vehicles)} ${areaWhere(p.geo, p.identifier)} GROUP BY 1, 2 ORDER BY 3 DESC, 2`;
 
 // ---- drawing (Crash Mapper parking.js): grid cells zoomed out, one mark per point zoomed in
@@ -112,7 +124,7 @@ export function pointDetailSQL(p, lat5, lon5) {
 	const at = `${where(p)} AND lat5 = ${Math.round(+lat5)} AND lon5 = ${Math.round(+lon5)}`;
 	return {
 		cats: `SELECT veh_category AS k, COUNT(*) AS n FROM ${T} WHERE ${at} GROUP BY 1 ORDER BY 2 DESC`,
-		codes: `SELECT chg_law_cd AS law, violation_code AS code, COUNT(*) AS n FROM ${T} WHERE ${at} GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT 8`,
+		codes: `SELECT ${LAW_SQL} AS law, violation_code AS code, COUNT(*) AS n FROM ${T} WHERE ${at} GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT 8`,
 		span: `SELECT CAST(min(violation_date) AS VARCHAR) AS first, CAST(max(violation_date) AS VARCHAR) AS last, COUNT(*) AS n,
       any_value(community_board) AS community_board, any_value(city_council) AS city_council, any_value(nypd_precinct) AS nypd_precinct
       FROM ${T} WHERE ${at}`

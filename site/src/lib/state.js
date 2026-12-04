@@ -1,7 +1,7 @@
 // The page's state in the URL hash, so a link opens the same view:
 // #/?start=2026-01&end=2026-09&geo=city_council&id=9&veh=BIKE,EBIKE&code=NYC%20406B1&retired=1&lat=&lng=&zoom=
 // Pure functions, tested in tests/state.test.mjs.
-import { CATEGORIES, GEOS } from './sql.js';
+import { CATEGORIES, GEOS, codeKey } from './sql.js';
 
 const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -38,7 +38,11 @@ export function readHash(hash, meta) {
 		for (const c of CATEGORIES) f.vehicles[c] = on.has(c);
 	}
 	const code = (q.get('code') ?? '').trim();
-	if (/^[A-Z]{2,8} [A-Z0-9-]{1,20}$/i.test(code)) f.code = code.toUpperCase();
+	// "NYCTRR 406B1" and "NYC 406B1" are one key ("NYC 406B1"), so older links keep working
+	if (/^[A-Z]{2,8} [A-Z0-9-]{1,20}$/i.test(code)) {
+		const [law, c] = code.toUpperCase().split(' ');
+		f.code = codeKey(law, c);
+	}
 	f.retired = q.get('retired') === '1';
 	const lat = +q.get('lat'), lng = +q.get('lng'), zoom = +q.get('zoom');
 	const pitch = Math.min(Math.max(+q.get('pitch') || 0, 0), 60), bearing = (((+q.get('bearing') || 0) % 360) + 360) % 360;

@@ -106,7 +106,7 @@
 			<option value="">All codes</option>
 			{#each codeOptions as c}{@const k = codeKey(c.law, c.code)}<option value={k}>{codeLabel(c.law, c.code)} ({c.n.toLocaleString('en-US')})</option>{/each}
 		</select>
-		<p class="hint">Codes as NYPD publishes them, with the law they come from. NYPD publishes no description for each code. Counts are for the dates, area and vehicle types above.</p>
+		<p class="hint">Codes as NYPD publishes them, with the law they come from; NYPD's two labels for the NYC Traffic Rules (NYC, then NYCTRR from 2024) are shown as one. NYPD publishes no description for each code. Counts are for the dates, area and vehicle types above.</p>
 	</section>
 
 	<section>
