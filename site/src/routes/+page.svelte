@@ -24,7 +24,6 @@
 	let meta = $state(/** @type {any} */ (null));
 	let f = $state(/** @type {any} */ (null));
 	let areas = $state(/** @type {{ id: string, label: string }[]} */ ([]));
-	let codes = $state(/** @type {any[]} */ ([]));
 	let stats = $state(/** @type {any} */ (null));
 	let status = $state('Loading…');
 	let drawNote = $state('');
@@ -77,13 +76,12 @@
 		status = 'Loading…';
 		try {
 			await loadYears(DATA, yearsBetween(p.startDate, p.endDate, meta.years));
-			const [totals, cats, top, years, months, commands, list] = await Promise.all([
+			const [totals, cats, top, years, months, commands] = await Promise.all([
 				query(S.totalsSQL(p)), query(S.byCategorySQL(p)), query(S.topCodesSQL(p)), query(S.byYearSQL(p)),
-				query(S.byMonthSQL(p)), query(S.topCommandsSQL(p)), query(S.codeListSQL(p))
+				query(S.byMonthSQL(p)), query(S.topCommandsSQL(p))
 			]);
 			if (my !== seq) return;
 			stats = { totals: totals[0], cats, codes: top, years, months, commands };
-			codes = list;
 			status = `${fmt(totals[0].n)} summonses`;
 			await draw(true);
 			hash();
@@ -478,7 +476,7 @@
 		<aside id="panel" class="panel" class:open={sheet} aria-label="Filters and totals" tabindex="-1">
 			{#if failed}<p class="error" role="alert">{failed}</p>{/if}
 			{#if f && meta}
-				<Filters {f} {meta} {areas} {codes} onchange={refresh} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
+				<Filters {f} {meta} {areas} onchange={refresh} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
 				<hr />
 				{#if stats}<Stats s={stats} {f} {place} />{:else}<p>{status}</p>{/if}
 				<hr />

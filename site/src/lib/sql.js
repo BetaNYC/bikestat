@@ -75,10 +75,24 @@ export const byMonthSQL = (p) => `SELECT year, month, COUNT(*) AS n FROM ${T} WH
 export const topCommandsSQL = (p, limit = 10) => `SELECT rpt_owning_cmd AS k, COUNT(*) AS n FROM ${T}
   WHERE ${where(p)} AND rpt_owning_cmd IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ${limit}`;
 
-/** Every code in the data for the current dates, vehicles and area (the code menu), most common
- * first. Every filter but the code itself, so the menu lists the other codes too. */
-export const codeListSQL = (p) => `SELECT ${LAW_SQL} AS law, violation_code AS code, COUNT(*) AS n FROM ${T}
-  WHERE ${dateWhere(p.startDate, p.endDate)} ${vehicleWhere(p.vehicles)} ${areaWhere(p.geo, p.identifier)} GROUP BY 1, 2 ORDER BY 3 DESC, 2`;
+/**
+ * The violation-code menu: every code in the data, one entry per code with NYC and NYCTRR as one
+ * law, ordered by how common it is across all the data (meta.json `codes`, which build.py writes
+ * citywide for every year), most common first. It does not change with the filters, and it shows
+ * no counts (Noel, 2026-12-04); the stats panel's top codes carry the counts for the filters.
+ * @param {{ law: string, code: string, n: number }[]} metaCodes
+ * @returns {{ key: string, law: string, code: string }[]}
+ */
+export function codeMenu(metaCodes) {
+	const m = new Map();
+	for (const c of metaCodes ?? []) {
+		const law = lawGroup(c.law), key = codeKey(law, c.code);
+		const e = m.get(key) ?? { key, law, code: c.code ?? '', n: 0 };
+		e.n += +c.n || 0;
+		m.set(key, e);
+	}
+	return [...m.values()].sort((a, b) => b.n - a.n || a.key.localeCompare(b.key)).map(({ key, law, code }) => ({ key, law, code }));
+}
 
 // ---- drawing (Crash Mapper parking.js): grid cells zoomed out, one mark per point zoomed in
 
