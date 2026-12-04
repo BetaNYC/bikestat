@@ -17,7 +17,7 @@ City's bike route network.
 
 **Live prototype:** https://betanyc.github.io/bikestat/
 
-- **Report generated:** 2026-12-04 (context layers added the same day)
+- **Report generated:** 2026-12-04 (context layer added the same day)
 - **Data current as of:** summonses 2018-01-01 to 2026-09-30 (NYPD's year-to-date dataset last
   updated 2026-11-05, the historic dataset 2026-04-28); bike routes last updated 2026-07-24;
   district lines NYC Planning release 26c. The published site rebuilds every Monday and shows its
@@ -57,12 +57,14 @@ enforcement happens as about what people do.
 - Download the summonses in view as CSV. It keeps NYPD's fields and the `neighborhood` NTA name,
   and adds `neighborhood_label` ("Name (Borough)") next to it.
 - The view is kept in the URL, so a link opens the same filters.
-- **Context layers** (off by default, one switch each, kept in the link as `ctx=`): crashes in which
-  NYPD recorded a cyclist killed, and ghost bikes from OpenStreetMap. Both follow the area filter;
-  the crashes also follow the months. A red ring with an "x" marks a death, a red pin with a
-  bicycle a ghost bike, drawn above the chips and columns, flat or in 3D. Where a ghost bike and a
-  crash agree on place and date, a dashed line joins them and each popup names the other, as a
-  possible match, never as fact. BikeStat computes no correlation between any of these. A summons
+- **Context layer, "Cyclist deaths and ghost bikes"** (one switch, off by default, kept in the
+  link as `ctx=1`): crashes in which NYPD recorded a cyclist killed, and ghost bikes from
+  OpenStreetMap. The layer is independent of the summons filters: it shows every crash from 2012
+  on and every ghost bike, whatever dates, vehicle types and codes are set. Only the area filter
+  applies to it. A red ring with an "x" marks a death, a red pin with a bicycle a ghost bike, drawn
+  above the chips and columns, flat or in 3D. Where a ghost bike and a crash agree on place and
+  date, they are drawn as one place (a soft red circle around both, a dashed line between them) and
+  either marker opens one popup with both records, as a possible match, never as fact. BikeStat computes no correlation between any of these. A summons
   is an enforcement record; a crash record is not a summons; neither one alone explains the other.
 
 Each summons point is the midblock point of the street segment where it was issued, not the exact
@@ -88,7 +90,7 @@ Crash Mapper's illegal parking layer, which takes its stacked chips from SLAM.
 Colors by vehicle type: Bicycle dark blue, E-bike dark teal, E-scooter purple, Moped brown, DBIKE
 near-black. Each reaches 3:1 contrast on every basemap fill, and E-bike stays apart from the other
 four in normal vision and in simulated deuteranopia and protanopia (`site/tests/chips.test.mjs`).
-No summons color is red: red is kept for the context layers (cyclist deaths and ghost bikes).
+No summons color is red: red is kept for the context layer (cyclist deaths and ghost bikes).
 E-bike was red until 2026-12-04.
 
 Measured 2026-12-04 on the office Mac mini (Apple M4), Chromium and WebKit, 1400x900, at zoom 13:
@@ -133,7 +135,7 @@ and are always shown next to the code. DBIKE is shown as the code alone.
 The categories changed over time. The data has no EBIKE or ESCOOTER rows before 2022 (one
 ESCOOTER row in 2019) and no MOPED or DBIKE rows before 2025, so compare years with that in mind.
 
-### Context layers: what the sources say
+### Context layer: what the sources say
 
 Data current as of 2026-12-04: crashes 2012-07-13 to 2026-11-24 (h9gi-nx95 last updated
 2026-12-04); ghost bikes as of OpenStreetMap's 2026-12-04T19:58:51Z state. The site shows its own
@@ -142,8 +144,7 @@ dates in "About the data."
 - **Cyclist deaths.** Crashes with `number_of_cyclist_killed` above 0: 273 crashes, 274 cyclists
   killed. By year, 2012 to 2026: 6, 11, 20, 15, 18, 26, 10, 31, 29, 19, 19, 31, 22, 10, 6 (2026
   through November 24). 32 of them have no location in NYPD's data, so they are counted
-  (`meta.json`, by year) but not mapped. The map's months start in 2018, so crashes from 2012 to
-  2017 are in the file but are not drawn.
+  (`meta.json`, by year) but not mapped. Every mapped crash is drawn, 2012 on.
 - **Who counts as a cyclist.** NYPD's own documentation (the dataset's description and its
   attachment `MVCollisionsDataDictionary_20190813_ERD.xlsx`, read 2026-12-04) describes the column
   only as "Number of cyclists killed", and the motorist columns as "vehicle occupants". It does not
@@ -157,10 +158,11 @@ dates in "About the data."
   BikeStat does not change them to match.
 - **Ghost bikes.** 74 OpenStreetMap nodes tagged `memorial=ghost_bike` inside OSM relation 175905
   (official_name "City of New York", area 3600175905, checked on every query). OpenStreetMap has
-  only the ghost bikes that mappers have added: this is not a complete list. One query per build
-  (cached six days), User-Agent "BetaNYC BikeStat (https://github.com/BetaNYC/bikestat)", backing
+  only the ghost bikes that mappers have added: this is not a complete list. Updated quarterly:
+  the weekly build reuses the cached answer and asks Overpass only when it is more than 90 days old
+  (a manual run of the workflow with `refresh_osm` asks now). One request, User-Agent "BetaNYC BikeStat (https://github.com/BetaNYC/bikestat)", backing
   off on 429, 502, 503 and 504. The main Overpass server's policy discourages websites that only use
-  OSM data; BikeStat queries it once a week at build time, never from a visitor's browser.
+  OSM data; BikeStat queries it about four times a year at build time, never from a visitor's browser.
 - **Linked pairs.** Crash records carry no names, so a link is a match on place and date, not
   proof. "Linked" (method `tag`): a date in the ghost bike's own text (inscription, description,
   subject or note) is the crash date, within 300 m. "Possible match" (`nearby`): within 50 m, and
