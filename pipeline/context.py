@@ -18,8 +18,11 @@ What BetaNYC changes:
   ghost bikes  nodes and ways tagged memorial=ghost_bike in NYC's OSM boundary; a way is drawn at
                the center Overpass gives it; every tag kept as published; district columns added.
 """
+import datetime as dt
 import json
+import math
 import pathlib
+import re
 import sys
 
 CRASHES = "h9gi-nx95"
@@ -88,7 +91,7 @@ def write_fc(path: pathlib.Path, features: list[dict], **extra) -> None:
     path.write_text(json.dumps({"type": "FeatureCollection", **extra, "features": features}, separators=(",", ":")))
 
 
-def build_crashes(con, raw: pathlib.Path, site: pathlib.Path, place) -> dict:
+def crash_layer(con, raw: pathlib.Path, place) -> tuple[list[dict], dict]:
     folder = raw / CRASHES
     if not (folder / "crashes.csv").exists():
         sys.exit(f"no {folder / 'crashes.csv'}; run pipeline/fetch_crashes.py first")
@@ -110,7 +113,6 @@ def build_crashes(con, raw: pathlib.Path, site: pathlib.Path, place) -> dict:
         props["ym"] = int(r["crash_date"][:4]) * 100 + int(r["crash_date"][5:7]) if r["crash_date"] else None
         feats.append({"type": "Feature", "properties": props,
                       "geometry": {"type": "Point", "coordinates": [round(r["longitude"], 6), round(r["latitude"], 6)]}})
-    write_fc(site / "context" / "cyclist_deaths.geojson", feats)
     by_year: dict[str, dict] = {}
     for r in rows:
         y = (r["crash_date"] or "")[:4] or "unknown"
@@ -125,7 +127,7 @@ def build_crashes(con, raw: pathlib.Path, site: pathlib.Path, place) -> dict:
                  "min_date": min(r["crash_date"] for r in rows if r["crash_date"]),
                  "max_date": max(r["crash_date"] for r in rows if r["crash_date"]), "by_year": dict(sorted(by_year.items()))})
     print(f"cyclist deaths: {info['crashes']} crashes, {info['mapped']} mapped, {info['not_mapped']} with no usable point")
-    return info
+    return feats, info
 
 
 def ghost_features(doc: dict) -> list[dict]:
@@ -156,7 +158,7 @@ OpenStreetMap has only the ghost bikes that mappers have added. It is not a comp
 """
 
 
-def build_ghost_bikes(con, raw: pathlib.Path, site: pathlib.Path, place) -> dict:
+def ghost_layer(con, raw: pathlib.Path, place) -> tuple[list[dict], dict]:
     folder = raw / GHOSTS
     if not (folder / "overpass.json").exists():
         sys.exit(f"no {folder / 'overpass.json'}; run pipeline/fetch_ghost_bikes.py first")
@@ -167,14 +169,151 @@ def build_ghost_bikes(con, raw: pathlib.Path, site: pathlib.Path, place) -> dict
                           [(key(f), f["geometry"]["coordinates"][1], f["geometry"]["coordinates"][0]) for f in feats])
     for f in feats:
         f["properties"].update({k: v for k, v in where.get(key(f), {}).items() if v is not None})
-    write_fc(site / "context" / "ghost_bikes.geojson", feats, license=OSM_LICENSE, license_url=OSM_LICENSE_URL,
-             attribution=f"{OSM_CREDIT}, {OSM_COPYRIGHT_URL}")
-    (site / "context" / "ghost_bikes.LICENSE.txt").write_text(LICENSE_TEXT)
     unplaced = sum(1 for f in feats if "community_board" not in f["properties"])
     print(f"ghost bikes: {len(feats)} ({unplaced} outside the 26c community districts)")
-    return {"source": rec.get("source"), "endpoint": rec.get("endpoint"), "fetched_at": rec.get("fetched_at"),
+    return feats, {"source": rec.get("source"), "endpoint": rec.get("endpoint"), "fetched_at": rec.get("fetched_at"),
             "osm_base": rec.get("osm_base"), "ghost_bikes": len(feats), "outside_districts": unplaced,
             "nodes": sum(f["properties"]["osm_type"] == "node" for f in feats),
             "ways": sum(f["properties"]["osm_type"] == "way" for f in feats),
             "license": OSM_LICENSE, "license_url": OSM_LICENSE_URL, "copyright_url": OSM_COPYRIGHT_URL,
             "relation": 175905}
+
+
+# ---- Linking crashes and ghost bikes (Noel, 2026-12-04, epic #5)
+# Crash records carry no names, so a link is a match on place and time, never proof.
+# 1. "tag": the ghost bike's own text (inscription, description, subject, note) gives a date that
+#    is the crash date, and the crash is within TAG_MAX_M (no start_date check: the text names the day). No ghost bike in NYC carried
+#    wikidata, subject:wikidata or wikipedia on 2026-12-04, and no tag names an NYPD collision,
+#    so a date in the memorial's text is the most explicit link the data has.
+# 2. "nearby": otherwise, a crash within NEAR_MAX_M whose date is no later than the ghost bike's
+#    start_date, and no more than WINDOW_DAYS before it, when the ghost bike has a start_date
+#    (a month-only start_date, "2023-01", is any day of that month). Shown as a
+#    possible match.
+# Distance from each of the 74 ghost bikes to its nearest crash with a cyclist killed (2026-12-04):
+# 35 within 39 m, then none until 56 m, then a long tail (60 m to 2.5 km). NEAR_MAX_M sits in that
+# gap. Pairs are taken best first (tag before nearby, then the shorter distance), each crash and
+# each ghost bike at most once; every link records how many candidates each side had.
+NEAR_MAX_M = 50
+TAG_MAX_M = 300
+WINDOW_DAYS = 120
+TEXT_TAGS = ("inscription", "description", "subject", "note")
+
+_FULL = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+         "november", "december"]
+# Month names a memorial's text may use: the full name, its first three letters, and "sept".
+MONTHS = {**{m: i + 1 for i, m in enumerate(_FULL)}, **{m[:3]: i + 1 for i, m in enumerate(_FULL)}, "sept": 9}
+
+
+def meters(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Distance between two (lon, lat) points in meters (equirectangular; fine at these distances)."""
+    (x1, y1), (x2, y2) = a, b
+    dx = (x2 - x1) * 111320 * math.cos(math.radians((y1 + y2) / 2))
+    dy = (y2 - y1) * 110574
+    return math.hypot(dx, dy)
+
+
+def text_dates(text: str) -> set[str]:
+    """Dates written in a memorial's text, as YYYY-MM-DD: 2021-10-20, 7/7/2014, October 11, 2021,
+    Nov. 28, 2017, Sep 7, 2020."""
+    out = set()
+
+    def add(y, m, d):
+        try:
+            out.add(dt.date(int(y), int(m), int(d)).isoformat())
+        except ValueError:
+            pass
+    for y, m, d in re.findall(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", text):
+        add(y, m, d)
+    for m, d, y in re.findall(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", text):
+        add(y, m, d)
+    for name, d, y in re.findall(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})\b", text):
+        m = MONTHS.get(name.lower())
+        if m:
+            add(y, m, d)
+    return out
+
+
+def start_range(v) -> tuple[dt.date, dt.date] | None:
+    """An OSM start_date as the first and last day it can mean: YYYY-MM-DD is one day, YYYY-MM the
+    whole month. Anything else is None (no time check)."""
+    m = re.fullmatch(r"(\d{4})-(\d{2})(?:-(\d{2}))?", (v or "").strip())
+    if not m:
+        return None
+    try:
+        if m[3]:
+            d = dt.date(int(m[1]), int(m[2]), int(m[3]))
+            return d, d
+        first = dt.date(int(m[1]), int(m[2]), 1)
+        nxt = dt.date(first.year + first.month // 12, first.month % 12 + 1, 1)
+        return first, nxt - dt.timedelta(days=1)
+    except ValueError:
+        return None
+
+
+def match(crashes: list[dict], ghosts: list[dict]) -> list[dict]:
+    """Links between crashes {id, date (YYYY-MM-DD), lon, lat} and ghost bikes {id, lon, lat, tags}.
+    Returns one dict per link: crash, ghost, method ("tag" or "nearby"), distance_m, days_apart
+    (start_date minus crash date in days; None without a full start_date), crash_candidates, ghost_candidates."""
+    pairs = []
+    for g in ghosts:
+        tags = g.get("tags") or {}
+        dates = set().union(*(text_dates(tags[k]) for k in TEXT_TAGS if tags.get(k))) if any(tags.get(k) for k in TEXT_TAGS) else set()
+        start = start_range(tags.get("start_date"))
+        for c in crashes:
+            d = meters((c["lon"], c["lat"]), (g["lon"], g["lat"]))
+            cday = dt.date.fromisoformat(c["date"])
+            # days from the crash to the placing: exact for a full date, None for a month only
+            days = (start[0] - cday).days if start and start[0] == start[1] else None
+            in_window = start is None or ((start[1] - cday).days >= 0 and (start[0] - cday).days <= WINDOW_DAYS)
+            if c["date"] in dates and d <= TAG_MAX_M:
+                pairs.append((0, d, c["id"], g["id"], "tag", days))
+            elif d <= NEAR_MAX_M and in_window:
+                pairs.append((1, d, c["id"], g["id"], "nearby", days))
+    cand_c, cand_g = {}, {}
+    for _, _, ci, gi, _, _ in pairs:
+        cand_c[ci] = cand_c.get(ci, 0) + 1
+        cand_g[gi] = cand_g.get(gi, 0) + 1
+    links, used_c, used_g = [], set(), set()
+    for rank, d, ci, gi, method, days in sorted(pairs, key=lambda p: (p[0], p[1], p[2], str(p[3]))):
+        if ci in used_c or gi in used_g:
+            continue
+        used_c.add(ci)
+        used_g.add(gi)
+        links.append({"crash": ci, "ghost": gi, "method": method, "distance_m": round(d), "days_apart": days,
+                      "crash_candidates": cand_c[ci], "ghost_candidates": cand_g[gi]})
+    return links
+
+
+def build_context(con, raw: pathlib.Path, site: pathlib.Path, place) -> dict:
+    """Both layers, linked where they can be, written to site/context/. Returns meta.json's `context`."""
+    cfeats, cinfo = crash_layer(con, raw, place)
+    gfeats, ginfo = ghost_layer(con, raw, place)
+    gid = lambda f: f"{f['properties']['osm_type']}/{f['properties']['osm_id']}"
+    links = match(
+        [{"id": f["properties"]["collision_id"], "date": f["properties"]["crash_date"], "lon": f["geometry"]["coordinates"][0],
+          "lat": f["geometry"]["coordinates"][1]} for f in cfeats if f["properties"].get("crash_date")],
+        [{"id": gid(f), "lon": f["geometry"]["coordinates"][0], "lat": f["geometry"]["coordinates"][1],
+          "tags": f["properties"]["tags"]} for f in gfeats])
+    by_c = {l["crash"]: l for l in links}
+    by_g = {l["ghost"]: l for l in links}
+    for f in cfeats:
+        l = by_c.get(f["properties"]["collision_id"])
+        if l:
+            f["properties"]["ghost_link"] = {k: l[k] for k in ("ghost", "method", "distance_m", "days_apart", "crash_candidates")}
+    cdate = {f["properties"]["collision_id"]: f["properties"]["crash_date"] for f in cfeats}
+    for f in gfeats:
+        l = by_g.get(gid(f))
+        if l:
+            f["properties"]["crash_link"] = {"crash": l["crash"], "crash_date": cdate[l["crash"]],
+                                             **{k: l[k] for k in ("method", "distance_m", "days_apart", "ghost_candidates")}}
+    write_fc(site / "context" / "cyclist_deaths.geojson", cfeats)
+    write_fc(site / "context" / "ghost_bikes.geojson", gfeats, license=OSM_LICENSE, license_url=OSM_LICENSE_URL,
+             attribution=f"{OSM_CREDIT}, {OSM_COPYRIGHT_URL}")
+    (site / "context" / "ghost_bikes.LICENSE.txt").write_text(LICENSE_TEXT)
+    methods = {m: sum(l["method"] == m for l in links) for m in ("tag", "nearby")}
+    info = {"links": len(links), "by_method": methods, "near_max_m": NEAR_MAX_M, "tag_max_m": TAG_MAX_M,
+            "window_days": WINDOW_DAYS, "crashes_without_ghost_bike": len(cfeats) - len(links),
+            "crashes_not_mapped": cinfo["not_mapped"], "ghost_bikes_without_crash": len(gfeats) - len(links),
+            "more_than_one_candidate": sum(1 for l in links if l["crash_candidates"] > 1 or l["ghost_candidates"] > 1)}
+    print(f"links: {info}")
+    return {"cyclist_deaths": cinfo, "ghost_bikes": ginfo, "links": info}

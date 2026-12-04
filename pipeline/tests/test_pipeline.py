@@ -407,8 +407,8 @@ class BuildContextTest(unittest.TestCase):
         cls.con = duckdb.connect()
         cls.con.execute("INSTALL spatial; LOAD spatial;")
         build.load_boundaries(cls.con)
-        cls.crashes = context.build_crashes(cls.con, raw, cls.site, build.place)
-        cls.ghosts = context.build_ghost_bikes(cls.con, raw, cls.site, build.place)
+        cls.meta = context.build_context(cls.con, raw, cls.site, build.place)
+        cls.crashes, cls.ghosts = cls.meta["cyclist_deaths"], cls.meta["ghost_bikes"]
         cls.cfc = json.loads((cls.site / "context" / "cyclist_deaths.geojson").read_text())
         cls.gfc = json.loads((cls.site / "context" / "ghost_bikes.geojson").read_text())
 
@@ -460,9 +460,71 @@ class BuildContextTest(unittest.TestCase):
         (empty / "h9gi-nx95" / "crashes.csv").write_text(",".join(fetch_crashes.REQUIRED) + "\n")
         (empty / "h9gi-nx95" / "fetch.json").write_text("{}")
         with self.assertRaises(SystemExit):
-            context.build_crashes(self.con, empty, self.tmp / "s2", build.place)
+            context.crash_layer(self.con, empty, build.place)
         with self.assertRaises(SystemExit):
-            context.build_ghost_bikes(self.con, empty, self.tmp / "s2", build.place)
+            context.ghost_layer(self.con, empty, build.place)
+
+    def test_links_are_written_on_both_sides_and_counted(self):
+        links = self.meta["links"]
+        self.assertEqual(links["near_max_m"], 50)
+        self.assertEqual(links["crashes_without_ghost_bike"] + links["links"], self.crashes["mapped"])
+        self.assertEqual(links["ghost_bikes_without_crash"] + links["links"], self.ghosts["ghost_bikes"])
+
+
+# 1 m north is about 1 / 110574 of a degree of latitude; 1 m east about 1 / 84300 of a degree of
+# longitude at 40.7 N.
+N, E = 1 / 110574, 1 / 84300
+CRASH = {"id": "c1", "date": "2020-09-07", "lon": -73.95, "lat": 40.70}
+
+
+def ghost(gid, north_m=0.0, east_m=0.0, **tags):
+    return {"id": gid, "lon": CRASH["lon"] + east_m * E, "lat": CRASH["lat"] + north_m * N, "tags": {"memorial": "ghost_bike", **tags}}
+
+
+class MatchTest(unittest.TestCase):
+    """Linking crashes and ghost bikes (context.match), on small made-up fixtures."""
+
+    def test_two_candidates_pick_the_nearest_and_say_two(self):
+        links = context.match([CRASH], [ghost("far", north_m=35), ghost("near", east_m=20)])
+        self.assertEqual(len(links), 1)
+        l = links[0]
+        self.assertEqual((l["ghost"], l["method"], l["distance_m"], l["crash_candidates"]), ("near", "nearby", 20, 2))
+
+    def test_near_miss_on_distance(self):
+        self.assertEqual(context.match([CRASH], [ghost("g", north_m=55)]), [])
+        self.assertEqual(len(context.match([CRASH], [ghost("g", north_m=49)])), 1)
+
+    def test_start_date_window(self):
+        self.assertEqual(context.match([CRASH], [ghost("g", north_m=10, start_date="2020-09-06")]), [])  # before the crash
+        self.assertEqual(context.match([CRASH], [ghost("g", north_m=10, start_date="2021-01-15")]), [])  # 130 days after
+        l = context.match([CRASH], [ghost("g", north_m=10, start_date="2020-09-19")])[0]
+        self.assertEqual(l["days_apart"], 12)
+        # a month-only start_date is any day of that month: the same month links, with no day count
+        self.assertIsNone(context.match([CRASH], [ghost("g", north_m=10, start_date="2020-09")])[0]["days_apart"])
+        self.assertEqual(context.match([CRASH], [ghost("g", north_m=10, start_date="2020-08")]), [])
+        self.assertEqual(context.start_range("2024-02"), (context.dt.date(2024, 2, 1), context.dt.date(2024, 2, 29)))
+        self.assertEqual(context.start_range("2023-12")[1], context.dt.date(2023, 12, 31))
+        self.assertIsNone(context.start_range("spring 2020"))
+
+    def test_date_in_the_memorial_text_links_by_tag_and_wins(self):
+        tagged = ghost("t", north_m=200, description="Ghost bike in memory of Sarah Pitts, 35, struck on Sep 7, 2020.")
+        links = context.match([CRASH], [tagged, ghost("n", north_m=10)])
+        self.assertEqual((links[0]["ghost"], links[0]["method"], links[0]["crash_candidates"]), ("t", "tag", 2))
+        # a date one day off is not a tag link, and 200 m is too far for nearby
+        off = ghost("t", north_m=200, inscription="10/13/2022")
+        self.assertEqual(context.match([dict(CRASH, date="2022-10-12")], [off]), [])
+
+    def test_each_side_linked_once(self):
+        c2 = dict(CRASH, id="c2", lat=CRASH["lat"] + 30 * N)
+        links = context.match([CRASH, c2], [ghost("g", north_m=5)])
+        self.assertEqual([(l["crash"], l["ghost_candidates"]) for l in links], [("c1", 2)])
+
+    def test_text_dates(self):
+        self.assertEqual(context.text_dates("struck on October 11, 2021"), {"2021-10-11"})
+        self.assertEqual(context.text_dates("Nov. 28, 2017 and 7/7/2014"), {"2017-11-28", "2014-07-07"})
+        self.assertEqual(context.text_dates("Sept 3, 2019; 2021-10-20"), {"2019-09-03", "2021-10-20"})
+        self.assertEqual(context.text_dates("Cyclist killed here"), set())
+        self.assertEqual(context.text_dates("Madison 5, 2020"), set())
 
 
 if __name__ == "__main__":
