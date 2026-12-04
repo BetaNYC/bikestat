@@ -40,6 +40,27 @@ export const CITY_HIDDEN_LAYERS = [
 	'Traffic Direction/Two-Way/1',
 	'Traffic Direction/Two-Way/0'
 ];
+/**
+ * Faded out as well (Noel, 2026-12-04: a lighter basemap): transit icons, and labels for paths,
+ * ferries and airports. Street names stay.
+ */
+export const CITY_FADED_LAYERS = [
+	'Mass Transit/Subway Entrance',
+	'Mass Transit/Subway Station',
+	'Mass Transit/Rail Station',
+	'Mass Transit/Bus Terminal',
+	'NYC Roads/label/Paths',
+	'Region Roads/label/Paths',
+	'NYC Roads/label/Ferry Routes',
+	'Region Airports/label/Default',
+	'NYC Airport Grounds/label/Default'
+];
+/**
+ * How far fills and lines move toward white (0 none, 1 white) and how much color they lose, so
+ * the City map reads like the light-gray fallback (positron) and the chips and routes lead.
+ */
+export const LIGHTEN_FILL = { toWhite: 0.55, desaturate: 0.5 };
+export const LIGHTEN_LINE = { toWhite: 0.45, desaturate: 0.5 };
 /** Building footprints are drawn this transparent (City default: opaque fills). */
 export const CITY_BUILDING_OPACITY = 0.45;
 
@@ -88,13 +109,45 @@ export function absolutizeCityStyle(style, styleUrl = CITY_STYLE_URL, tilePath =
 }
 
 /**
- * Hide the busiest City layers and lighten buildings (see CITY_HIDDEN_LAYERS). Mutates `style`.
+ * A color string ("#rrggbb" or "rgb(a)(r,g,b[,a])") moved toward white and grayed. Returns the
+ * input unchanged when it is not one of those (an expression, a named color).
+ * @param {any} color
+ * @param {{ toWhite: number, desaturate: number }} how
+ */
+export function lighten(color, { toWhite, desaturate }) {
+	if (typeof color !== 'string') return color;
+	let rgb, a = null;
+	const hex = color.match(/^#([0-9a-f]{6})$/i);
+	const fn = color.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i);
+	if (hex) rgb = hex[1].match(/../g).map((h) => parseInt(h, 16));
+	else if (fn) { rgb = fn.slice(1, 4).map(Number); a = fn[4] ?? null; }
+	else return color;
+	const gray = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+	const out = rgb.map((c) => Math.round(255 - (255 - (c + (gray - c) * desaturate)) * (1 - toWhite)));
+	if (a != null) return `rgba(${out.join(',')},${a})`;
+	return '#' + out.map((c) => c.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Hide the busiest City layers, fade transit icons and minor labels, lighten fills and road
+ * casings, and make buildings see-through (CITY_HIDDEN_LAYERS, CITY_FADED_LAYERS, LIGHTEN_*).
+ * Text colors are kept, so street names stay as readable as the City drew them. Mutates `style`.
  * @param {any} style
  */
 export function quietCityStyle(style) {
 	for (const l of style.layers ?? []) {
-		if (CITY_HIDDEN_LAYERS.includes(l.id)) l.layout = { ...(l.layout ?? {}), visibility: 'none' };
-		else if (l.type === 'fill' && l.id.startsWith('Buildings/')) l.paint = { ...(l.paint ?? {}), 'fill-opacity': CITY_BUILDING_OPACITY };
+		if (CITY_HIDDEN_LAYERS.includes(l.id) || CITY_FADED_LAYERS.includes(l.id)) {
+			l.layout = { ...(l.layout ?? {}), visibility: 'none' };
+			continue;
+		}
+		const paint = l.paint ?? {};
+		if (l.type === 'background') paint['background-color'] = lighten(paint['background-color'], LIGHTEN_FILL);
+		if (l.type === 'fill') {
+			for (const k of ['fill-color', 'fill-outline-color']) if (k in paint) paint[k] = lighten(paint[k], LIGHTEN_FILL);
+			if (l.id.startsWith('Buildings/')) paint['fill-opacity'] = CITY_BUILDING_OPACITY;
+		}
+		if (l.type === 'line' && 'line-color' in paint) paint['line-color'] = lighten(paint['line-color'], LIGHTEN_LINE);
+		l.paint = paint;
 	}
 	return style;
 }

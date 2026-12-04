@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as C from '../src/lib/chips.js';
 import { CATEGORIES } from '../src/lib/sql.js';
 import { CATEGORY, FACILITY } from '../src/lib/labels.js';
+import { lighten, LIGHTEN_FILL } from '../src/lib/basemap.js';
 
 test('mode: grid zoomed out, chips zoomed in while they fit, grid again (dense) when they do not', () => {
 	assert.equal(C.chooseMode({ zoom: 12, areaPicked: false, chips: null }), 'grid');
@@ -122,9 +123,13 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - 
 // The fills under the points, read from the live styles 2026-12-04 (map.getStyle() in the page):
 // NYC OTI NYC_Basemap_v3: Land_NYC #F5F0EA, Roadbed #EDECEB, Sidewalk #CCC9C4, Building #DCDBDA,
 // Parking Lots #BFBDB8, Parks #96A797, water #88A9BC. OpenFreeMap positron: background
-// rgb(242,243,240), residential rgb(234,234,230), water rgb(194,200,202).
-const STREET = ['#f5f0ea', '#edeceb', '#ccc9c4', '#dcdbda', '#bfbdb8', '#f2f3f0', '#eaeae6'];
-const PARK_WATER = ['#96a797', '#88a9bc', '#c2c8ca'];
+// rgb(242,243,240), residential rgb(234,234,230), water rgb(194,200,202). Both the City's own
+// colors and the lightened ones the page draws (basemap.js lighten) are checked.
+const CITY_STREET = ['#f5f0ea', '#edeceb', '#ccc9c4', '#dcdbda', '#bfbdb8'];
+const CITY_PARK_WATER = ['#96a797', '#88a9bc'];
+const light = (xs) => xs.map((x) => lighten(x, LIGHTEN_FILL));
+const STREET = [...CITY_STREET, ...light(CITY_STREET), '#f2f3f0', '#eaeae6'];
+const PARK_WATER = [...CITY_PARK_WATER, ...light(CITY_PARK_WATER), '#c2c8ca'];
 
 test('flat chips: each category color reaches 3:1 on every basemap fill, and the white edge sets it off the routes', () => {
 	for (const c of CATEGORIES) {

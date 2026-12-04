@@ -21,6 +21,10 @@ import {
 	CITY_STYLE_URL,
 	CITY_TILE_PATH,
 	CITY_HIDDEN_LAYERS,
+	CITY_FADED_LAYERS,
+	LIGHTEN_FILL,
+	LIGHTEN_LINE,
+	lighten,
 	CITY_ATTRIBUTION,
 	FALLBACK_STYLE_URL
 } from '../src/lib/basemap.js';
@@ -70,12 +74,13 @@ test('quietCityStyle hides exactly the listed layers and lightens buildings', ()
 	for (const id of CITY_HIDDEN_LAYERS) assert.ok(ids.has(id), `${id} is not in the City style`);
 	const hidden = s.layers.filter((/** @type {any} */ l) => l.layout?.visibility === 'none').map((/** @type {any} */ l) => l.id);
 	const hiddenBefore = root.layers.filter((/** @type {any} */ l) => l.layout?.visibility === 'none').map((/** @type {any} */ l) => l.id);
-	assert.deepEqual(new Set(hidden), new Set([...hiddenBefore, ...CITY_HIDDEN_LAYERS]));
+	for (const id of CITY_FADED_LAYERS) assert.ok(ids.has(id), `${id} is not in the City style`);
+	assert.deepEqual(new Set(hidden), new Set([...hiddenBefore, ...CITY_HIDDEN_LAYERS, ...CITY_FADED_LAYERS]));
 	const bld = s.layers.filter((/** @type {any} */ l) => l.type === 'fill' && l.id.startsWith('Buildings/'));
 	assert.ok(bld.length >= 4);
 	for (const l of bld) assert.equal(l.paint['fill-opacity'], 0.45);
-	// Subway stations and street names stay.
-	for (const id of ['Mass Transit/Subway Station', 'NYC Roads/label/Streets']) {
+	// Street names stay.
+	for (const id of ['NYC Roads/label/Streets', 'NYC Roads/label/Major Streets', 'Neighborhoods/label/Default']) {
 		assert.notEqual(s.layers.find((/** @type {any} */ l) => l.id === id).layout?.visibility, 'none');
 	}
 });
@@ -223,4 +228,35 @@ test('carryOverlays keeps every overlay source and layer, in order, with its vis
 	assert.equal(out.layers.find((/** @type {any} */ l) => l.id === 'schools_worship').layout.visibility, 'none');
 	assert.ok(!out.layers.some((/** @type {any} */ l) => l.source === 'esri'), 'no City layer survives');
 	assert.equal(carryOverlays([])(undefined, next), next);
+});
+
+test('lighten: toward white and gray, format kept, anything else untouched', () => {
+	assert.equal(lighten('#000000', { toWhite: 0.5, desaturate: 0 }), '#808080');
+	assert.equal(lighten('#ff0000', { toWhite: 0, desaturate: 1 }), '#4c4c4c'); // its gray
+	assert.equal(lighten('rgba(0,0,0,0.4)', { toWhite: 0.5, desaturate: 0 }), 'rgba(128,128,128,0.4)');
+	const expr = ['get', 'c'];
+	assert.equal(lighten(expr, LIGHTEN_FILL), expr);
+	assert.equal(lighten('red', LIGHTEN_FILL), 'red');
+});
+
+test('quietCityStyle lightens fills and casings, keeps text colors, and street names stay 4.5:1', () => {
+	const s = quietCityStyle(absolutizeCityStyle(root));
+	const by = (id) => s.layers.find((/** @type {any} */ l) => l.id === id);
+	const was = (id) => root.layers.find((/** @type {any} */ l) => l.id === id);
+	assert.equal(by('Land/Land_NYC').paint['fill-color'], lighten('#F5F0EA', LIGHTEN_FILL));
+	assert.equal(by('Parks/Park Boundary').paint['fill-color'], lighten('#96A797', LIGHTEN_FILL));
+	assert.equal(by('NYC Roads/Local Road/1').paint['line-color'], lighten('#B2B2B2', LIGHTEN_LINE));
+	for (const l of s.layers.filter((/** @type {any} */ x) => x.type === 'symbol')) {
+		assert.deepEqual(l.paint?.['text-color'], was(l.id).paint?.['text-color'], l.id);
+	}
+	const lum = (hex) => {
+		const [r, g, b] = hex.match(/\w\w/g).map((h) => parseInt(h, 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	};
+	const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+	const label = by('NYC Roads/label/Streets').paint['text-color'];
+	for (const id of ['Roadbeds/Roadbed/0', 'Sidewalks/Sidewalk', 'Land/Land_NYC', 'Parking Lots', 'Parks/Park Boundary']) {
+		const k = ratio(label, by(id).paint['fill-color']);
+		assert.ok(k >= 4.5, `street names on ${id}: ${k.toFixed(2)}`);
+	}
 });
