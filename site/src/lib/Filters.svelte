@@ -2,12 +2,16 @@
 	// The filter panel. Boundary picking follows Crash Mapper's "Filter by Boundary" (Filters.svelte):
 	// choose a type, then click an area on the map or choose it from the list.
 	import { CATEGORIES } from './sql.js';
-	import { categoryLabel, codeLabel, GEO_LABEL, MONTH_NAMES } from './labels.js';
+	import { categoryLabel, codeLabel, GEO_LABEL, MONTH_NAMES, matchesArea } from './labels.js';
 	import { codeMenu } from './sql.js';
 
 	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[],
 	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void }} */
 	let { f, meta, areas, onchange, onarea, ondownload } = $props();
+	// typed words narrow the area list; every word must be in the label, borough included
+	let areaQ = $state('');
+	let shownAreas = $derived(areaQ ? areas.filter((a) => matchesArea(a.label, areaQ)) : areas);
+	$effect(() => { f.geo; areaQ = ''; }); // a new area type starts with the whole list
 
 	let years = $derived.by(() => {
 		const out = [];
@@ -77,10 +81,19 @@
 			{/each}
 		</div>
 		{#if f.geo !== 'citywide'}
-			<label class="pick">{GEO_LABEL[f.geo]}
+			{#if areas.length > 40}
+				<label class="pick">Search the list
+					<input type="search" class="area-q" bind:value={areaQ} placeholder={f.geo === 'neighborhood' ? 'Name or borough, e.g. Bay Terrace Queens' : 'Name or number'} autocomplete="off" />
+				</label>
+			{/if}
+			<label class="pick">{GEO_LABEL[f.geo]}{areaQ ? ` (${shownAreas.length} of ${areas.length})` : ''}
 				<select value={f.identifier} onchange={(e) => onarea(f.geo, e.currentTarget.value)}>
 					<option value="">All (click the map to pick one)</option>
-					{#each areas as a}<option value={a.id}>{a.label}</option>{/each}
+					{#each shownAreas as a}<option value={a.id}>{a.label}</option>{/each}
+					{#if f.identifier && !shownAreas.some((a) => a.id === f.identifier)}
+						{@const cur = areas.find((a) => a.id === f.identifier)}
+						{#if cur}<option value={cur.id}>{cur.label}</option>{/if}
+					{/if}
 				</select>
 			</label>
 		{/if}
@@ -125,7 +138,7 @@
 	.hint { margin: 0; font-size: var(--nys-font-size-sm, .875rem); color: var(--nys-color-text-weak, #4a4d4f); line-height: 1.45; }
 	.dates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--nys-space-100); }
 	label { display: flex; flex-direction: column; gap: 4px; font-size: var(--nys-font-size-sm, .875rem); font-weight: 600; }
-	select { min-height: 44px; padding: 0 8px; border: 1px solid var(--nys-color-neutral-600, #62666a); border-radius: var(--nys-radius-md, 4px);
+	select, .area-q { min-height: 44px; padding: 0 8px; border: 1px solid var(--nys-color-neutral-600, #62666a); border-radius: var(--nys-radius-md, 4px);
 		background: #fff; color: var(--nys-color-ink); font: 400 16px var(--nys-font-family-ui); max-width: 100%; }
 	.chips { display: flex; flex-wrap: wrap; gap: var(--nys-space-100); }
 	.chip, .opt { min-height: 44px; padding: 0 12px; border: 1px solid var(--nys-color-theme); border-radius: var(--nys-radius-md, 4px);

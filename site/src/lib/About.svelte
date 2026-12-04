@@ -29,9 +29,11 @@
 			Many summonses on the same block share one point. Zoomed out, the map adds up nearby summonses in a grid of circles.
 			Zoomed in, it draws one chip per summons, piled at its point and colored by vehicle type. A pile stops at 12 chips
 			with the total written above; past 12, the chips show the point's mix of vehicle types in proportion.</p>
-		<p>Press <strong>3D</strong> (or tilt the map) and the piles stand up as columns of discs, one disc per summons, that you
-			can turn and look across. Press <strong>2D</strong> to lay them flat again. When a view holds too many summonses to pile
-			up, the map shows the grid and asks you to zoom in or pick fewer months.</p>
+		<p>Press <strong>3D</strong> (or tilt the map) and each pile stands up as a column you can turn and look across. Its
+			height is its number of summonses, with no cap, scaled so the tallest column in view stays readable; the colors are
+			its vehicle types and the total is on top. Press <strong>2D</strong> to lay them flat again. When a view holds too many
+			summonses to pile up, the map shows the grid and asks you to zoom in or pick fewer months.</p>
+		<p>Click a vehicle type, code, year or month in the totals to show only that, and click it again to go back.</p>
 
 		<h3>Sources</h3>
 		<ul>
@@ -45,7 +47,8 @@
 				Open Data. Updated annually; last updated {day(r.rowsUpdatedAt)}.</li>
 			<li>District lines from the NYC Department of City Planning, release {b.release}, on NYC Open Data:
 				{#each Object.entries(b.datasets) as [k, id], i}{i ? ', ' : ''}<a href={src(id)}>{k.replace('_', ' ')}</a> ({id}){/each}.</li>
-			<li>Street map: NYC Office of Technology and Innovation (NYC OTI) basemap, powered by Esri; OpenFreeMap (OpenStreetMap data) if it does not load.</li>
+			<li>Street map: NYC Office of Technology and Innovation (NYC OTI) basemap, powered by Esri, drawn lighter and without
+				transit icons so the summonses and bike routes stand out; OpenFreeMap (OpenStreetMap data) if it does not load.</li>
 		</ul>
 
 		<h3>What BetaNYC changed</h3>
@@ -59,8 +62,13 @@
 				own map-point column (latitude and longitude hold the same point).</li>
 			<li>Where a summons is in both datasets, kept it once (the year-to-date copy).</li>
 			<li>Placed each point in NYC Planning's {b.release} community districts, council, Assembly, State Senate and police precinct
-				districts, and neighborhoods (NTAs). A borough here is the borough of that community district.</li>
+				districts, and neighborhoods (NTAs). A borough here is the borough of that community district. A neighborhood is shown
+				with its borough, from NYC Planning's own borough field for that NTA.</li>
 			<li>Summonses with no usable location ({fmt(meta.rows - meta.mapped)} of {fmt(meta.rows)}) are counted but not mapped.</li>
+			<li>Joined map points a few meters apart. NYPD gives the same midblock slightly different coordinates in different
+				years, which drew two piles side by side, so points within about 3 meters of each other are drawn at the busiest one
+				({fmt(meta.points_merged ?? 0)} points moved, none more than 7 meters). The latitude and longitude in the CSV keep
+				NYPD's values.</li>
 			<li>Bike routes: only the fields the map shows; lines simplified by about one meter and coordinates rounded to five decimals (about one meter),
 				so the files load quickly. District outlines are simplified for drawing only; points are placed using the full lines.</li>
 		</ul>

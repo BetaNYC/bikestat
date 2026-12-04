@@ -35,13 +35,18 @@ export const STACK_CAP = 12;
 export const STACK_STEP_PX = 3;
 export const CHIP_RADIUS = 3.5;
 
-/** Zoom from which chips are drawn. At 15 a pixel is about 1.8 m in NYC, so NYPD's midblock
- * points (usually a block apart) sit tens of pixels apart and their piles stay separate. */
-export const CHIP_ZOOM = 15;
+/** Zoom from which chips are drawn (Noel, 2026-12-04: chips, not grid circles, around zoom 13).
+ * At 13 a pixel is about 7 m in NYC, so midblock points a block apart sit 10 to 20 px apart. */
+export const CHIP_ZOOM = 13;
 /** With an area picked, chips from this zoom on. */
-export const AREA_CHIP_ZOOM = 14;
-/** Most chips drawn at once (Crash Mapper: 15,000 kept panning at 60 fps on desktop and phone). */
-export const CHIP_LIMIT = 15000;
+export const AREA_CHIP_ZOOM = 12.5;
+/** Most flat chips drawn at once. Measured 2026-12-04: the busiest padded zoom-13 desktop view
+ * holds 11,787 chips for 2026 and 31,078 for every year; 40,000 circles held 60 fps (journal). */
+export const CHIP_LIMIT = 40000;
+/** Most points drawn as 3D columns at once (each a few polygons). Measured 2026-12-04: a desktop
+ * view tilted to 60 at zoom 13 holds 3,656 points in East Harlem for 2026 and 9,397 in
+ * Williamsburg for every year (the near 80% of the screen, padded). */
+export const COLUMN_POINT_LIMIT = 12000;
 
 /** Grid circles: a neutral blue-gray, so they never read as one vehicle category. */
 export const GRID_COLOR = '#455a64';
@@ -136,9 +141,12 @@ export function shade(hex, dot, intensity = 0.5) {
 
 // ---- which way to draw
 
-/** @returns {'grid' | 'stacks' | 'dense'} `chips` is null when not counted (zoomed out). */
-export function chooseMode({ zoom, areaPicked, chips }) {
+/** @returns {'grid' | 'stacks' | 'dense'} `chips` and `points` are null when not counted (zoomed
+ * out). Flat stacks are limited by chips (CHIP_LIMIT), 3D columns by points (COLUMN_POINT_LIMIT),
+ * since a column is a few polygons however tall it is. */
+export function chooseMode({ zoom, areaPicked, chips, points = null, view = 'flat' }) {
 	if (zoom < (areaPicked ? AREA_CHIP_ZOOM : CHIP_ZOOM)) return 'grid';
+	if (view === '3d') return points != null && points <= COLUMN_POINT_LIMIT ? 'stacks' : 'dense';
 	return chips != null && chips <= CHIP_LIMIT ? 'stacks' : 'dense';
 }
 
@@ -218,11 +226,59 @@ export function stackDiscs(rows, zoom, cap = STACK_CAP) {
 	return { type: 'FeatureCollection', features };
 }
 
-/** One feature per point, for the total above a full stack. */
-export function pointFeatures(rows) {
-	const features = rows.map((r, k) => point(r.lon, r.lat, { n: r.n, k }));
+/** One feature per point, for the total above a pile: `top` is the label's height in meters on a
+ * tilted map (stackColumns), `s` its placement order (biggest first, so when two totals would
+ * collide the bigger one shows). */
+export function pointFeatures(rows, tops = null) {
+	const features = rows.map((r, k) => point(r.lon, r.lat, { n: r.n, k, s: -r.n, top: tops ? tops[k] : 0 }));
 	features.sort((a, b) => b.properties.n - a.properties.n);
 	return { type: 'FeatureCollection', features };
+}
+
+// ---- 3D columns as tall as the data (Noel, 2026-12-04, round 2)
+
+/** The tallest column in view is at most this many screen pixels, at the zoom it was built for. */
+export const MAX_COLUMN_PX = 300;
+
+/** Meters of column per summons at `zoom`: one disc and gap (as the flat chips) while the tallest
+ * pile `maxN` fits in MAX_COLUMN_PX, less when it does not, so every column stays in proportion. */
+export function unitHeight(zoom, maxN) {
+	const { step } = discSize(zoom);
+	const cap = MAX_COLUMN_PX * metersPerPixel(zoom);
+	return maxN > 0 ? Math.min(step, cap / maxN) : step;
+}
+
+/**
+ * Tilted map: one column per point, its height in proportion to its count. A pile of up to
+ * STACK_CAP is that many discs with gaps (one per summons, as before); a bigger pile is one solid
+ * segment per vehicle type, stacked in CATEGORIES order, base and top from the running count. So a
+ * column is a few polygons however many summonses it holds. Returns the features, the meters per
+ * summons, and each row's label height (`tops`, meters).
+ */
+export function stackColumns(rows, zoom, cap = STACK_CAP) {
+	const maxN = rows.reduce((m, r) => Math.max(m, r.n), 0);
+	const unit = unitHeight(zoom, maxN);
+	const { r: radius } = discSize(zoom);
+	const thick = unit * (DISC_HEIGHT_PX / (DISC_HEIGHT_PX + DISC_GAP_PX));
+	const label = 8 * metersPerPixel(zoom);
+	const features = [], tops = [];
+	rows.forEach((row, k) => {
+		const ring = discRing(row.lon, row.lat, radius);
+		const poly = (props) => features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { n: row.n, k, ...props } });
+		if (row.n <= cap) {
+			mixChips(row, cap).forEach((c, i) => poly({ i, c, b: round2(i * unit), h: round2(i * unit + thick) }));
+		} else {
+			let at = 0;
+			CATEGORIES.forEach((c, i) => {
+				const n = Math.max(0, +row[c] || 0);
+				if (!n) return;
+				poly({ i, c, b: round2(at * unit), h: round2((at + n) * unit) });
+				at += n;
+			});
+		}
+		tops.push(round2(row.n * unit + label));
+	});
+	return { fc: { type: 'FeatureCollection', features }, unit, tops };
 }
 
 /** A bold font the basemap's glyph server has: NYC OTI's style uses Source Sans Pro, OpenFreeMap's
@@ -234,6 +290,6 @@ export function drawNote(mode, view, shown = 0) {
 	if (mode === 'grid') return 'Circles add up the summonses nearby. Zoom in to see one chip per summons.';
 	if (mode === 'dense') return `Too many summonses to pile up here (${shown.toLocaleString('en-US')} NYPD points in view), so circles add them up. Zoom in more, or pick fewer months.`;
 	const base = `Each chip is one summons, piled at its NYPD midblock point and colored by vehicle type; a pile stops at ${STACK_CAP} with the total above, its colors in proportion.`;
-	return view === '3d' ? `${base} Turn and tilt with a right-click drag (or Ctrl and drag), Shift and the arrow keys, or two fingers; press 2D to lay the piles flat.`
-		: `${base} Press 3D, or tilt the map, to stand them up.`;
+	if (view === '3d') return `Each column is one NYPD midblock point; its height is its number of summonses (scaled to the tallest in view), colored by vehicle type, with the total on top. Turn and tilt with a right-click drag (or Ctrl and drag), Shift and the arrow keys, or two fingers; press 2D to lay the piles flat.`;
+	return `${base} Press 3D, or tilt the map, to stand them up.`;
 }

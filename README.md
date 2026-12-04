@@ -28,35 +28,64 @@ enforcement happens as about what people do.
 ## What it does
 
 - Filter by community board, City Council district, Assembly district, State Senate district,
-  neighborhood (NTA) or police precinct, or citywide. Pick an area by clicking the map or from a list.
+  neighborhood (NTA) or police precinct, or citywide. Pick an area by clicking the map or from a list;
+  a search box narrows the long lists, matching every word typed. Neighborhoods read "Name
+  (Borough)", for example "Bay Terrace-Clearview (Queens)", with the borough from NYC Planning's
+  own `boroname` field in the NTA dataset (9nt8-h7nd). Links and filters still use the NTA name
+  alone, so older links keep working.
 - Filter by month range (2018 to the newest month), vehicle type (a toggle for each of BIKE,
   EBIKE, ESCOOTER, DBIKE and MOPED) and violation code, for example NYC Traffic Rule 4-06(b)(1),
   which NYPD publishes as `NYCTRR 406B1` (listed as NYC Traffic Rules; see below).
 - Totals by vehicle type, the most common codes, counts by year and by month, and the issuing
-  command.
-- Download the summonses in view as CSV.
+  command. Click a vehicle type, a code, a year or a month bar to show only that (map, totals and
+  link follow); click it again to go back. "Applied" chips above the totals show what is set, each
+  clears on its own, and **Clear all** resets them. The rows and bars are buttons, so they work
+  from the keyboard too.
+- Picking an area flies the map to it, keeping the tilt and turn, and draws its line dark with a
+  white edge over a light dim outside it.
+- A **Hide legend** button folds the legend into a **Show legend** pill. It starts open on a
+  desktop and folded on a phone, and the device remembers the choice.
+- On a desktop, **Hide filters** at the top of the panel gives the map the full width. A **Show
+  filters** button at the top right of the map brings it back, next to the total and the applied
+  filters, which can still be cleared there. The device remembers the choice; the link does not
+  change. On a phone the panel stays the "Filters and totals" sheet.
+- The map tips at the bottom left (what the circles, chips or columns mean) close with their ×
+  button ("Hide map tips"); a **Map tips** button in the same corner brings them back. The device
+  remembers the choice. A notice that the backup street map is in use stays visible either way.
+- Download the summonses in view as CSV. It keeps NYPD's fields and the `neighborhood` NTA name,
+  and adds `neighborhood_label` ("Name (Borough)") next to it.
 - The view is kept in the URL, so a link opens the same filters.
 
 Each summons point is the midblock point of the street segment where it was issued, not the exact
 spot. How the map draws them:
 
 - **Zoomed out:** a grid. Nearby summonses are added up in one circle, sized by count.
-- **Zoomed in (zoom 15, or 14 with an area picked):** one chip per summons, piled at its point and
-  colored by vehicle type. A pile stops at 12 chips with the total written above; past 12, the
-  chips show the point's mix of vehicle types in proportion.
-- **3D:** the **3D** button under the zoom buttons tilts the map, and the piles stand up as columns
-  of discs, one disc per summons. Turn and tilt with a right-click drag (or Ctrl and drag), Shift
-  and the arrow keys, or two fingers. **2D** lays them flat again. A tilted link opens tilted.
-- **Too many to pile up** (more than 15,000 chips in and around the view, for example many years
-  with an area picked): the grid again, with a note to zoom in or pick fewer months.
+- **Zoomed in (zoom 13, or 12.5 with an area picked):** one chip per summons, piled at its point
+  and colored by vehicle type. A pile stops at 12 chips with the total written above; past 12, the
+  chips show the point's mix of vehicle types in proportion. Where two totals would overlap, the
+  bigger one is shown.
+- **3D:** the **3D** button under the zoom buttons tilts the map, and each pile stands up as a
+  column. Its height is its number of summonses, with no cap, so a pile of 400 is ten times as tall
+  as a pile of 40. The height is scaled so the tallest column in view stays readable (at most about
+  300 pixels); a pile of 12 or fewer is one disc per summons, and a bigger one is one band of color
+  per vehicle type. The total is on top. Turn and tilt with a right-click drag (or Ctrl and drag),
+  Shift and the arrow keys, or two fingers. **2D** lays them flat again. A tilted link opens tilted.
+- **Too many to pile up** (flat: more than 40,000 chips in and around the view; 3D: more than
+  12,000 points): the grid again, with a note to zoom in or pick fewer months.
 
-Click a chip or a disc for that point's summonses by vehicle type and code. The method is
+Click a chip or a column for that point's summonses by vehicle type and code. The method is
 Crash Mapper's illegal parking layer, which takes its stacked chips from SLAM.
 
-Measured 2026-12-04 on the office Mac mini (Apple M4), Chromium and WebKit, 1400x900: turning a
-tilted map with 4,682 discs (2026, East Harlem, zoom 15) and with 6,898 discs (2018 to 2026, zoom
-16) held 60 frames a second (16.7 ms a frame). Building the discs after a move took about half a
-second. In software rendering (no GPU) the same 3D view drew at about 11 frames a second.
+Measured 2026-12-04 on the office Mac mini (Apple M4), Chromium and WebKit, 1400x900, at zoom 13:
+turning a tilted map of Williamsburg for 2018 to 2026 (9,397 points, 30,844 column pieces) and of
+East Harlem for 2026 (3,656 points), and panning the flat chips (35,129 chips), all held about 60
+frames a second (16.7 to 16.9 ms a frame; 19 ms at the 95th percentile in WebKit). In software
+rendering (no GPU) the 3D views drew at about 3 (Williamsburg) and 6 (East Harlem) frames a second.
+
+The street map is the City's own (NYC OTI), drawn lighter: its land, park, water, building and
+road colors are moved toward white and grayed, road edges are lightened, and transit icons and
+labels for paths, ferries and airports are hidden, so the chips and bike routes lead. Street names
+keep the City's color.
 
 **Precinct, two ways.** The "Police Precinct" area filter uses NYC Planning's precinct lines: the
 precinct the point is in. The "Issuing command" breakdown uses NYPD's `rpt_owning_cmd`, the command
@@ -105,6 +134,12 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
 - Placed each point in the release 26c districts: inside a district first, then on its line; on a
   tie, the lowest `cartodb_id`. A borough is the borough of that community district.
 - Summonses with no usable location are counted but not mapped.
+- Joined map points a few meters apart. NYPD gives the same midblock slightly different
+  coordinates in different years (2018 to 2021 against 2022 on), which drew two piles side by
+  side. Points within about 3.4 meters of each other (3 units of the fifth decimal north-south, 4
+  east-west), and points chained that way, are drawn at the busiest one: 5,175 points move, at
+  most 6.7 meters. The
+  `latitude` and `longitude` fields keep NYPD's values; only the map point moves.
 - Bike routes: only the fields the map shows; lines simplified by about one meter and coordinates
   rounded to five decimals. District outlines are simplified for drawing only; points are placed
   using the full lines.

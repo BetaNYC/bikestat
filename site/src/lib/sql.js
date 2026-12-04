@@ -140,7 +140,8 @@ export function pointDetailSQL(p, lat5, lon5) {
 		cats: `SELECT veh_category AS k, COUNT(*) AS n FROM ${T} WHERE ${at} GROUP BY 1 ORDER BY 2 DESC`,
 		codes: `SELECT ${LAW_SQL} AS law, violation_code AS code, COUNT(*) AS n FROM ${T} WHERE ${at} GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT 8`,
 		span: `SELECT CAST(min(violation_date) AS VARCHAR) AS first, CAST(max(violation_date) AS VARCHAR) AS last, COUNT(*) AS n,
-      any_value(community_board) AS community_board, any_value(city_council) AS city_council, any_value(nypd_precinct) AS nypd_precinct
+      any_value(community_board) AS community_board, any_value(city_council) AS city_council, any_value(nypd_precinct) AS nypd_precinct,
+      any_value(neighborhood) AS neighborhood
       FROM ${T} WHERE ${at}`
 	};
 }

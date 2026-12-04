@@ -1,10 +1,20 @@
 <script>
 	// Totals for the current filter: by vehicle type, top violation codes, by year and by month,
 	// and the commands that issued them. Counts only; no rates and no reading of what they mean.
+	// A vehicle type, code, year or month is a button that sets the filter to it (drill.js); a second
+	// click puts back what was there. The Applied chips show what is set.
 	import { categoryLabel, codeLabel, CATEGORY, fmt, monthSpan, MONTH_NAMES } from './labels.js';
+	import { codeKey } from './sql.js';
+	import { onlyVehicle, yearRange } from './drill.js';
 
-	/** @type {{ s: any, f: any, place: string }} */
-	let { s, f, place } = $props();
+	/** @type {{ s: any, f: any, meta: any, place: string, chips: { key: string, label: string }[],
+	 *   onveh: (k: string) => void, oncode: (key: string) => void, onyear: (y: number) => void,
+	 *   onmonth: (y: number, m: number) => void, onclear: (key: string) => void }} */
+	let { s, f, meta, place, chips, onveh, oncode, onyear, onmonth, onclear } = $props();
+	const isYear = (y) => { const [a, b] = yearRange(y, meta); return f.startDate === a && f.endDate === b; };
+	const isMonth = (r) => f.startDate === f.endDate && f.startDate === `${r.y}-${String(r.m).padStart(2, '0')}`;
+	/** Enter or Space on an SVG bar acts as a click. */
+	const key = (fn) => (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
 
 	const pct = (n, max) => (max > 0 ? Math.max(1, Math.round((n / max) * 100)) : 0);
 	let maxCat = $derived(Math.max(0, ...s.cats.map((r) => r.n)));
@@ -30,46 +40,73 @@
 <div class="stats" aria-live="polite">
 	<p class="lede"><strong class="big">{fmt(s.totals.n)}</strong> summonses
 		<span class="sub">{place} · {monthSpan(f.startDate, f.endDate)}</span></p>
+	{#if chips.length}
+		<div class="applied" role="group" aria-label="Filters applied">
+			<span class="ap-h">Applied:</span>
+			{#each chips as c (c.key)}
+				<button type="button" class="ap" onclick={() => onclear(c.key)} aria-label={`Clear ${c.label}`}>{c.label} <span aria-hidden="true">×</span></button>
+			{/each}
+			<button type="button" class="ap clear" onclick={() => onclear('all')}>Clear all</button>
+		</div>
+	{/if}
 	{#if s.totals.n > s.totals.mapped}
 		<p class="hint">{fmt(s.totals.n - s.totals.mapped)} of them have no usable location, so they are counted here but not drawn on the map{f.geo !== 'citywide' ? ' (and cannot be placed in an area)' : ''}.</p>
 	{/if}
 
+	<p class="hint">Click a vehicle type, code, year or month to show only that; click it again to go back.</p>
+
 	<h3>By vehicle type</h3>
 	<ul class="bars">
 		{#each s.cats as r}
-			<li><span class="lbl">{categoryLabel(r.k)}</span><span class="num">{fmt(r.n)}</span>
-				<span class="bar"><i style:width={`${pct(r.n, maxCat)}%`} style:background={CATEGORY[r.k]?.color ?? '#555'}></i></span></li>
+			{@const on = onlyVehicle(f, r.k)}
+			<li><button type="button" class="pick" aria-pressed={on} onclick={() => onveh(r.k)}
+				title={on ? 'Show every vehicle type' : `Show only ${categoryLabel(r.k)}`}>
+				<span class="lbl">{categoryLabel(r.k)}</span><span class="num">{fmt(r.n)}</span>
+				<span class="bar"><i style:width={`${pct(r.n, maxCat)}%`} style:background={CATEGORY[r.k]?.color ?? '#555'}></i></span></button></li>
 		{:else}<li class="none">None</li>{/each}
 	</ul>
 
 	<h3>Top violation codes</h3>
 	<ul class="bars">
 		{#each s.codes as r}
-			<li><span class="lbl">{codeLabel(r.law, r.code)}</span><span class="num">{fmt(r.n)}</span>
-				<span class="bar"><i style:width={`${pct(r.n, maxCode)}%`}></i></span></li>
+			{@const k = codeKey(r.law, r.code)}
+			<li><button type="button" class="pick" aria-pressed={f.code === k} onclick={() => oncode(k)}
+				title={f.code === k ? 'Show every code' : 'Show only this code'}>
+				<span class="lbl">{codeLabel(r.law, r.code)}</span><span class="num">{fmt(r.n)}</span>
+				<span class="bar"><i style:width={`${pct(r.n, maxCode)}%`}></i></span></button></li>
 		{:else}<li class="none">None</li>{/each}
 	</ul>
 
 	<h3>By year</h3>
 	<ul class="bars">
 		{#each s.years as r}
-			<li><span class="lbl">{r.k}</span><span class="num">{fmt(r.n)}</span>
-				<span class="bar"><i style:width={`${pct(r.n, maxYear)}%`}></i></span></li>
+			<li><button type="button" class="pick" aria-pressed={isYear(r.k)} onclick={() => onyear(+r.k)}
+				title={isYear(r.k) ? 'Go back to the months before' : `Show only ${r.k}`}>
+				<span class="lbl">{r.k}</span><span class="num">{fmt(r.n)}</span>
+				<span class="bar"><i style:width={`${pct(r.n, maxYear)}%`}></i></span></button></li>
 		{:else}<li class="none">None</li>{/each}
 	</ul>
 
 	<h3 id="h-month">By month</h3>
 	{#if months.length > 1}
-		<svg viewBox={`0 0 ${W} ${H + 16}`} role="img" aria-labelledby="h-month" class="months">
+		<svg viewBox={`0 0 ${W} ${H + 16}`} role="group" aria-labelledby="h-month" class="months">
 			{#each months as r, i}
 				{@const bw = W / months.length}
 				{@const h = maxMonth ? Math.max(r.n ? 1 : 0, (r.n / maxMonth) * H) : 0}
-				<rect x={i * bw + bw * 0.1} y={H - h} width={Math.max(0.5, bw * 0.8)} height={h}><title>{MONTH_NAMES[r.m - 1]} {r.y}: {fmt(r.n)}</title></rect>
+				{@const on = isMonth(r)}
+				<!-- the whole column is the target, so a short bar is as easy to hit as a tall one -->
+				<g class="mbar" class:on role="button" tabindex="0" aria-pressed={on}
+					aria-label={`${MONTH_NAMES[r.m - 1]} ${r.y}: ${fmt(r.n)}. ${on ? 'Go back to the months before' : 'Show only this month'}`}
+					onclick={() => onmonth(r.y, r.m)} onkeydown={key(() => onmonth(r.y, r.m))}>
+					<rect class="hit" x={i * bw} y="0" width={bw} height={H}></rect>
+					<rect x={i * bw + bw * 0.1} y={H - h} width={Math.max(0.5, bw * 0.8)} height={h}></rect>
+					<title>{MONTH_NAMES[r.m - 1]} {r.y}: {fmt(r.n)}</title>
+				</g>
 			{/each}
 			<text x="0" y={H + 13}>{MONTH_NAMES[months[0].m - 1].slice(0, 3)} {months[0].y}</text>
 			<text x={W} y={H + 13} text-anchor="end">{MONTH_NAMES[months.at(-1).m - 1].slice(0, 3)} {months.at(-1).y}</text>
 		</svg>
-		<p class="hint">Highest month: {fmt(maxMonth)}. Hover or tap a bar for its count.</p>
+		<p class="hint">Highest month: {fmt(maxMonth)}. Hover a bar for its count; click or tap it to show only that month.</p>
 	{:else}
 		<p class="hint">One month: {fmt(months[0]?.n ?? 0)}.</p>
 	{/if}
@@ -91,8 +128,21 @@
 	.sub { font-size: var(--nys-font-size-sm, .875rem); color: var(--nys-color-text-weak, #4a4d4f); }
 	h3 { margin: var(--nys-space-150) 0 0; font: 700 15px/1.3 var(--nys-font-family-heading); }
 	.hint { margin: 0; font-size: var(--nys-font-size-sm, .875rem); color: var(--nys-color-text-weak, #4a4d4f); line-height: 1.45; }
-	.bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+	.bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 	.bars li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 14px; }
+	.bars li:has(.pick) { display: block; }
+	.pick { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; min-height: 36px; padding: 4px 6px;
+		box-sizing: border-box; border: 1px solid transparent; border-radius: 4px; background: none; font: inherit; color: inherit;
+		text-align: left; cursor: pointer; }
+	.pick:hover { background: #f1f5f8; border-color: #c9d5de; }
+	.pick:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 1px; }
+	.pick[aria-pressed='true'] { background: #e5eef5; border-color: var(--nys-color-theme); }
+	.applied { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+	.ap-h { font-size: 13px; font-weight: 700; }
+	.ap { min-height: 32px; padding: 0 10px; border: 1px solid var(--nys-color-theme); border-radius: 16px; background: #e5eef5;
+		color: var(--nys-color-theme-strong); font: 600 13px var(--nys-font-family-ui); cursor: pointer; }
+	.ap.clear { background: var(--nys-color-theme); color: #fff; }
+	.ap:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
 	.lbl { overflow-wrap: anywhere; }
 	.num { font-variant-numeric: tabular-nums; font-weight: 600; }
 	.bar { grid-column: 1 / -1; height: 6px; background: var(--nys-color-neutral-50, #ededed); border-radius: 3px; overflow: hidden; }
@@ -100,5 +150,11 @@
 	.none { color: var(--nys-color-text-weak); }
 	.months { width: 100%; height: auto; }
 	.months rect { fill: var(--nys-color-theme); }
+	.months .hit { fill: transparent; }
+	.mbar { cursor: pointer; outline: none; }
+	.mbar:hover .hit, .mbar:focus-visible .hit { fill: #dfe8ef; }
+	.mbar:focus-visible .hit { stroke: var(--nys-color-focus, #004dd1); stroke-width: 1.5; }
+	.mbar.on rect:not(.hit) { fill: var(--nys-color-theme-strong); }
+	.mbar.on .hit { fill: #e5eef5; }
 	.months text { font: 10px var(--nys-font-family-ui); fill: var(--nys-color-text-weak, #4a4d4f); }
 </style>

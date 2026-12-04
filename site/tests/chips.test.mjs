@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as C from '../src/lib/chips.js';
 import { CATEGORIES } from '../src/lib/sql.js';
 import { CATEGORY, FACILITY } from '../src/lib/labels.js';
+import { lighten, LIGHTEN_FILL } from '../src/lib/basemap.js';
 
 test('mode: grid zoomed out, chips zoomed in while they fit, grid again (dense) when they do not', () => {
 	assert.equal(C.chooseMode({ zoom: 12, areaPicked: false, chips: null }), 'grid');
@@ -122,9 +123,13 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - 
 // The fills under the points, read from the live styles 2026-12-04 (map.getStyle() in the page):
 // NYC OTI NYC_Basemap_v3: Land_NYC #F5F0EA, Roadbed #EDECEB, Sidewalk #CCC9C4, Building #DCDBDA,
 // Parking Lots #BFBDB8, Parks #96A797, water #88A9BC. OpenFreeMap positron: background
-// rgb(242,243,240), residential rgb(234,234,230), water rgb(194,200,202).
-const STREET = ['#f5f0ea', '#edeceb', '#ccc9c4', '#dcdbda', '#bfbdb8', '#f2f3f0', '#eaeae6'];
-const PARK_WATER = ['#96a797', '#88a9bc', '#c2c8ca'];
+// rgb(242,243,240), residential rgb(234,234,230), water rgb(194,200,202). Both the City's own
+// colors and the lightened ones the page draws (basemap.js lighten) are checked.
+const CITY_STREET = ['#f5f0ea', '#edeceb', '#ccc9c4', '#dcdbda', '#bfbdb8'];
+const CITY_PARK_WATER = ['#96a797', '#88a9bc'];
+const light = (xs) => xs.map((x) => lighten(x, LIGHTEN_FILL));
+const STREET = [...CITY_STREET, ...light(CITY_STREET), '#f2f3f0', '#eaeae6'];
+const PARK_WATER = [...CITY_PARK_WATER, ...light(CITY_PARK_WATER), '#c2c8ca'];
 
 test('flat chips: each category color reaches 3:1 on every basemap fill, and the white edge sets it off the routes', () => {
 	for (const c of CATEGORIES) {
@@ -163,4 +168,41 @@ test('labels: a font each basemap serves, and plain notes for each mode', () => 
 	assert.match(C.drawNote('dense', 'flat', 4200), /4,200 NYPD points.*fewer months/);
 	assert.match(C.drawNote('stacks', 'flat'), /one summons.*Press 3D/);
 	assert.match(C.drawNote('stacks', '3d'), /press 2D/);
+});
+
+test('chip zoom: chips from 13 (12.5 with an area), and 3D columns limited by points', () => {
+	assert.equal(C.CHIP_ZOOM, 13);
+	assert.equal(C.AREA_CHIP_ZOOM, 12.5);
+	// the busiest views measured 2026-12-04 fit: zoom 13 all years, 31,078 chips at 5,456 points
+	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 31078, points: 5456 }), 'stacks');
+	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 30000, points: C.COLUMN_POINT_LIMIT + 1, view: '3d' }), 'dense');
+	// tilted, only the points count: every year in Williamsburg is 55,000 chips but 9,397 points
+	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 55000, points: 9397, view: '3d' }), 'stacks');
+	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 55000, points: 9397, view: 'flat' }), 'dense');
+});
+
+test('stackColumns: height in proportion to the count, one segment per vehicle type, no cap', () => {
+	const big = { lon: -73.95, lat: 40.71, n: 400, BIKE: 100, EBIKE: 250, ESCOOTER: 0, MOPED: 50, DBIKE: 0 };
+	const small = { lon: -73.96, lat: 40.72, n: 3, BIKE: 1, EBIKE: 2, ESCOOTER: 0, MOPED: 0, DBIKE: 0 };
+	const { fc, unit, tops } = C.stackColumns([big, small], 16);
+	const segs = fc.features.filter((x) => x.properties.k === 0);
+	assert.deepEqual(segs.map((x) => x.properties.c), ['BIKE', 'EBIKE', 'MOPED']); // CATEGORIES order, empty types skipped
+	assert.equal(segs[0].properties.b, 0);
+	for (let i = 1; i < segs.length; i++) assert.equal(segs[i].properties.b, segs[i - 1].properties.h); // stacked, no gaps
+	assert.ok(Math.abs(segs.at(-1).properties.h - 400 * unit) < 0.05); // the top is n units, not the cap
+	assert.ok(Math.abs(segs[1].properties.h - segs[1].properties.b - 250 * unit) < 0.05);
+	// a small pile is one disc per summons, with the same unit, so columns compare
+	const discs = fc.features.filter((x) => x.properties.k === 1);
+	assert.equal(discs.length, 3);
+	assert.ok(discs[2].properties.b > discs[1].properties.h);
+	assert.ok(tops[0] > segs.at(-1).properties.h && tops[1] < tops[0]);
+	// the tallest column stays within MAX_COLUMN_PX on screen
+	assert.ok(400 * unit <= C.MAX_COLUMN_PX * C.metersPerPixel(16) + 1e-9);
+	// a short view keeps the flat chips' step, so a small pile looks the same as before
+	assert.equal(C.unitHeight(16, 10), C.discSize(16).step);
+});
+
+test('pointFeatures: biggest total placed first, label height carried', () => {
+	const fc = C.pointFeatures([{ lon: 0, lat: 0, n: 5 }, { lon: 0, lat: 0, n: 50 }], [1, 2]);
+	assert.deepEqual(fc.features.map((x) => [x.properties.s, x.properties.top]), [[-50, 2], [-5, 1]]);
 });

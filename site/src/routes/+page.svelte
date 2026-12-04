@@ -1,5 +1,5 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import * as maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// MapLibre 6 runs its worker as a separate module (same fix as Crash Mapper and SLAM v2).
@@ -9,6 +9,7 @@
 	import * as S from '#lib/sql.js';
 	import * as C from '#lib/chips.js';
 	import { readHash, writeHash } from '#lib/state.js';
+	import * as D from '#lib/drill.js';
 	import { areaLabel, GEO_LABEL, FACILITY, CATEGORY, categoryLabel, codeLabel, fmt, monthSpan } from '#lib/labels.js';
 	import { chooseBasemap, basemapSwitcher, carryOverlays, FALLBACK_STYLE_URL, SWITCH_NOTE } from '#lib/basemap.js';
 	import Filters from '#lib/Filters.svelte';
@@ -32,13 +33,53 @@
 	let phone = $state(false);
 	let sheet = $state(false);
 	let failed = $state('');
+	let legendOpen = $state(true);
+	let datePrev = /** @type {[string, string] | null} */ (null); // the months before a year or month was clicked
+	const LEGEND_KEY = 'bikestat.legend';
+	let filtersOpen = $state(true); // desktop only; the phone has its own sheet
+	const FILTERS_KEY = 'bikestat.filters';
+	let tipsOpen = $state(true); // the map note at the bottom left
+	const TIPS_KEY = 'bikestat.tips';
+
+	/** Hide or show the map tips, remembered on this device; focus moves to the button that replaces the one pressed. */
+	function setTips(open) {
+		tipsOpen = open;
+		try { localStorage.setItem(TIPS_KEY, open ? 'open' : 'closed'); } catch { /* not remembered */ }
+		tick().then(() => /** @type {HTMLElement | null} */ (document.querySelector(open ? '.note-close' : '.note-pill'))?.focus());
+	}
+
+	/** Hide or show the filters panel (desktop), remembered on this device; the link is not changed. */
+	function setFilters(open) {
+		filtersOpen = open;
+		try { localStorage.setItem(FILTERS_KEY, open ? 'open' : 'closed'); } catch { /* not remembered */ }
+		tick().then(() => {
+			map?.resize(); // the map's box changed size
+			/** @type {HTMLElement | null} */ (document.querySelector(open ? '.panel-hide' : '.panel-show'))?.focus();
+		});
+	}
+
+	/** Clear one applied filter (or 'all'), from the totals or the floating summary. */
+	function clearChip(k) {
+		D.clearApplied(f, meta, k);
+		if (k !== 'veh' && k !== 'code') datePrev = null;
+		refresh();
+	}
+
+	/** Open or close the legend and remember it on this device (storage can be blocked: then it is not remembered). */
+	function setLegend(open) {
+		legendOpen = open;
+		try { localStorage.setItem(LEGEND_KEY, open ? 'open' : 'closed'); } catch { /* not remembered */ }
+		// keep keyboard focus on the button that replaced the one just pressed
+		tick().then(() => /** @type {HTMLElement | null} */ (document.querySelector(open ? '.lg-toggle' : '.legend-pill'))?.focus());
+	}
 
 	/** @type {maplibregl.Map} */
 	let map;
 	let mapEl;
 	let ready = false;
 	let areaFC = /** @type {any} */ (null);
-	let seq = 0;
+	let seq = 0; // refresh() calls; a newer one wins
+	let drawSeq = 0; // draw() calls, counted apart so a map move never cancels the totals
 	let maxCache = { key: '', grid: /** @type {Record<number, number>} */ ({}), points: 0 };
 	let last = { key: '', mode: '', zb: -1, box: /** @type {any} */ (null), near: false };
 	let popup = /** @type {maplibregl.Popup | null} */ (null);
@@ -52,15 +93,16 @@
 	let mode = 'grid'; // 'grid', 'stacks' or 'dense' (drawn as the grid)
 	let view = $state('flat'); // 'flat' or '3d', from the map's tilt (C.chipView)
 	let rows = /** @type {any[]} */ ([]); // the points drawn as stacks; a chip's `k` is its place here
+	let counted = { chips: /** @type {number | null} */ (null), points: /** @type {number | null} */ (null), areaPicked: false }; // the last draw's counts
 	let discZoom = -1; // the zoom the discs on the map were built for
 	let tilted = false; // the 3D button's state
 	let baseKind = 'city';
-	const drawStats = { mode: '', view: '', drawn: 0, query_ms: 0, draw_ms: 0, zoom: 0, pitch: 0 };
+	const drawStats = { mode: '', view: '', points: 0, drawn: 0, query_ms: 0, draw_ms: 0, zoom: 0, pitch: 0 };
 
 	const params = () => $state.snapshot(f);
 	const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 	let place = $derived(f ? (f.geo === 'citywide' || !f.identifier ? (f.geo === 'citywide' ? 'Citywide' : `All ${GEO_LABEL[f.geo]}s`)
-		: areaLabel(f.geo, f.identifier, meta?.boundaries?.jia_names)) : '');
+		: areaLabel(f.geo, f.identifier, meta?.boundaries)) : '');
 
 	function hash() {
 		if (!ready) return;
@@ -96,17 +138,19 @@
 	async function draw(force = false) {
 		if (!ready || !f) return;
 		const p = params();
+		// a move can end before refresh() has loaded the years (the camera flies to a picked area
+		// while they load); loadYears is chained, so this waits for them and is free once loaded
+		await loadYears(DATA, yearsBetween(p.startDate, p.endDate, meta.years));
 		const zoom = map.getZoom();
 		const areaPicked = p.geo !== 'citywide' && !!p.identifier;
-		const b = map.getBounds();
-		const viewBox = [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]];
+		const viewBox = queryBox();
 		const zb = Math.floor(zoom);
 		const key = S.where(p);
 		const near = C.needsChipCount(zoom, areaPicked);
 		// A pan inside what is already drawn needs nothing new.
 		if (!force && key === last.key && near === last.near && (near || zb === last.zb) && last.box && S.boxInside(viewBox, last.box)) return;
 		const box = S.padBox(viewBox);
-		const my = ++seq;
+		const my = ++drawSeq;
 		const t1 = performance.now();
 		if (maxCache.key !== key) maxCache = { key, grid: {}, points: 0 };
 		let chips = null, shown = 0;
@@ -114,7 +158,9 @@
 			const [c] = await query(C.chipCountSQL(p, box));
 			chips = c.chips; shown = c.points;
 		}
-		const m = C.chooseMode({ zoom, areaPicked, chips });
+		const tiltView = C.chipView(map.getPitch(), view);
+		const m = C.chooseMode({ zoom, areaPicked, chips, points: near ? shown : null, view: tiltView });
+		counted = { chips, points: near ? shown : null, areaPicked };
 		let fc = null, pts = null;
 		if (m === 'stacks') {
 			pts = await query(C.stackPointsSQL(p, box));
@@ -123,13 +169,12 @@
 			if (maxCache.grid[zb] == null) maxCache.grid[zb] = (await query(S.gridMaxSQL(p, size)))[0].max ?? 0;
 			fc = S.circleFeatures(await query(S.gridSQL(p, size, box)), maxCache.grid[zb]);
 		}
-		if (my !== seq && !force) return;
+		if (my !== drawSeq && !force) return;
 		drawStats.query_ms = Math.round(performance.now() - t1);
 		const t2 = performance.now();
 		mode = m;
 		if (m === 'stacks') {
 			rows = pts;
-			setData('chip-points', C.pointFeatures(rows));
 			setData('summons', EMPTY);
 			drawStats.drawn = drawStacks();
 		} else {
@@ -143,7 +188,22 @@
 		drawNote = C.drawNote(m, view, shown);
 		last = { key, mode: m, zb, box, near };
 		map.once('idle', () => { drawStats.draw_ms = Math.round(performance.now() - t2); });
-		Object.assign(drawStats, { mode: m, view, zoom: Math.round(zoom * 100) / 100, pitch: Math.round(map.getPitch()) });
+		Object.assign(drawStats, { mode: m, view, points: shown, zoom: Math.round(zoom * 100) / 100, pitch: Math.round(map.getPitch()) });
+	}
+
+	/** What to count and draw: the map's bounds, or on a tilted map the near part of the screen
+	 * (the top of a tilted view reaches toward the horizon, far more ground than anyone can read). */
+	function queryBox() {
+		const pitch = map.getPitch();
+		if (pitch <= C.TILT_OFF) {
+			const b = map.getBounds();
+			return [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]];
+		}
+		const { clientWidth: w, clientHeight: h } = map.getCanvas();
+		const top = h * (pitch > 45 ? 0.2 : 0.1);
+		const pts = [[0, top], [w, top], [0, h], [w, h]].map(([x, y]) => map.unproject([x, y]));
+		const xs = pts.map((q) => q.lng), ys = pts.map((q) => q.lat);
+		return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
 	}
 
 	/** The layers for what is drawn now: grid circles, flat stacks, or 3D stacks. */
@@ -157,12 +217,13 @@
 		view = C.chipView(map.getPitch(), view);
 		if (view === '3d') {
 			const zoom = map.getZoom();
-			const discs = C.stackDiscs(rows, zoom);
-			setData('discs', discs); setData('chips', EMPTY);
-			map.setLayoutProperty('disc-label', 'symbol-height-offset', C.columnTop(zoom));
+			const { fc, tops } = C.stackColumns(rows, zoom);
+			setData('discs', fc); setData('chips', EMPTY);
+			setData('chip-points', C.pointFeatures(rows, tops));
 			discZoom = zoom;
-			return discs.features.length;
+			return fc.features.length;
 		}
+		setData('chip-points', C.pointFeatures(rows));
 		const chips = C.stackChips(rows);
 		setData('chips', chips); setData('discs', EMPTY);
 		discZoom = -1;
@@ -174,6 +235,8 @@
 		const t = map.getPitch() > C.TILT_OFF;
 		if (t !== tilted) { tilted = t; tiltCtl.set(t); }
 		const v = C.chipView(map.getPitch(), view);
+		// flat and 3D have different limits, so tilting can change whether piles fit: redraw then
+		if (v !== view && mode !== 'grid' && C.chooseMode({ zoom: map.getZoom(), ...counted, view: v }) !== mode) { view = v; draw(true); return; }
 		if (mode !== 'stacks') { view = v; return; }
 		const resize = v === '3d' && Math.abs(map.getZoom() - discZoom) >= C.DISC_REBUILD_ZOOM;
 		if (v === view && !resize) return;
@@ -224,19 +287,86 @@
 				src.setData(/** @type {any} */ (EMPTY));
 			} else {
 				const fc = await (await fetch(`${DATA}boundaries/${geo}.geojson`)).json();
-				const jia = meta.boundaries.jia_names ?? {};
-				areas = fc.features.map((x) => ({ id: String(x.properties.identifier), label: areaLabel(geo, x.properties.identifier, jia) }))
+				areas = fc.features.map((x) => ({ id: String(x.properties.identifier), label: areaLabel(geo, x.properties.identifier, meta.boundaries) }))
 					.sort((a, b) => (isNaN(+a.id) || isNaN(+b.id) ? a.label.localeCompare(b.label) : +a.id - +b.id));
 				src.setData(fc);
 				areaFC = fc;
 			}
 		}
 		f.identifier = id;
-		map.setFilter('area-selected', ['==', ['get', 'identifier'], id || '__none__']);
+		const sel = ['==', ['get', 'identifier'], id || '__none__'];
+		for (const l of ['area-halo', 'area-selected']) map.setFilter(l, sel);
 		const feat = id && areaFC?.features.find((x) => String(x.properties.identifier) === id);
-		if (feat) map.fitBounds(bbox(feat.geometry), { padding: phone ? 24 : { top: 90, left: 40, right: 400, bottom: 40 }, maxZoom: 15, duration: 500 });
+		setData('area-dim', feat ? dimOutside(feat.geometry) : EMPTY);
+		/** @type {any} */ (window).__bikestat_area = feat ? feat.geometry : null; // for the browser check
+		// on a phone the open legend covers most of the map, so picking an area folds it away (not
+		// remembered: the next visit opens it as the person left it)
+		if (feat && phone && legendOpen) legendOpen = false;
+		if (feat) fitArea(feat.geometry);
 		if (phone && id) sheet = false;
 		refresh();
+	}
+
+	/** Room the area leaves for what sits over the map: the legend (top left), the zoom and 3D
+	 * buttons (top right), the note (bottom). The filters panel is beside the map, not over it. */
+	function areaPadding() {
+		const noteH = /** @type {HTMLElement | null} */ (document.querySelector('.mapwrap .note, .mapwrap .note-min'))?.offsetHeight ?? 0;
+		const bottom = Math.max(40, noteH + 36);
+		if (phone) return { top: 64, left: 16, right: 56, bottom };
+		const lg = /** @type {HTMLElement | null} */ (document.querySelector('section.legend'));
+		return { top: 56, left: lg ? lg.offsetLeft + lg.offsetWidth + 24 : 40, right: 64, bottom };
+	}
+
+	/**
+	 * Fly to the picked area, keeping the map's tilt and turn. MapLibre's cameraForBounds fits the
+	 * area as if the map were flat (it takes `bearing` but not `pitch`; see maplibre-gl 6.21
+	 * cameraForBoxAndBearing), and on a tilted map the near side then spills off the screen. So on
+	 * a tilted map the fit is checked with map.project at the target camera (jumped to and back in
+	 * the same task, so nothing is drawn and the moves are marked `probe`) and corrected.
+	 */
+	function fitArea(g) {
+		const padding = areaPadding();
+		const pitch = map.getPitch(), bearing = map.getBearing();
+		const MAX = 16;
+		let cam = map.cameraForBounds(bbox(g), { padding, bearing, maxZoom: MAX });
+		if (!cam) return;
+		if (pitch > 1) {
+			const start = { center: map.getCenter(), zoom: map.getZoom(), bearing, pitch };
+			const pts = outline(g);
+			const { clientWidth: w, clientHeight: h } = map.getCanvas();
+			const aw = w - padding.left - padding.right, ah = h - padding.top - padding.bottom;
+			const ax = padding.left + aw / 2, ay = padding.top + ah / 2;
+			for (let i = 0; i < 4; i++) {
+				map.jumpTo({ ...cam, pitch }, { probe: true });
+				const xy = pts.map((q) => map.project(q));
+				const xs = xy.map((q) => q.x), ys = xy.map((q) => q.y);
+				const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+				const k = Math.min(aw / (x1 - x0), ah / (y1 - y0));
+				const dx = (x0 + x1) / 2 - ax, dy = (y0 + y1) / 2 - ay;
+				const zoom = Math.min(cam.zoom + Math.log2(k), MAX);
+				cam = { center: map.unproject([w / 2 + dx, h / 2 + dy]), zoom, bearing };
+				if (Math.abs(Math.log2(k)) < 0.02 && Math.abs(dx) < 2 && Math.abs(dy) < 2) break;
+			}
+			map.jumpTo(start, { probe: true });
+		}
+		map.easeTo({ ...cam, pitch, bearing, duration: 600 });
+	}
+
+	/** The vertices of an area's outer rings. */
+	function outline(g) {
+		const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+		return polys.flatMap((p) => p[0]);
+	}
+
+	/** A sheet over the map with the picked area cut out of it, to dim what is outside. Holes wind
+	 * the other way from the sheet, which is how MapLibre tells a hole from a second polygon. */
+	function dimOutside(g) {
+		const area = (r) => r.reduce((a, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return a + (x * v - u * y); }, 0);
+		const sheet = [[-75.5, 39.8], [-72.4, 39.8], [-72.4, 41.6], [-75.5, 41.6], [-75.5, 39.8]];
+		const sign = Math.sign(area(sheet));
+		const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+		const holes = polys.map((p) => (Math.sign(area(p[0])) === sign ? [...p[0]].reverse() : p[0]));
+		return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [sheet, ...holes] } }] };
 	}
 
 	function bbox(g) {
@@ -256,7 +386,8 @@
 			<p class="muted">${esc(s.first)}${s.first !== s.last ? ` to ${esc(s.last)}` : ''} · midblock of the street segment, not the exact spot</p>
 			<h5>Vehicle type</h5><ul>${cats.map((r) => `<li>${esc(categoryLabel(r.k))}: ${fmt(r.n)}</li>`).join('')}</ul>
 			<h5>Violation code</h5><ul>${cds.map((r) => `<li>${esc(codeLabel(r.law, r.code))}: ${fmt(r.n)}</li>`).join('')}</ul>
-			<p class="muted">${[s.community_board && areaLabel('community_board', s.community_board, meta.boundaries.jia_names),
+			<p class="muted">${[s.neighborhood && areaLabel('neighborhood', s.neighborhood, meta.boundaries),
+				s.community_board && areaLabel('community_board', s.community_board, meta.boundaries),
 				s.city_council && `Council District ${s.city_council}`, s.nypd_precinct && `Precinct ${s.nypd_precinct}`].filter(Boolean).map(esc).join(' · ')}</p></div>`;
 		popup?.remove();
 		popup = new maplibregl.Popup({ maxWidth: '280px' }).setLngLat(lngLat).setHTML(html).addTo(map);
@@ -287,7 +418,15 @@
 	}
 
 	async function download() {
-		const rows = await query(S.downloadSQL(params()));
+		// a readable "Name (Borough)" next to NYPD-placed neighborhood, which stays the NTA name
+		const rows = (await query(S.downloadSQL(params()))).map((r) => {
+			const o = {};
+			for (const [k, v] of Object.entries(r)) {
+				o[k] = v;
+				if (k === 'neighborhood') o.neighborhood_label = v ? areaLabel('neighborhood', v, meta.boundaries) : '';
+			}
+			return o;
+		});
 		if (!rows.length) return;
 		const cols = Object.keys(rows[0]);
 		const cell = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v);
@@ -299,6 +438,9 @@
 	}
 
 	function addOverlays() {
+		// A light dim outside the picked area, over the basemap and under everything of ours
+		map.addSource('area-dim', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		map.addLayer({ id: 'area-dim', type: 'fill', source: 'area-dim', paint: { 'fill-color': '#1b1b1b', 'fill-opacity': 0.12 } });
 		map.addSource('routes', { type: 'geojson', data: `${DATA}routes/current.geojson` });
 		map.addSource('routes-retired-data', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
 		map.addLayer({ id: 'routes-retired', type: 'line', source: 'routes-retired-data', layout: { visibility: f.retired ? 'visible' : 'none' },
@@ -327,26 +469,37 @@
 				'circle-stroke-width': 0.75, 'circle-translate': [0, -i * C.STACK_STEP_PX], 'circle-translate-anchor': 'viewport' } }));
 		map.addLayer({ id: 'chip-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
 			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
-				'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true },
+				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'] },
 			paint: { 'text-color': C.LABEL_COLOR, 'text-halo-color': '#fff', 'text-halo-width': 1.5,
 				'text-translate': [0, -(C.STACK_CAP * C.STACK_STEP_PX + 8)], 'text-translate-anchor': 'viewport' } });
-		// Tilted map: each chip a disc extruded off the street (base and top in meters per feature).
+		// Tilted map: a column per point, as tall as its count (C.stackColumns: base and top in meters
+		// per feature).
 		// A little see-through, so a bike route behind a column still shows.
 		map.addLayer({ id: 'discs', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' },
 			paint: { 'fill-extrusion-color': C.colorExpr(), 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'],
 				'fill-extrusion-opacity': 0.92 } });
 		map.addLayer({ id: 'disc-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
 			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
-				'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true, 'symbol-height-offset': C.columnTop(16) },
+				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'], 'symbol-height-offset': ['get', 'top'] },
 			paint: { 'text-color': C.LABEL_COLOR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 } });
 		map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#333', 'line-width': 1, 'line-opacity': 0.7 } });
+		// The picked area: a dark line with a white halo, so it reads on the map, the dim and the
+		// columns (it is drawn after them, so a column never hides it)
+		map.addLayer({ id: 'area-halo', type: 'line', source: 'area', filter: ['==', ['get', 'identifier'], '__none__'],
+			layout: { 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 7, 'line-opacity': 0.9 } });
 		map.addLayer({ id: 'area-selected', type: 'line', source: 'area', filter: ['==', ['get', 'identifier'], '__none__'],
-			paint: { 'line-color': '#111', 'line-width': 3 } });
+			layout: { 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': 3 } });
 	}
 
 	onMount(() => {
 		const mq = matchMedia('(max-width: 767px)');
 		phone = mq.matches;
+		// open on a desktop, closed on a phone, unless this device chose otherwise
+		let saved = null;
+		try { saved = localStorage.getItem(LEGEND_KEY); } catch { /* storage blocked */ }
+		legendOpen = saved === 'open' ? true : saved === 'closed' ? false : !phone;
+		try { filtersOpen = localStorage.getItem(FILTERS_KEY) !== 'closed'; } catch { /* storage blocked */ }
+		try { tipsOpen = localStorage.getItem(TIPS_KEY) !== 'closed'; } catch { /* storage blocked */ }
 		mq.addEventListener('change', (e) => (phone = e.matches));
 		addEventListener('hashchange', () => location.reload());
 		(async () => {
@@ -413,11 +566,11 @@
 				}
 				ready = true;
 				if (f.retired) { f.retired = false; toggleRetired(); }
-				map.on('moveend', () => { draw(false); hash(); });
+				map.on('moveend', (e) => { if (!e.probe) { draw(false); hash(); } });
 				// pitch fires all through a tilt, so the chips stand up as soon as it passes C.TILT_ON;
 				// zoomend resizes the discs (onTilt rebuilds only when the zoom moved enough)
-				map.on('pitch', onTilt);
-				map.on('zoomend', onTilt);
+				map.on('pitch', (e) => { if (!e.probe) onTilt(); });
+				map.on('zoomend', (e) => { if (!e.probe) onTilt(); });
 				onTilt(); // a link can open tilted
 				/** @type {any} */ (window).__bikestat_draw = drawStats; // for the browser check
 				if (f.geo !== 'citywide') {
@@ -446,24 +599,71 @@
 		<div class="mapwrap">
 			<div class="map" bind:this={mapEl} role="region" aria-label="Map of summonses and bike routes"></div>
 			{#if f}
-				<details class="legend" open={!phone}>
-					<summary>Legend</summary>
-					<p class="lh">Summonses</p>
-					<p class="row"><i class="dot grid" style:background={C.GRID_COLOR} style:border-color={C.GRID_EDGE} aria-hidden="true"></i>Zoomed out: summonses nearby (size = count)</p>
-					<p class="sub">Zoomed in: one chip per summons, piled at its point</p>
-					{#each S.CATEGORIES as c}
-						<p class="row"><i class="chip" style:background={CATEGORY[c].color} aria-hidden="true"></i>{categoryLabel(c)}</p>
-					{/each}
-					<p class="sub">Pile of {C.STACK_CAP} or more: total written above. 3D button (or tilt): piles stand up as columns.</p>
-					<p class="lh">NYC DOT bike routes</p>
-					{#each Object.entries(FACILITY) as [k, s]}
-						<p class="row"><i class="ln" class:dash={!!s.dash} style:border-color={s.color} style:border-top-width={`${Math.max(2, s.width)}px`} aria-hidden="true"></i>{s.name}</p>
-					{/each}
-					<p class="row"><i class="ln gw" aria-hidden="true"></i>Greenway</p>
-					<label class="row ret"><input type="checkbox" checked={f.retired} onchange={toggleRetired} />Retired routes</label>
-				</details>
+				{#if legendOpen}
+					<section class="legend" aria-labelledby="legend-title">
+						<div class="lg-head">
+							<h2 id="legend-title">Legend</h2>
+							<button type="button" class="lg-toggle" aria-expanded="true" aria-controls="legend-body" onclick={() => setLegend(false)}>
+								Hide legend <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+							</button>
+						</div>
+						<div id="legend-body">
+							<p class="lh">Summonses</p>
+							<p class="row"><i class="dot grid" style:background={C.GRID_COLOR} style:border-color={C.GRID_EDGE} aria-hidden="true"></i>Zoomed out: summonses nearby (size = count)</p>
+							<p class="sub">Zoomed in: one chip per summons, piled at its point</p>
+							{#each S.CATEGORIES as c}
+								<p class="row"><i class="chip" style:background={CATEGORY[c].color} aria-hidden="true"></i>{categoryLabel(c)}</p>
+							{/each}
+							<p class="sub">Flat: a pile stops at {C.STACK_CAP} chips, its total written above.</p>
+							<p class="sub">3D button (or tilt): each pile is a column, height = number of summonses (scaled to the tallest in view), total on top.</p>
+							<p class="lh">NYC DOT bike routes</p>
+							{#each Object.entries(FACILITY) as [k, s]}
+								<p class="row"><i class="ln" class:dash={!!s.dash} style:border-color={s.color} style:border-top-width={`${Math.max(2, s.width)}px`} aria-hidden="true"></i>{s.name}</p>
+							{/each}
+							<p class="row"><i class="ln gw" aria-hidden="true"></i>Greenway</p>
+							<label class="row ret"><input type="checkbox" checked={f.retired} onchange={toggleRetired} />Retired routes</label>
+						</div>
+					</section>
+				{:else}
+					<button type="button" class="legend-pill" aria-expanded="false" onclick={() => setLegend(true)}>
+						Show legend <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+					</button>
+				{/if}
 			{/if}
-			<p class="note" role="status">{drawNote}{mapNote ? ` ${mapNote}` : ''}</p>
+			{#if !phone && !filtersOpen && f}
+				<div class="fsum">
+					<button type="button" class="panel-show" aria-expanded="false" aria-controls="panel" onclick={() => setFilters(true)}>
+						<svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> Show filters
+					</button>
+					<p class="fs-total"><strong>{status}</strong><br /><small>{place} · {monthSpan(f.startDate, f.endDate)}</small></p>
+					{#if meta}
+						{@const chips = D.applied(f, meta)}
+						{#if chips.length}
+							<div class="fs-chips" role="group" aria-label="Filters applied">
+								{#each chips as c (c.key)}
+									<button type="button" class="fs-chip" onclick={() => clearChip(c.key)} aria-label={`Clear ${c.label}`}>{c.label} <span aria-hidden="true">×</span></button>
+								{/each}
+								<button type="button" class="fs-chip clear" onclick={() => clearChip('all')}>Clear all</button>
+							</div>
+						{/if}
+					{/if}
+				</div>
+			{/if}
+			{#if tipsOpen}
+				<div class="note" id="map-tips">
+					<p role="status">{drawNote}{mapNote ? ` ${mapNote}` : ''}</p>
+					<button type="button" class="note-close" aria-label="Hide map tips" title="Hide map tips" onclick={() => setTips(false)}>
+						<span aria-hidden="true">×</span>
+					</button>
+				</div>
+			{:else}
+				<div class="note-min">
+					{#if mapNote}<p class="note-alert" role="status">{mapNote}</p>{/if}
+					<button type="button" class="note-pill" aria-expanded="false" onclick={() => setTips(true)}>
+						<span class="i" aria-hidden="true">i</span> Map tips
+					</button>
+				</div>
+			{/if}
 		</div>
 
 		{#if phone && f}
@@ -473,12 +673,22 @@
 			</button>
 		{/if}
 
-		<aside id="panel" class="panel" class:open={sheet} aria-label="Filters and totals" tabindex="-1">
+		<aside id="panel" class="panel" class:open={sheet} class:hidden={!phone && !filtersOpen} aria-label="Filters and totals" tabindex="-1">
+			{#if !phone}
+				<button type="button" class="panel-hide" aria-expanded="true" aria-controls="panel" onclick={() => setFilters(false)}>
+					Hide filters <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+				</button>
+			{/if}
 			{#if failed}<p class="error" role="alert">{failed}</p>{/if}
 			{#if f && meta}
-				<Filters {f} {meta} {areas} onchange={refresh} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
+				<Filters {f} {meta} {areas} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
 				<hr />
-				{#if stats}<Stats s={stats} {f} {place} />{:else}<p>{status}</p>{/if}
+				{#if stats}<Stats s={stats} {f} {meta} {place} chips={D.applied(f, meta)}
+					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
+					oncode={(k) => { D.pickCode(f, k); refresh(); }}
+					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
+					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh(); }}
+					onclear={clearChip} />{:else}<p>{status}</p>{/if}
 				<hr />
 				<p class="src">Sources: <a href="https://data.cityofnewyork.us/d/57p3-pdcj">57p3-pdcj</a> and
 					<a href="https://data.cityofnewyork.us/d/bme5-7ty4">bme5-7ty4</a> (NYPD), <a href="https://data.cityofnewyork.us/d/mzxg-pwib">mzxg-pwib</a>
@@ -510,16 +720,41 @@
 	.mapwrap { flex: 1; position: relative; min-width: 0; }
 	.map { position: absolute; inset: 0; }
 	.panel { width: 380px; flex: 0 0 380px; overflow-y: auto; padding: 16px; border-left: 1px solid var(--nys-color-neutral-100, #d0d0ce); background: #fff; }
+	.panel.hidden { display: none; }
+	.panel-hide, .panel-show, .fs-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; cursor: pointer;
+		border: 1px solid var(--nys-color-theme); border-radius: 18px; background: #fff; color: var(--nys-color-theme-strong);
+		font: 600 14px var(--nys-font-family-ui); }
+	.panel-hide { margin: -4px 0 12px auto; display: flex; }
+	.panel-hide:hover, .panel-show:hover { background: #eef4f8; }
+	.panel-hide:focus-visible, .panel-show:focus-visible, .fs-chip:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
+	/* hidden panel: a small summary on the map, left of MapLibre's zoom, compass and 3D buttons */
+	.fsum { position: absolute; top: 10px; right: 56px; z-index: 3; max-width: 300px; display: flex; flex-direction: column; align-items: flex-end;
+		gap: 6px; }
+	.panel-show { box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+	.fs-total { margin: 0; background: rgba(255, 255, 255, .95); padding: 6px 10px; border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+		font-size: 13px; line-height: 1.35; text-align: right; }
+	.fs-total small { color: #4a4d4f; }
+	.fs-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+	.fs-chip { min-height: 30px; padding: 0 10px; font-size: 12.5px; background: #e5eef5; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+	.fs-chip.clear { background: var(--nys-color-theme); color: #fff; }
 	hr { border: 0; border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); margin: 20px 0; }
 	.src { font-size: 13px; line-height: 1.5; color: var(--nys-color-text-weak); }
 	.src a, .linkish { color: var(--nys-color-link); }
 	.linkish { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
 	.error { color: #9b1c2c; font-weight: 600; }
 	.legend { position: absolute; left: 10px; top: 10px; z-index: 2; background: rgba(255, 255, 255, .95); border-radius: var(--nys-radius-md, 4px);
-		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: 13px; max-width: 240px; }
+		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: 13px; max-width: 240px;
+		max-height: calc(100% - 70px); overflow-y: auto; }
 	.legend p { margin: 0; }
-	.legend summary { cursor: pointer; font-weight: 700; min-height: 28px; display: flex; align-items: center; }
-	.legend[open] summary { margin-bottom: 2px; }
+	.lg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+	.lg-head h2 { margin: 0; font: 700 14px var(--nys-font-family-ui); }
+	.lg-toggle, .legend-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; cursor: pointer;
+		border: 1px solid var(--nys-color-theme); border-radius: 16px; background: #fff; color: var(--nys-color-theme-strong);
+		font: 600 13px var(--nys-font-family-ui); }
+	.lg-toggle:hover, .legend-pill:hover { background: #eef4f8; }
+	.lg-toggle:focus-visible, .legend-pill:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
+	.legend-pill { position: absolute; left: 10px; top: 10px; z-index: 2; min-height: 40px; padding: 0 14px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+	.chev { flex: 0 0 12px; }
 	.lh { font-weight: 700; margin-top: 4px !important; }
 	.row { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 	.dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid; flex: 0 0 12px; }
@@ -535,6 +770,21 @@
 	.ret input { width: 18px; height: 18px; margin: 0; accent-color: var(--nys-color-theme); }
 	.note { position: absolute; left: 10px; bottom: 28px; z-index: 2; margin: 0; max-width: min(520px, calc(100% - 20px)); font-size: 12.5px;
 		background: rgba(255, 255, 255, .92); padding: 4px 8px; border-radius: 4px; }
+	.note { display: flex; align-items: flex-start; gap: 6px; padding-right: 2px !important; }
+	.note p { margin: 0; }
+	.note-close { flex: 0 0 28px; width: 28px; height: 28px; margin: -2px 0 -2px 0; padding: 0; border: 0; border-radius: 4px; background: none;
+		color: #1f1f1f; font: 700 18px/1 var(--nys-font-family-ui); cursor: pointer; }
+	.note-close:hover { background: #e9edf0; }
+	.note-min { position: absolute; left: 10px; bottom: 28px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+		max-width: min(520px, calc(100% - 20px)); }
+	.note-alert { margin: 0; font-size: 12.5px; background: rgba(255, 255, 255, .92); padding: 4px 8px; border-radius: 4px; }
+	.note-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px 0 8px; cursor: pointer;
+		border: 1px solid var(--nys-color-theme); border-radius: 16px; background: #fff; color: var(--nys-color-theme-strong);
+		font: 600 13px var(--nys-font-family-ui); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+	.note-pill:hover { background: #eef4f8; }
+	.note-pill .i { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--nys-color-theme);
+		color: #fff; font: 700 12px/1 Georgia, serif; font-style: italic; }
+	.note-close:focus-visible, .note-pill:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
 	:global(.maplibregl-popup-content) { font-family: var(--nys-font-family-body); font-size: 13px; line-height: 1.4; }
 	:global(.pop h4) { margin: 0 0 4px; font-size: 14px; }
 	:global(.pop h5) { margin: 8px 0 2px; font-size: 13px; }
@@ -559,4 +809,5 @@
 		background: var(--nys-color-theme); color: #fff; font-weight: 600; }
 	.phone .legend { font-size: 12px; max-width: 190px; padding: 6px 8px; }
 	.phone .note { bottom: 40px; font-size: 12px; }
+	.phone .note-min { bottom: 40px; }
 </style>

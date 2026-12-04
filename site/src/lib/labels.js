@@ -50,9 +50,22 @@ export const GEO_LABEL = {
 	neighborhood: 'Neighborhood (NTA)'
 };
 
-/** How one area reads in lists and headings. From Crash Mapper's areas.js for community boards. */
-export function areaLabel(geo, id, jia = {}) {
+/**
+ * How one area reads in lists and headings. From Crash Mapper's areas.js (community boards, and
+ * neighborhoods as "Name (Borough)"). `names` is meta.boundaries: `jia_names` for Joint Interest
+ * Areas, `nta_boroughs` (NTA name -> borough, NYC Planning's own boroname) for neighborhoods. The
+ * identifier is never changed, only how it reads.
+ */
+export function areaLabel(geo, id, names = {}) {
 	id = String(id);
+	const jia = names?.jia_names ?? {};
+	if (geo === 'neighborhood') {
+		const boro = names?.nta_boroughs?.[id];
+		if (!boro) return id;
+		// a name already ending in its borough ("Bay Terrace, Staten Island") drops it before adding
+		const name = Object.values(BORO_NAME).reduce((n, b) => n.replace(new RegExp(`,\\s*${b}$`), ''), id);
+		return `${name} (${boro})`;
+	}
 	if (geo === 'borough') return BORO_NAME[+id] ?? id;
 	if (geo === 'community_board') {
 		const boro = BORO_NAME[+id[0]];
@@ -66,6 +79,12 @@ export function areaLabel(geo, id, jia = {}) {
 	if (geo === 'senate') return `Senate District ${id}`;
 	if (geo === 'nypd_precinct') return `Precinct ${id}`;
 	return id;
+}
+
+/** True when every word typed is in the label (so "bay terrace queens" finds "Bay Terrace-Clearview (Queens)"). */
+export function matchesArea(label, typed) {
+	const hay = String(label).toLowerCase();
+	return String(typed ?? '').toLowerCase().split(/[\s,()]+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
 /** Bike route facility class (facilitycl), from NYC DOT's data dictionary for mzxg-pwib. */
