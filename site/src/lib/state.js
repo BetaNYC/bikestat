@@ -1,0 +1,62 @@
+// The page's state in the URL hash, so a link opens the same view:
+// #/?start=2026-01&end=2026-09&geo=city_council&id=9&veh=BIKE,EBIKE&code=NYC%20406B1&retired=1&lat=&lng=&zoom=
+// Pure functions, tested in tests/state.test.mjs.
+import { CATEGORIES, GEOS } from './sql.js';
+
+const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** The starting filter: every vehicle type, the newest year's months, citywide. */
+export function defaults(meta) {
+	const end = meta.max_month;
+	return {
+		startDate: `${end.slice(0, 4)}-01` < meta.min_month ? meta.min_month : `${end.slice(0, 4)}-01`,
+		endDate: end,
+		geo: 'citywide',
+		identifier: '',
+		vehicles: Object.fromEntries(CATEGORIES.map((c) => [c, true])),
+		code: '',
+		retired: false
+	};
+}
+
+/** Read a hash into a filter, keeping only valid values and clamping dates to the data. */
+export function readHash(hash, meta) {
+	const f = defaults(meta);
+	const q = new URLSearchParams(String(hash || '').replace(/^#\/?\??/, ''));
+	const clamp = (v) => (v < meta.min_month ? meta.min_month : v > meta.max_month ? meta.max_month : v);
+	if (YM.test(q.get('start') ?? '')) f.startDate = clamp(q.get('start'));
+	if (YM.test(q.get('end') ?? '')) f.endDate = clamp(q.get('end'));
+	if (f.startDate > f.endDate) [f.startDate, f.endDate] = [f.endDate, f.startDate];
+	const geo = q.get('geo') ?? '';
+	if (GEOS.includes(geo)) {
+		f.geo = geo;
+		const id = (q.get('id') ?? '').trim();
+		if (geo !== 'citywide' && (geo === 'neighborhood' ? id.length > 0 && id.length < 80 : /^\d{1,3}$/.test(id))) f.identifier = id;
+	}
+	if (q.has('veh')) {
+		const on = new Set((q.get('veh') ?? '').split(',').map((s) => s.trim().toUpperCase()));
+		for (const c of CATEGORIES) f.vehicles[c] = on.has(c);
+	}
+	const code = (q.get('code') ?? '').trim();
+	if (/^[A-Z]{2,8} [A-Z0-9-]{1,20}$/i.test(code)) f.code = code.toUpperCase();
+	f.retired = q.get('retired') === '1';
+	const lat = +q.get('lat'), lng = +q.get('lng'), zoom = +q.get('zoom');
+	const view = lat > 40 && lat < 41.2 && lng > -74.6 && lng < -73.4 && zoom > 0 && zoom < 22 ? { center: [lng, lat], zoom } : null;
+	return { f, view };
+}
+
+/** Write a filter (and the map's view) as a hash. */
+export function writeHash(f, view) {
+	const q = new URLSearchParams({ start: f.startDate, end: f.endDate, geo: f.geo });
+	if (f.geo !== 'citywide' && f.identifier) q.set('id', f.identifier);
+	const on = CATEGORIES.filter((c) => f.vehicles[c]);
+	if (on.length !== CATEGORIES.length) q.set('veh', on.join(','));
+	if (f.code) q.set('code', f.code);
+	if (f.retired) q.set('retired', '1');
+	if (view) {
+		q.set('lat', view.center[1].toFixed(5));
+		q.set('lng', view.center[0].toFixed(5));
+		q.set('zoom', String(Math.round(view.zoom * 10) / 10));
+	}
+	return `#/?${q}`;
+}

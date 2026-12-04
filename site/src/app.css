@@ -1,0 +1,17 @@
+/* BetaNYC's theme on NYSDS tokens, from the POPS site's code/nysds.py (STEPS_CSS, TOKEN_MAP_CSS)
+   and code/site_nav.py (PALETTE): BetaNYC blue as the NYSDS theme, BetaNYC fonts in every NYSDS
+   font token, so nothing falls back to the State's fonts. Loaded after @nysds/styles, so these win. */
+:root {
+	--nys-color-theme-faint: #f9faff; --nys-color-theme-weaker: #eef4ff; --nys-color-theme-weak: #b8d6ff;
+	--nys-color-theme-mid: #2359a8; --nys-color-theme: #2359a8; --nys-color-theme-strong: #1a4380; --nys-color-theme-stronger: #1a4380;
+	--nys-color-link: #2359a8; --nys-color-link-strong: #1a4380; --nys-color-link-strongest: #1a4380; --nys-color-focus: #2359a8;
+	--nys-color-ink: #1b1b1b; --nys-color-text: #1b1b1b; --nys-color-text-weak: #4a4d4f;
+	--bodyf: Poppins, 'Helvetica Neue', Arial, sans-serif; --headf: Roboto, 'Helvetica Neue', Arial, sans-serif;
+	--nys-font-family-sans: var(--bodyf); --nys-font-family-ui: var(--bodyf); --nys-font-family-body: var(--bodyf);
+	--nys-font-family-heading: var(--headf); --nys-font-family-display: var(--bodyf); --nys-font-family-agency: var(--headf);
+	--nys-font-family-alt: var(--headf);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #fff; color: var(--nys-color-ink); font: 400 16px/1.5 var(--nys-font-family-body); }
+:focus-visible { outline: 3px solid var(--nys-color-focus); outline-offset: 2px; }
+.vh { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

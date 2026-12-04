@@ -1,0 +1,142 @@
+<script>
+	// The filter panel. Boundary picking follows Crash Mapper's "Filter by Boundary" (Filters.svelte):
+	// choose a type, then click an area on the map or choose it from the list.
+	import { CATEGORIES } from './sql.js';
+	import { categoryLabel, codeLabel, GEO_LABEL, MONTH_NAMES } from './labels.js';
+	import { codeKey } from './sql.js';
+
+	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[], codes: any[],
+	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void }} */
+	let { f, meta, areas, codes, onchange, onarea, ondownload } = $props();
+
+	let years = $derived.by(() => {
+		const out = [];
+		for (let y = +meta.max_month.slice(0, 4); y >= +meta.min_month.slice(0, 4); y--) out.push(y);
+		return out;
+	});
+	const pad = (m) => String(m).padStart(2, '0');
+
+	function setDate(which, part, value) {
+		let y = +f[which].slice(0, 4), m = +f[which].slice(5, 7);
+		if (part === 'year') y = +value; else m = +value;
+		let v = `${y}-${pad(m)}`;
+		if (v < meta.min_month) v = meta.min_month;
+		if (v > meta.max_month) v = meta.max_month;
+		f[which] = v;
+		if (f.startDate > f.endDate) f[which === 'startDate' ? 'endDate' : 'startDate'] = v;
+		onchange();
+	}
+	function preset(kind) {
+		const y = meta.max_month.slice(0, 4);
+		if (kind === 'ytd') { f.startDate = `${y}-01`; f.endDate = meta.max_month; }
+		if (kind === 'all') { f.startDate = meta.min_month; f.endDate = meta.max_month; }
+		if (kind === 'last') { f.startDate = `${+y - 1}-01`; f.endDate = `${+y - 1}-12`; }
+		onchange();
+	}
+	function toggle(c) { f.vehicles[c] = !f.vehicles[c]; onchange(); }
+	function only(c) { for (const k of CATEGORIES) f.vehicles[k] = k === c; onchange(); }
+	function all() { for (const k of CATEGORIES) f.vehicles[k] = true; onchange(); }
+	// Picked code stays in the menu even when the dates leave it with no rows.
+	let codeOptions = $derived(f.code && !codes.some((c) => codeKey(c.law, c.code) === f.code)
+		? [{ law: f.code.split(' ')[0], code: f.code.split(' ').slice(1).join(' '), n: 0 }, ...codes] : codes);
+</script>
+
+<div class="filters">
+	<section>
+		<h2 id="h-dates">Dates</h2>
+		<div class="dates" role="group" aria-labelledby="h-dates">
+			{#each [['startDate', 'From'], ['endDate', 'To']] as [which, word]}
+				<label>{word} month
+					<select value={+f[which].slice(5, 7)} onchange={(e) => setDate(which, 'month', e.currentTarget.value)}>
+						{#each MONTH_NAMES as name, i}<option value={i + 1}>{name}</option>{/each}
+					</select>
+				</label>
+				<label>{word} year
+					<select value={+f[which].slice(0, 4)} onchange={(e) => setDate(which, 'year', e.currentTarget.value)}>
+						{#each years as y}<option value={y}>{y}</option>{/each}
+					</select>
+				</label>
+			{/each}
+		</div>
+		<div class="chips">
+			<button class="chip" onclick={() => preset('ytd')}>{meta.max_month.slice(0, 4)} so far</button>
+			<button class="chip" onclick={() => preset('last')}>{+meta.max_month.slice(0, 4) - 1}</button>
+			<button class="chip" onclick={() => preset('all')}>All years</button>
+		</div>
+	</section>
+
+	<section>
+		<h2 id="h-area">Area</h2>
+		<p class="hint">Choose a type, then click an area on the map or pick it from the list. Points are placed in NYC Planning's district lines (release {meta.boundaries.release}).</p>
+		<div class="geo-grid" role="group" aria-labelledby="h-area">
+			{#each Object.entries(GEO_LABEL) as [k, label]}
+				<button class="opt" aria-pressed={f.geo === k} onclick={() => onarea(k)}>{label}</button>
+			{/each}
+		</div>
+		{#if f.geo !== 'citywide'}
+			<label class="pick">{GEO_LABEL[f.geo]}
+				<select value={f.identifier} onchange={(e) => onarea(f.geo, e.currentTarget.value)}>
+					<option value="">All (click the map to pick one)</option>
+					{#each areas as a}<option value={a.id}>{a.label}</option>{/each}
+				</select>
+			</label>
+		{/if}
+	</section>
+
+	<section>
+		<h2 id="h-veh">Vehicle type</h2>
+		<ul class="veh" aria-labelledby="h-veh">
+			{#each CATEGORIES as c}
+				<li>
+					<label class="check">
+						<input type="checkbox" checked={f.vehicles[c]} onchange={() => toggle(c)} />
+						{categoryLabel(c)}
+					</label>
+					<button class="linkish" onclick={() => only(c)} aria-label={`Only ${categoryLabel(c)}`}>only</button>
+				</li>
+			{/each}
+		</ul>
+		<button class="linkish" onclick={all}>All types</button>
+		<p class="hint">NYPD's data has no E-bike or E-scooter rows before 2022 (one E-scooter row in 2019) and no Moped or DBIKE rows before 2025. Compare years with that in mind. NYPD does not define DBIKE.</p>
+	</section>
+
+	<section>
+		<h2><label for="code">Violation code</label></h2>
+		<select id="code" value={f.code} onchange={(e) => { f.code = e.currentTarget.value; onchange(); }}>
+			<option value="">All codes</option>
+			{#each codeOptions as c}{@const k = codeKey(c.law, c.code)}<option value={k}>{codeLabel(c.law, c.code)} ({c.n.toLocaleString('en-US')})</option>{/each}
+		</select>
+		<p class="hint">Codes as NYPD publishes them, with the law they come from. NYPD publishes no description for each code. Counts are for the dates and vehicle types above.</p>
+	</section>
+
+	<section>
+		<h2>Data</h2>
+		<button class="opt wide" onclick={ondownload}>Download these summonses (CSV)</button>
+	</section>
+</div>
+
+<style>
+	.filters { display: flex; flex-direction: column; gap: var(--nys-space-250); }
+	section { display: flex; flex-direction: column; gap: var(--nys-space-100); }
+	h2 { font: 700 var(--nys-font-size-md, 1rem) / 1.3 var(--nys-font-family-heading); margin: 0; color: var(--nys-color-ink); }
+	.hint { margin: 0; font-size: var(--nys-font-size-sm, .875rem); color: var(--nys-color-text-weak, #4a4d4f); line-height: 1.45; }
+	.dates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--nys-space-100); }
+	label { display: flex; flex-direction: column; gap: 4px; font-size: var(--nys-font-size-sm, .875rem); font-weight: 600; }
+	select { min-height: 44px; padding: 0 8px; border: 1px solid var(--nys-color-neutral-600, #62666a); border-radius: var(--nys-radius-md, 4px);
+		background: #fff; color: var(--nys-color-ink); font: 400 16px var(--nys-font-family-ui); max-width: 100%; }
+	.chips { display: flex; flex-wrap: wrap; gap: var(--nys-space-100); }
+	.chip, .opt { min-height: 44px; padding: 0 12px; border: 1px solid var(--nys-color-theme); border-radius: var(--nys-radius-md, 4px);
+		background: #fff; color: var(--nys-color-theme-strong); font: 600 15px var(--nys-font-family-ui); cursor: pointer; text-align: left; }
+	.chip:hover, .opt:hover { background: var(--nys-color-theme-weaker); }
+	.opt[aria-pressed='true'] { background: var(--nys-color-theme); color: #fff; }
+	.opt.wide { width: 100%; text-align: center; }
+	.geo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--nys-space-100); }
+	.geo-grid .opt { font-size: 14px; line-height: 1.2; padding: 6px 10px; }
+	.veh { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+	.veh li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+	.check { flex-direction: row; align-items: center; gap: 8px; min-height: 40px; font-weight: 500; font-size: 15px; cursor: pointer; }
+	.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--nys-color-theme); }
+	.linkish { border: 0; background: none; padding: 6px 4px; font: 500 14px var(--nys-font-family-ui); color: var(--nys-color-link);
+		text-decoration: underline; cursor: pointer; align-self: flex-start; min-height: 32px; }
+	#code { width: 100%; }
+</style>

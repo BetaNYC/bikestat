@@ -1,0 +1,88 @@
+<script>
+	// About this map: what it shows, where the data comes from, what BetaNYC changed.
+	import { fmt } from './labels.js';
+
+	/** @type {{ meta: any, onclose: () => void }} */
+	let { meta, onclose } = $props();
+	let dialog;
+	$effect(() => { dialog?.showModal(); });
+	const src = (id) => `https://data.cityofnewyork.us/d/${id}`;
+	const day = (ts) => (ts ? new Date(ts * 1000).toISOString().slice(0, 10) : 'unknown');
+	let b = $derived(meta.boundaries);
+	let r = $derived(meta.routes);
+</script>
+
+<dialog bind:this={dialog} onclose={onclose} aria-labelledby="about-h">
+	<div class="head">
+		<h2 id="about-h">About BikeStat</h2>
+		<button class="x" onclick={() => dialog.close()} aria-label="Close">✕</button>
+	</div>
+	<div class="body">
+		<p>BikeStat maps the moving-violation summonses (B summonses) that the New York City Police Department (NYPD) issued
+			to bicycles, e-bikes, e-scooters and mopeds, over the City's bike route network. It is a BetaNYC prototype.</p>
+		<p><strong>A summons is an enforcement record.</strong> It shows where and when a summons was written. It is not a
+			record of a crash, an injury or a danger, and a count of summonses says as much about where enforcement happens
+			as about what people do.</p>
+
+		<h3>Where each point is</h3>
+		<p>NYPD gives each summons the midblock point of the street segment where it was issued, not the exact spot.
+			Many summonses on the same block share one point, so the map draws one circle per point, sized by count.
+			Zoomed out, nearby points are added up in a grid.</p>
+
+		<h3>Sources</h3>
+		<ul>
+			<li><a href={src('57p3-pdcj')}>Moving Violation B Summons (Year to Date)</a> (57p3-pdcj), NYPD, on NYC Open Data.
+				Updated quarterly; last updated {day(meta.summons_sources['57p3-pdcj']?.rowsUpdatedAt)}.</li>
+			{#if meta.summons_sources['bme5-7ty4']}
+				<li><a href={src('bme5-7ty4')}>Moving Violation B Summons (Historic)</a> (bme5-7ty4), NYPD, on NYC Open Data.
+					Last updated {day(meta.summons_sources['bme5-7ty4'].rowsUpdatedAt)}.</li>
+			{/if}
+			<li><a href={src('mzxg-pwib')}>New York City Bike Routes</a> (mzxg-pwib), NYC Department of Transportation, on NYC
+				Open Data. Updated annually; last updated {day(r.rowsUpdatedAt)}.</li>
+			<li>District lines from the NYC Department of City Planning, release {b.release}, on NYC Open Data:
+				{#each Object.entries(b.datasets) as [k, id], i}{i ? ', ' : ''}<a href={src(id)}>{k.replace('_', ' ')}</a> ({id}){/each}.</li>
+			<li>Street map: NYC Office of Technology and Innovation (NYC OTI) basemap, powered by Esri; OpenFreeMap (OpenStreetMap data) if it does not load.</li>
+		</ul>
+
+		<h3>What BetaNYC changed</h3>
+		<p>This is BetaNYC's copy, not the official record. BetaNYC modified the data:</p>
+		<ul>
+			<li>Kept only the vehicle categories BIKE, EBIKE, ESCOOTER, DBIKE and MOPED.</li>
+			<li>Left out the license plate number and plate state. Every other field NYPD publishes is kept, except Socrata's
+				own map-point column (latitude and longitude hold the same point).</li>
+			<li>Where a summons is in both datasets, kept it once (the year-to-date copy).</li>
+			<li>Placed each point in NYC Planning's {b.release} community districts, council, Assembly, State Senate and police precinct
+				districts, and neighborhoods (NTAs). A borough here is the borough of that community district.</li>
+			<li>Summonses with no usable location ({fmt(meta.rows - meta.mapped)} of {fmt(meta.rows)}) are counted but not mapped.</li>
+			<li>Bike routes: only the fields the map shows; lines simplified by about one meter and coordinates rounded to five decimals (about one meter),
+				so the files load quickly. District outlines are simplified for drawing only; points are placed using the full lines.</li>
+		</ul>
+
+		<h3>Reading the categories and codes</h3>
+		<p>NYPD's data dictionary lists the vehicle categories ATV, BIKE, CAR/SUV, MOTORCYCLE, OTHER and TRUCK/BUS. It does not
+			define EBIKE, ESCOOTER, MOPED or DBIKE. The plain names on this map (Bicycle, E-bike, E-scooter, Moped) are BetaNYC's
+			reading of the codes, shown next to each code. DBIKE is shown as the code alone.</p>
+		<p>The data has no E-bike or E-scooter rows before 2022 (one E-scooter row in 2019), and no Moped or DBIKE rows before 2025.</p>
+		<p>Violation codes are shown as NYPD publishes them, with their law: VTL is the New York State Vehicle and Traffic Law and
+			NYC is the New York City Traffic Rules (from NYPD's column description). NYPD publishes no description for each code.</p>
+
+		<h3>Data current as of</h3>
+		<p>Summonses {meta.min_date} to {meta.max_date}. Built by BetaNYC from NYC Open Data; the build checks the portal every week.</p>
+
+		<p class="small">Code: MIT License, Copyright (c) 2026 BetaNYC, a project of the Fund for the City of New York.</p>
+	</div>
+</dialog>
+
+<style>
+	dialog { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 0; border-radius: var(--nys-radius-lg, 8px);
+		box-shadow: 0 10px 40px rgba(0, 0, 0, .35); color: var(--nys-color-ink); font-family: var(--nys-font-family-body); }
+	dialog::backdrop { background: rgba(0, 0, 0, .45); }
+	.head { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 16px;
+		background: #fff; border-bottom: 4px solid var(--nys-color-theme); }
+	h2 { margin: 0; font: 700 1.25rem var(--nys-font-family-heading); }
+	h3 { font: 700 1rem var(--nys-font-family-heading); margin: 1.25rem 0 .25rem; }
+	.body { padding: 4px 20px 20px; line-height: 1.55; font-size: 15px; }
+	.x { width: 44px; height: 44px; border: 0; background: none; font-size: 20px; cursor: pointer; color: var(--nys-color-ink); }
+	a { color: var(--nys-color-link); }
+	.small { font-size: 13px; color: var(--nys-color-text-weak); margin-top: 1.25rem; }
+</style>

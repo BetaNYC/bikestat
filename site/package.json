@@ -1,0 +1,30 @@
+{
+	"name": "bikestat",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"engines": { "node": ">=22" },
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"test": "node --test \"tests/*.test.mjs\""
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-static": "^4.0.0",
+		"@sveltejs/kit": "^3.0.0",
+		"@sveltejs/vite-plugin-svelte": "^7.2.0",
+		"svelte": "^5.57.2",
+		"vite": "^8.3.0"
+	},
+	"dependencies": {
+		"@duckdb/duckdb-wasm": "1.32.0",
+		"@nysds/styles": "1.24.0",
+		"apache-arrow": "^17.0.0",
+		"maplibre-gl": "^6.16.0"
+	},
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	}
+}
