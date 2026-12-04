@@ -24,6 +24,10 @@ on:
         description: "Ask OpenStreetMap (Overpass) for the ghost bikes now, even if the copy is under 90 days old"
         type: boolean
         default: false
+      refresh_station_houses:
+        description: "Read NYPD's precincts page and geocode the station houses now, even if the copy is under 90 days old"
+        type: boolean
+        default: false
   schedule:
     # Mondays 12:23 UTC: 7:23 AM in New York in winter, 8:23 AM in summer.
     - cron: "23 12 * * 1"
@@ -78,6 +82,15 @@ jobs:
           REFRESH_OSM: ${{ inputs.refresh_osm && '--force' || '' }}
         run: uv run pipeline/fetch_ghost_bikes.py $REFRESH_OSM
 
+      # NYPD station houses (#8). Once a quarter (or with refresh_station_houses): one request to
+      # NYPD's precincts page on nyc.gov, then the addresses are placed with NYC Planning's PAD
+      # file (about 709 MB, downloaded and deleted in the same step). If nyc.gov refuses the
+      # request, the run keeps the last copy (or the committed one in data/reference) and says so.
+      - name: NYPD station houses (nyc.gov and PAD, quarterly)
+        env:
+          REFRESH_SH: ${{ inputs.refresh_station_houses && '--force' || '' }}
+        run: uv run pipeline/fetch_station_houses.py $REFRESH_SH
+
       - name: Save raw pulls for the next run
         uses: actions/cache/save@v4
         with:
@@ -89,6 +102,7 @@ jobs:
           uv run pipeline/build.py
           echo "Data through $(jq -r .max_date site/static/data/meta.json), $(jq -r .rows site/static/data/meta.json) summonses." >> "$GITHUB_STEP_SUMMARY"
           echo "Context: $(jq -r .context.cyclist_deaths.crashes site/static/data/meta.json) crashes with a cyclist killed, $(jq -r .context.ghost_bikes.ghost_bikes site/static/data/meta.json) ghost bikes, $(jq -r .context.links.links site/static/data/meta.json) linked." >> "$GITHUB_STEP_SUMMARY"
+          echo "Station houses: $(jq -r .station_houses.placed site/static/data/meta.json) placed, checked $(jq -r .station_houses.checked site/static/data/meta.json). $(jq -r '.station_houses.fallback // ""' site/static/data/meta.json)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build site
         working-directory: site

@@ -23,6 +23,7 @@ import fetch_boundaries
 import fetch_crashes
 import fetch_ghost_bikes
 import fetch_routes
+import fetch_station_houses
 import fetch_summons
 import soda
 
@@ -532,3 +533,174 @@ class MatchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StationHousesTest(unittest.TestCase):
+    """NYPD station houses (#8): NYPD's precincts table (a trimmed real copy, 2026-12-04) and a tiny
+    PAD with the real rows for the hard addresses."""
+
+    PAD_ROWS = [  # num, street, lon, lat, bin, bbl, version (PAD 26c)
+        ("16", "ERICSSON PLACE", -74.0072, 40.7202, "1002168", "1001900033", "26c"),
+        ("19", "PITT STREET", -73.9839, 40.7165, "1004078", "1003420060", "26c"),
+        ("2271", "8 AVENUE", -73.9526, 40.8088, "1059240", "1019490029", "26c"),
+        ("64-02", "CATALPA AVENUE", -73.8936, 40.7043, "4088186", "4036320001", "26c"),
+        ("168-02", "PO EDWARD BYRNE AVENUE", -73.7926, 40.7071, "4209646", "4097990027", "26c"),
+        ("567", "EAST 149 STREET", -73.9124, 40.8162, "2128228", "2022760101", "26c"),
+        ("357", "WEST 35 STREET", -73.9948, 40.7539, "1013564", "1007590008", "26c"),
+    ]
+    PLACES = [  # name, lon, lat, bin, bbl
+        ("NYPD PRECINCT 22", -73.96554, 40.78249, "1083813", "1011110001"),
+        ("NYPD PRECINCT 7", -73.9839, 40.7165, "1004078", "1003420060"),
+        ("NYPD PRECINCT 40", -73.9253, 40.8104, "2000700", "2023140030"),
+    ]
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.page = (FIX / "nypd-precincts-sample.html").read_bytes()
+        self.old_expected = fetch_station_houses.EXPECTED
+        fetch_station_houses.EXPECTED = 20
+        self.addCleanup(setattr, fetch_station_houses, "EXPECTED", self.old_expected)
+
+    def pad(self, con=None):
+        import duckdb
+        con = con or duckdb.connect()
+        con.execute("CREATE TABLE a (num VARCHAR, street VARCHAR, lon DOUBLE, lat DOUBLE, bin VARCHAR, bbl VARCHAR, version VARCHAR)")
+        con.executemany("INSERT INTO a VALUES (?,?,?,?,?,?,?)", self.PAD_ROWS)
+        con.execute("CREATE TABLE p (name VARCHAR, lon DOUBLE, lat DOUBLE, bin VARCHAR, bbl VARCHAR)")
+        con.executemany("INSERT INTO p VALUES (?,?,?,?,?)", self.PLACES)
+        con.execute(f"COPY a TO '{self.tmp / 'pad.parquet'}' (FORMAT parquet)")
+        con.execute(f"COPY p TO '{self.tmp / 'places.parquet'}' (FORMAT parquet)")
+        return fetch_station_houses.Pad(con, str(self.tmp / "pad.parquet"), str(self.tmp / "places.parquet"), "26c")
+
+    def test_parse_page_reads_every_row_with_its_borough(self):
+        houses = fetch_station_houses.parse_page(self.page.decode())
+        self.assertEqual(len(houses), 20)
+        by = {h["precinct"]: h for h in houses}
+        self.assertEqual(by[1]["address"], "16 Ericsson Place")
+        self.assertEqual(by[1]["borough"], "Manhattan")
+        self.assertEqual(by[14]["name"], "Midtown South Precinct")
+        self.assertEqual(by[22]["address"], "86th St & Transverse Road")
+        self.assertEqual(by[116]["borough"], "Queens")
+        self.assertEqual(by[121]["borough"], "Staten Island")
+        self.assertEqual(by[7]["page_url"], "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts/7th-precinct.page")
+
+    def test_parse_page_stops_on_a_short_list_or_no_table(self):
+        fetch_station_houses.EXPECTED = 78
+        with self.assertRaises(SystemExit):
+            fetch_station_houses.parse_page(self.page.decode())
+        with self.assertRaises(SystemExit):
+            fetch_station_houses.parse_page("<html>Access Denied</html>")
+        with self.assertRaises(SystemExit):
+            fetch_station_houses.precinct_number("Harbor Unit")
+
+    def test_names_and_ordinals(self):
+        f = fetch_station_houses
+        self.assertEqual([f.precinct_number(n) for n in ("1st Precinct", "103rd Precinct", "Midtown North Precinct", "Central Park Precinct")],
+                         [1, 103, 18, 22])
+        self.assertEqual([f.ordinal(n) for n in (1, 2, 3, 11, 12, 13, 22, 101, 111, 123)],
+                         ["1st", "2nd", "3rd", "11th", "12th", "13th", "22nd", "101st", "111th", "123rd"])
+
+    def test_street_key_is_the_same_on_both_sides(self):
+        k = fetch_station_houses.street_key
+        self.assertEqual(k("P.O Edward Byrne Ave."), k("PO EDWARD BYRNE AVENUE"))
+        self.assertEqual(k("E 149th Street"), k("EAST 149 STREET"))
+        self.assertEqual(k("West 35th Street"), k("WEST 35 STREET"))
+
+    def test_candidates_try_as_written_first(self):
+        c = fetch_station_houses.candidates
+        self.assertEqual([r for _, _, r in c("64-2 Catalpa Avenue", "Queens")], ["as written", "Queens number padded"])
+        self.assertEqual(c("64-2 Catalpa Avenue", "Queens")[1][0], "64-02")
+        self.assertEqual([n for n, _, _ in c("19 1/2 Pitt Street", "Manhattan")], ["19 1/2", "19"])
+        self.assertEqual([n for n, _, _ in c("2271-89 8th Avenue", "Manhattan")], ["2271-89", "2271"])
+        self.assertEqual(c("86th St & Transverse Road", "Manhattan"), [])  # a corner: no house number
+
+    def test_geocode_reads_addresses_falls_back_to_pad_places_and_lists_the_rest(self):
+        houses = fetch_station_houses.parse_page(self.page.decode())
+        placed, unplaced = fetch_station_houses.geocode(houses, self.pad())
+        by = {h["precinct"]: h for h in placed}
+        self.assertEqual(by[1]["bin"], "1002168")
+        self.assertIn("as written", by[1]["geocode"])
+        self.assertIn("half number", by[7]["geocode"])
+        self.assertTrue(by[7]["pad_place"]["same_building"])
+        self.assertIn("range", by[28]["geocode"])
+        self.assertIn("padded", by[104]["geocode"])
+        self.assertEqual(by[103]["bin"], "4209646")
+        self.assertEqual(by[14]["bin"], "1013564")
+        self.assertIn("NYPD PRECINCT 22", by[22]["geocode"])
+        self.assertEqual((by[22]["lon"], by[22]["lat"]), (-73.96554, 40.78249))
+        # The 40th: NYPD's address wins; PAD's place (the old house) is reported, not used.
+        self.assertEqual(by[40]["bin"], "2128228")
+        self.assertFalse(by[40]["pad_place"]["same_building"])
+        self.assertGreater(by[40]["pad_place"]["distance_m"], 1000)
+        self.assertNotIn(116, by)
+        self.assertIn(116, [h["precinct"] for h in unplaced])
+        self.assertEqual(len(placed) + len(unplaced), 20)
+
+    def test_get_page_sends_a_browser_user_agent_and_retries_only_busy(self):
+        curl = FakeCurl([(429, b"", "HTTP/1.1 429\r\nRetry-After: 7\r\n\r\n"), (200, self.page, "HTTP/1.1 200\r\n\r\n")])
+        t = FakeTime()
+        self.assertEqual(fetch_station_houses.get_page(run=curl, sleep=t.sleep), self.page)
+        self.assertEqual(t.slept, [7.0])
+        self.assertIn(f"User-Agent: {fetch_station_houses.BROWSER_UA}", curl.calls[0])
+        self.assertEqual(curl.calls[0][-1], fetch_station_houses.PAGE_URL)
+        with self.assertRaises(RuntimeError):
+            fetch_station_houses.get_page(run=FakeCurl([(403, b"Access Denied", "HTTP/1.1 403\r\n\r\n")]), sleep=lambda s: None)
+
+    def fake_open_pad(self, con, pad_dir, tmp, run=None):
+        return self.pad(con)
+
+    def test_cache_quarterly_force_and_fallback(self):
+        import datetime as dt
+        raw, ref = self.tmp / "raw", self.tmp / "ref.json"
+        ok = lambda: FakeCurl([(200, self.page, "HTTP/1.1 200\r\n\r\n")])
+        t0 = dt.datetime(2026, 12, 4, tzinfo=dt.UTC)
+        kw = dict(raw=raw, reference=ref, open_pad=self.fake_open_pad)
+        rec = fetch_station_houses.fetch(run=ok(), now=lambda: t0, **kw)
+        self.assertEqual((rec["listed"], rec["checked"]), (20, "2026-12-04"))
+        self.assertEqual(rec["houses"][0]["source_url"], fetch_station_houses.PAGE_URL)
+        fetch_station_houses.fetch(run=FakeCurl([]), now=lambda: t0 + dt.timedelta(days=89), **kw)  # no request
+        curl = ok()
+        fetch_station_houses.fetch(force=True, run=curl, now=lambda: t0 + dt.timedelta(days=1), **kw)
+        self.assertEqual(len(curl.calls), 1)
+        # A refused refresh keeps the old copy and says so.
+        blocked = FakeCurl([(403, b"", "HTTP/1.1 403\r\n\r\n")])
+        rec = fetch_station_houses.fetch(run=blocked, now=lambda: t0 + dt.timedelta(days=91), **kw)
+        self.assertIn("failed", rec["fallback"])
+        self.assertEqual(rec["checked"], "2026-12-05")  # the forced refresh
+        # With no cached copy, the committed one; with neither, the run stops.
+        shutil.rmtree(raw)
+        ref.write_text(json.dumps({k: v for k, v in rec.items() if k != "fallback"}))
+        rec = fetch_station_houses.fetch(run=FakeCurl([(403, b"", "HTTP/1.1 403\r\n\r\n")]), now=lambda: t0, **kw)
+        self.assertIn("using the copy checked 2026-12-05", rec["fallback"])
+        shutil.rmtree(raw)
+        ref.unlink()
+        with self.assertRaises(SystemExit):
+            fetch_station_houses.fetch(run=FakeCurl([(403, b"", "HTTP/1.1 403\r\n\r\n")]), now=lambda: t0, **kw)
+
+    def test_layer_writes_points_with_labels_and_no_empty_layer(self):
+        import datetime as dt
+        raw, site = self.tmp / "raw", self.tmp / "site"
+        fetch_station_houses.fetch(raw=raw, reference=self.tmp / "none.json", open_pad=self.fake_open_pad,
+                                   run=FakeCurl([(200, self.page, "HTTP/1.1 200\r\n\r\n")]),
+                                   now=lambda: dt.datetime(2026, 12, 4, tzinfo=dt.UTC))
+        info = fetch_station_houses.layer(raw, site, reference=self.tmp / "none.json")
+        fc = json.loads((site / "context" / "station_houses.geojson").read_text())
+        self.assertEqual(len(fc["features"]), info["placed"])
+        p = [f["properties"] for f in fc["features"] if f["properties"]["precinct"] == 22][0]
+        self.assertEqual(p["label"], "22nd Precinct")
+        self.assertEqual(p["name"], "Central Park Precinct")
+        self.assertIn(116, [u["precinct"] for u in info["unplaced"]])
+        shutil.rmtree(raw)
+        with self.assertRaises(SystemExit):
+            fetch_station_houses.layer(raw, site, reference=self.tmp / "none.json")
+
+    def test_committed_copy_has_every_precinct_placed(self):
+        rec = json.loads(fetch_station_houses.REFERENCE.read_text())
+        nums = sorted(h["precinct"] for h in rec["houses"])
+        self.assertEqual(len(nums), 78)
+        self.assertIn(22, nums)
+        self.assertEqual(rec["unplaced"], [])
+        for h in rec["houses"]:
+            self.assertTrue(context.in_box(h["lat"], h["lon"]), h["precinct"])
+            self.assertEqual(h["source_url"], fetch_station_houses.PAGE_URL)

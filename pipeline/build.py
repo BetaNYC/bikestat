@@ -18,6 +18,7 @@ Output (site/static/data/, published with the site, never committed)
   boundaries/<type>.geojson district outlines for the map (simplified for drawing only)
   routes/current.geojson, routes/retired.geojson   bike routes, fewer fields and lighter lines
   context/cyclist_deaths.geojson, context/ghost_bikes.geojson   the context layers (context.py)
+  context/station_houses.geojson   NYPD precinct station houses (fetch_station_houses.py, #8)
 
 What BetaNYC changes, in order (also written to meta.json `modified` for the About text):
   1. Only veh_category BIKE, EBIKE, ESCOOTER, DBIKE, MOPED (filtered on the portal).
@@ -36,6 +37,7 @@ import sys
 import duckdb
 
 import context
+import fetch_station_houses
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RAW = ROOT / "data/raw"
@@ -328,6 +330,9 @@ def main() -> None:
     # Context layers (#5): cyclist deaths (#2) and ghost bikes (#3). Each stops the build if its
     # raw pull is missing or empty, rather than shipping an empty layer.
     meta["context"] = context.build_context(con, RAW, SITE, place)
+    # NYPD station houses (#8): their own layer, apart from the context layer. From the cached
+    # pull, or the committed copy in data/reference when there is none.
+    meta["station_houses"] = fetch_station_houses.layer(RAW, SITE)
     (SITE / "meta.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
     print(f"wrote {SITE / 'meta.json'}")
 
