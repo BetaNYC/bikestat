@@ -36,6 +36,25 @@
 	let legendOpen = $state(true);
 	let datePrev = /** @type {[string, string] | null} */ (null); // the months before a year or month was clicked
 	const LEGEND_KEY = 'bikestat.legend';
+	let filtersOpen = $state(true); // desktop only; the phone has its own sheet
+	const FILTERS_KEY = 'bikestat.filters';
+
+	/** Hide or show the filters panel (desktop), remembered on this device; the link is not changed. */
+	function setFilters(open) {
+		filtersOpen = open;
+		try { localStorage.setItem(FILTERS_KEY, open ? 'open' : 'closed'); } catch { /* not remembered */ }
+		tick().then(() => {
+			map?.resize(); // the map's box changed size
+			/** @type {HTMLElement | null} */ (document.querySelector(open ? '.panel-hide' : '.panel-show'))?.focus();
+		});
+	}
+
+	/** Clear one applied filter (or 'all'), from the totals or the floating summary. */
+	function clearChip(k) {
+		D.clearApplied(f, meta, k);
+		if (k !== 'veh' && k !== 'code') datePrev = null;
+		refresh();
+	}
 
 	/** Open or close the legend and remember it on this device (storage can be blocked: then it is not remembered). */
 	function setLegend(open) {
@@ -462,6 +481,7 @@
 		let saved = null;
 		try { saved = localStorage.getItem(LEGEND_KEY); } catch { /* storage blocked */ }
 		legendOpen = saved === 'open' ? true : saved === 'closed' ? false : !phone;
+		try { filtersOpen = localStorage.getItem(FILTERS_KEY) !== 'closed'; } catch { /* storage blocked */ }
 		mq.addEventListener('change', (e) => (phone = e.matches));
 		addEventListener('hashchange', () => location.reload());
 		(async () => {
@@ -592,6 +612,25 @@
 					</button>
 				{/if}
 			{/if}
+			{#if !phone && !filtersOpen && f}
+				<div class="fsum">
+					<button type="button" class="panel-show" aria-expanded="false" aria-controls="panel" onclick={() => setFilters(true)}>
+						<svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> Show filters
+					</button>
+					<p class="fs-total"><strong>{status}</strong><br /><small>{place} · {monthSpan(f.startDate, f.endDate)}</small></p>
+					{#if meta}
+						{@const chips = D.applied(f, meta)}
+						{#if chips.length}
+							<div class="fs-chips" role="group" aria-label="Filters applied">
+								{#each chips as c (c.key)}
+									<button type="button" class="fs-chip" onclick={() => clearChip(c.key)} aria-label={`Clear ${c.label}`}>{c.label} <span aria-hidden="true">×</span></button>
+								{/each}
+								<button type="button" class="fs-chip clear" onclick={() => clearChip('all')}>Clear all</button>
+							</div>
+						{/if}
+					{/if}
+				</div>
+			{/if}
 			<p class="note" role="status">{drawNote}{mapNote ? ` ${mapNote}` : ''}</p>
 		</div>
 
@@ -602,7 +641,12 @@
 			</button>
 		{/if}
 
-		<aside id="panel" class="panel" class:open={sheet} aria-label="Filters and totals" tabindex="-1">
+		<aside id="panel" class="panel" class:open={sheet} class:hidden={!phone && !filtersOpen} aria-label="Filters and totals" tabindex="-1">
+			{#if !phone}
+				<button type="button" class="panel-hide" aria-expanded="true" aria-controls="panel" onclick={() => setFilters(false)}>
+					Hide filters <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+				</button>
+			{/if}
 			{#if failed}<p class="error" role="alert">{failed}</p>{/if}
 			{#if f && meta}
 				<Filters {f} {meta} {areas} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
@@ -612,7 +656,7 @@
 					oncode={(k) => { D.pickCode(f, k); refresh(); }}
 					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
 					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh(); }}
-					onclear={(k) => { D.clearApplied(f, meta, k); if (k !== 'veh' && k !== 'code') datePrev = null; refresh(); }} />{:else}<p>{status}</p>{/if}
+					onclear={clearChip} />{:else}<p>{status}</p>{/if}
 				<hr />
 				<p class="src">Sources: <a href="https://data.cityofnewyork.us/d/57p3-pdcj">57p3-pdcj</a> and
 					<a href="https://data.cityofnewyork.us/d/bme5-7ty4">bme5-7ty4</a> (NYPD), <a href="https://data.cityofnewyork.us/d/mzxg-pwib">mzxg-pwib</a>
@@ -644,6 +688,23 @@
 	.mapwrap { flex: 1; position: relative; min-width: 0; }
 	.map { position: absolute; inset: 0; }
 	.panel { width: 380px; flex: 0 0 380px; overflow-y: auto; padding: 16px; border-left: 1px solid var(--nys-color-neutral-100, #d0d0ce); background: #fff; }
+	.panel.hidden { display: none; }
+	.panel-hide, .panel-show, .fs-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; cursor: pointer;
+		border: 1px solid var(--nys-color-theme); border-radius: 18px; background: #fff; color: var(--nys-color-theme-strong);
+		font: 600 14px var(--nys-font-family-ui); }
+	.panel-hide { margin: -4px 0 12px auto; display: flex; }
+	.panel-hide:hover, .panel-show:hover { background: #eef4f8; }
+	.panel-hide:focus-visible, .panel-show:focus-visible, .fs-chip:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
+	/* hidden panel: a small summary on the map, left of MapLibre's zoom, compass and 3D buttons */
+	.fsum { position: absolute; top: 10px; right: 56px; z-index: 3; max-width: 300px; display: flex; flex-direction: column; align-items: flex-end;
+		gap: 6px; }
+	.panel-show { box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+	.fs-total { margin: 0; background: rgba(255, 255, 255, .95); padding: 6px 10px; border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+		font-size: 13px; line-height: 1.35; text-align: right; }
+	.fs-total small { color: #4a4d4f; }
+	.fs-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+	.fs-chip { min-height: 30px; padding: 0 10px; font-size: 12.5px; background: #e5eef5; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+	.fs-chip.clear { background: var(--nys-color-theme); color: #fff; }
 	hr { border: 0; border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); margin: 20px 0; }
 	.src { font-size: 13px; line-height: 1.5; color: var(--nys-color-text-weak); }
 	.src a, .linkish { color: var(--nys-color-link); }

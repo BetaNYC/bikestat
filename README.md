@@ -41,6 +41,10 @@ enforcement happens as about what people do.
   white edge over a light dim outside it.
 - A **Hide legend** button folds the legend into a **Show legend** pill. It starts open on a
   desktop and folded on a phone, and the device remembers the choice.
+- On a desktop, **Hide filters** at the top of the panel gives the map the full width. A **Show
+  filters** button at the top right of the map brings it back, next to the total and the applied
+  filters, which can still be cleared there. The device remembers the choice; the link does not
+  change. On a phone the panel stays the "Filters and totals" sheet.
 - Download the summonses in view as CSV.
 - The view is kept in the URL, so a link opens the same filters.
 
