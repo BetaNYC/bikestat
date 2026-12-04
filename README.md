@@ -39,7 +39,7 @@ enforcement happens as about what people do.
   EBIKE, ESCOOTER, DBIKE and MOPED) and violation code, for example NYC Traffic Rule 4-06(b)(1),
   which NYPD publishes as `NYCTRR 406B1` (listed as NYC Traffic Rules; see below).
 - Totals by vehicle type, the most common codes, counts by year and by month, and the issuing
-  command. Click a vehicle type, a code, a year or a month bar to show only that (map, totals and
+  command (what an issuing command is, on the About page). Click a vehicle type, a code, a year or a month bar to show only that (map, totals and
   link follow); click it again to go back. "Applied" chips above the totals show what is set, each
   clears on its own, and **Clear all** resets them. The rows and bars are buttons, so they work
   from the keyboard too.
@@ -57,14 +57,20 @@ enforcement happens as about what people do.
 - Download the summonses in view as CSV. It keeps NYPD's fields and the `neighborhood` NTA name,
   and adds `neighborhood_label` ("Name (Borough)") next to it.
 - The view is kept in the URL, so a link opens the same filters.
+- **About the data** is its own page, `/bikestat/about/`, with a link back to the map (to the
+  same view). It holds the sources, what BetaNYC changed, the data dates, the context layer's
+  method, what an issuing command is, and how AI tools were used. The panel keeps one line,
+  "Sources and what BetaNYC changed", linking there.
 - **Context layer, "Cyclist deaths and ghost bikes"** (one switch, off by default, kept in the
   link as `ctx=1`): crashes in which NYPD recorded a cyclist killed, and ghost bikes from
-  OpenStreetMap. The layer is independent of the summons filters: it shows every crash from 2012
-  on and every ghost bike, whatever dates, vehicle types and codes are set. Only the area filter
-  applies to it. A red ring with an "x" marks a death, a red pin with a bicycle a ghost bike, drawn
+  OpenStreetMap. The layer ignores every filter (dates, vehicle types, codes and areas): it always
+  shows every crash with a location from 2012 on and every ghost bike. Picking an area still flies
+  the map there; the layer is just not narrowed. A red ring with an "x" marks a death, a red pin with a bicycle a ghost bike, drawn
   above the chips and columns, flat or in 3D. Where a ghost bike and a crash agree on place and
   date, they are drawn as one place (a soft red circle around both, a dashed line between them) and
-  either marker opens one popup with both records, as a possible match, never as fact. BikeStat computes no correlation between any of these. A summons
+  either marker opens one short card for both, as a possible match, never as fact. A card gives
+  only what happened, the date, the street address, the match and the source. On a phone the map
+  tips step aside while a card is open. BikeStat computes no correlation between any of these. A summons
   is an enforcement record; a crash record is not a summons; neither one alone explains the other.
 
 Each summons point is the midblock point of the street segment where it was issued, not the exact

@@ -1,12 +1,12 @@
 <script>
-	// About this map: what it shows, where the data comes from, what BetaNYC changed.
+	// About this map: what it shows, where the data comes from, what BetaNYC changed. Shown on its
+	// own page, /about/ (routes/about/+page.svelte); it was a dialog until Noel asked for a page
+	// (2026-12-04). Section ids are link targets from the map's panel: #issuing-command, #sources.
 	import { asset } from '$app/paths';
 	import { fmt } from './labels.js';
 
-	/** @type {{ meta: any, onclose: () => void }} */
-	let { meta, onclose } = $props();
-	let dialog;
-	$effect(() => { dialog?.showModal(); });
+	/** @type {{ meta: any }} */
+	let { meta } = $props();
 	const src = (id) => `https://data.cityofnewyork.us/d/${id}`;
 	const day = (ts) => (ts ? new Date(ts * 1000).toISOString().slice(0, 10) : 'unknown');
 	let b = $derived(meta.boundaries);
@@ -15,19 +15,14 @@
 	const dataFile = (path) => asset(`/data/${path}`);
 </script>
 
-<dialog bind:this={dialog} onclose={onclose} aria-labelledby="about-h">
-	<div class="head">
-		<h2 id="about-h">About BikeStat</h2>
-		<button class="x" onclick={() => dialog.close()} aria-label="Close">✕</button>
-	</div>
-	<div class="body">
+<div class="about">
 		<p>BikeStat maps the moving-violation summonses (B summonses) that the New York City Police Department (NYPD) issued
 			to bicycles, e-bikes, e-scooters and mopeds, over the City's bike route network. It is a BetaNYC prototype.</p>
 		<p><strong>A summons is an enforcement record.</strong> It shows where and when a summons was written. It is not a
 			record of a crash, an injury or a danger, and a count of summonses says as much about where enforcement happens
 			as about what people do.</p>
 
-		<h3>Where each point is</h3>
+		<h2>Where each point is</h2>
 		<p>NYPD gives each summons the midblock point of the street segment where it was issued, not the exact spot.
 			Many summonses on the same block share one point. Zoomed out, the map adds up nearby summonses in a grid of circles.
 			Zoomed in, it draws one chip per summons, piled at its point and colored by vehicle type. A pile stops at 12 chips
@@ -37,11 +32,16 @@
 			its vehicle types and the total is on top. Press <strong>2D</strong> to lay them flat again. When a view holds too many
 			summonses to pile up, the map shows the grid and asks you to zoom in or pick fewer months.</p>
 		<p>Click a vehicle type, code, year or month in the totals to show only that, and click it again to go back.</p>
+
+		<h2 id="issuing-command">Issuing command</h2>
+		<p>The totals list the NYPD command that wrote each summons. That is NYPD's <code>rpt_owning_cmd</code> field; NYPD says the
+			400s are Highway Units. The issuing command can differ from the precinct the point is in: the "Police Precinct" area filter
+			uses NYC Planning's precinct lines, the precinct the point falls in, not the command that wrote the summons.</p>
 		<p>The vehicle types are dark blue (Bicycle), dark teal (E-bike), purple (E-scooter), brown (Moped) and near-black (DBIKE),
 			chosen to stay apart for people with red-green color blindness too. No summons color is red: red is kept for the
 			context layer.</p>
 
-		<h3>Sources</h3>
+		<h2 id="sources">Sources</h2>
 		<ul>
 			<li><a href={src('57p3-pdcj')}>Moving Violation B Summons (Year to Date)</a> (57p3-pdcj), NYPD, on NYC Open Data.
 				Updated quarterly; last updated {day(meta.summons_sources['57p3-pdcj']?.rowsUpdatedAt)}.</li>
@@ -65,7 +65,7 @@
 				transit icons so the summonses and bike routes stand out; OpenFreeMap (OpenStreetMap data) if it does not load.</li>
 		</ul>
 
-		<h3>What BetaNYC changed</h3>
+		<h2 id="changed">What BetaNYC changed</h2>
 		<p>This is BetaNYC's copy, not the official record. BetaNYC modified the data:</p>
 		<ul>
 			<li>Kept only the vehicle categories BIKE, EBIKE, ESCOOTER, DBIKE and MOPED.</li>
@@ -96,13 +96,13 @@
 		</ul>
 
 		{#if cx}
-			<h3>Context layer: cyclist deaths and ghost bikes</h3>
+			<h2>Context layer: cyclist deaths and ghost bikes</h2>
 			<p>One layer you can switch on under "Context layer", to compare by eye with the summonses and the bike routes. BikeStat
 				computes no correlation between them. A summons is an enforcement record; a crash record is not a summons; neither
 				one alone explains the other.</p>
-			<p><strong>What it follows.</strong> The layer is independent of the summons filters: it shows every crash from 2012 on and
-				every ghost bike, whatever dates, vehicle types and codes are set. Only the area filter applies (borough, community board,
-				council district and so on), using the same district lines as the summonses.</p>
+			<p><strong>What it follows: nothing.</strong> The layer ignores every filter. It always shows every crash with a location
+				from 2012 on and every ghost bike, whatever dates, vehicle types, codes and areas are set. Picking an area still moves the
+				map there; the layer is just not narrowed to it.</p>
 			<p><strong>Cyclist deaths</strong> are crashes in which NYPD recorded at least one cyclist killed
 				(<code>number_of_cyclist_killed</code> above 0): {fmt(cx.cyclist_deaths.crashes)} crashes, {cx.cyclist_deaths.min_date} to
 				{cx.cyclist_deaths.max_date}, with {fmt(cx.cyclist_deaths.cyclists_killed)} cyclists killed, all drawn.
@@ -121,7 +121,7 @@
 			</ul>
 			<p><strong>Ghost bikes</strong> are memorials to people killed while cycling: {fmt(cx.ghost_bikes.ghost_bikes)} points in
 				OpenStreetMap tagged <code>memorial=ghost_bike</code> inside the City of New York. OpenStreetMap has only the ghost bikes that
-				volunteers have added, so this is not a complete list; a ghost bike that was taken away may still be mapped, and its popup says
+				volunteers have added, so this is not a complete list; a ghost bike that was taken away may still be mapped, and its card says
 				so when OpenStreetMap marks it removed. BikeStat downloads them again once a quarter. The file BikeStat publishes,
 				<a href={dataFile('context/ghost_bikes.geojson')}>ghost_bikes.geojson</a>, is a derived database under the ODbL, not under
 				BikeStat's code license (<a href={dataFile('context/ghost_bikes.LICENSE.txt')}>license notice</a>).</p>
@@ -134,10 +134,10 @@
 				{fmt(cx.links.crashes_without_ghost_bike)} mapped crashes have no ghost bike nearby, and {fmt(cx.links.ghost_bikes_without_crash)}
 				ghost bikes have no crash in NYPD's data nearby (many are older than 2012, when this dataset starts, or their crash has no
 				location). A linked pair is drawn as one place: a soft red circle around both markers and a thin dashed line between
-				them, and either marker opens one popup with both records.</p>
+				them, and either marker opens one card for both.</p>
 		{/if}
 
-		<h3>Reading the categories and codes</h3>
+		<h2>Reading the categories and codes</h2>
 		<p>NYPD's data dictionary lists the vehicle categories ATV, BIKE, CAR/SUV, MOTORCYCLE, OTHER and TRUCK/BUS. It does not
 			define EBIKE, ESCOOTER, MOPED or DBIKE. The plain names on this map (Bicycle, E-bike, E-scooter, Moped) are BetaNYC's
 			reading of the codes, shown next to each code. DBIKE is shown as the code alone.</p>
@@ -146,14 +146,21 @@
 			NYC is the New York City Traffic Rules (from NYPD's column description); NYCTRR, used from 2024 on, is shown as NYC
 			Traffic Rules too (above). NYPD does not describe TBTA, so it is shown as the code. NYPD publishes no description for each code.</p>
 
-		<h3>Data current as of</h3>
-		<p>Summonses {meta.min_date} to {meta.max_date}. Built by BetaNYC from NYC Open Data; the build checks the portal every week.</p>
+		<h2 id="dates">Data current as of</h2>
+		<ul>
+			<li>Summonses: {meta.min_date} to {meta.max_date}. The build checks NYC Open Data every week.</li>
+			{#if cx}
+				<li>Context layer, cyclist deaths: crashes {cx.cyclist_deaths.min_date} to {cx.cyclist_deaths.max_date}, checked every week.</li>
+				<li>Context layer, ghost bikes: OpenStreetMap data as of {cx.ghost_bikes.osm_base?.slice(0, 10) ?? 'unknown'}, downloaded once a quarter.</li>
+			{/if}
+			<li>Bike routes: last updated {day(r.rowsUpdatedAt)}. District lines: NYC Planning release {b.release}.</li>
+		</ul>
 
-		<h3>Inspiration</h3>
+		<h2>Inspiration</h2>
 		<p>BikeStat was prompted by a <a href="https://x.com/sharpie_eraser/status/2128869449331826940">post on X by Tom Flaschen
 			(@sharpie_eraser)</a> on December 4, 2026, about NYPD's enforcement of the e-bike speed limit under NYC Traffic Rule 4-06(b)(1).</p>
 
-		<h3>How we used AI tools</h3>
+		<h2>How we used AI tools</h2>
 		<p>We are telling you this under <a href="https://beta.nyc/about/ai-policy">BetaNYC's AI policy</a>.</p>
 		<p>BetaNYC staff built BikeStat with the help of Claude, an AI coding assistant made by Anthropic. BetaNYC staff set the
 			goals, chose the data and the design, and decided what to publish. The AI tool read the City's dataset schemas, drafted
@@ -166,19 +173,12 @@
 			Text and other content BetaNYC made for this site: <a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons
 			Attribution-ShareAlike 4.0 (CC BY-SA 4.0)</a>, BetaNYC, a project of the Fund for the City of New York. The data stays under
 			its publishers' terms (see Sources above).</p>
-	</div>
-</dialog>
+</div>
 
 <style>
-	dialog { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 0; border-radius: var(--nys-radius-lg, 8px);
-		box-shadow: 0 10px 40px rgba(0, 0, 0, .35); color: var(--nys-color-ink); font-family: var(--nys-font-family-body); }
-	dialog::backdrop { background: rgba(0, 0, 0, .45); }
-	.head { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 16px;
-		background: #fff; border-bottom: 4px solid var(--nys-color-theme); }
-	h2 { margin: 0; font: 700 1.25rem var(--nys-font-family-heading); }
-	h3 { font: 700 1rem var(--nys-font-family-heading); margin: 1.25rem 0 .25rem; }
-	.body { padding: 4px 20px 20px; line-height: 1.55; font-size: 15px; }
-	.x { width: 44px; height: 44px; border: 0; background: none; font-size: 20px; cursor: pointer; color: var(--nys-color-ink); }
+	.about { line-height: 1.6; font-size: 16px; }
+	h2 { font: 700 1.2rem var(--nys-font-family-heading); margin: 2rem 0 .4rem; color: var(--nys-color-theme-strong); scroll-margin-top: 16px; }
 	a { color: var(--nys-color-link); }
-	.small { font-size: 13px; color: var(--nys-color-text-weak); margin-top: 1.25rem; }
+	code { font-size: .92em; }
+	.small { font-size: 14px; color: var(--nys-color-text-weak); margin-top: 2rem; }
 </style>

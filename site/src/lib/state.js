@@ -73,3 +73,7 @@ export function writeHash(f, view) {
 	}
 	return `#/?${q}`;
 }
+
+/** Where the map saves its view (the URL hash) for this tab when the About page opens, so the
+ * About page's "Back to the map" returns to the same view. */
+export const MAP_HASH_KEY = 'bikestat.mapHash';

@@ -4,23 +4,25 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// MapLibre 6 runs its worker as a separate module (same fix as Crash Mapper and SLAM v2).
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { asset } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { query, loadYears, yearsBetween } from '#lib/db.js';
 	import * as S from '#lib/sql.js';
 	import * as C from '#lib/chips.js';
-	import { readHash, writeHash } from '#lib/state.js';
+	import { readHash, writeHash, MAP_HASH_KEY } from '#lib/state.js';
 	import * as D from '#lib/drill.js';
 	import * as X from '#lib/context.js';
 	import { areaLabel, GEO_LABEL, FACILITY, CATEGORY, categoryLabel, codeLabel, fmt, monthSpan } from '#lib/labels.js';
 	import { chooseBasemap, basemapSwitcher, carryOverlays, FALLBACK_STYLE_URL, SWITCH_NOTE } from '#lib/basemap.js';
 	import Filters from '#lib/Filters.svelte';
 	import Stats from '#lib/Stats.svelte';
-	import About from '#lib/About.svelte';
 
 	maplibregl.setWorkerUrl(workerUrl);
 
 	const DATA = asset('/data/');
 	const LOGO = asset('/img/betanyc-logo.svg');
+	const ABOUT = resolve('/about/');
+	/** Save the map's view for this tab, so the About page's "Back to the map" returns to it. */
+	function saveView() { try { sessionStorage.setItem(MAP_HASH_KEY, location.hash); } catch { /* back goes to the default view */ } }
 	const EMPTY = { type: 'FeatureCollection', features: [] };
 
 	let meta = $state(/** @type {any} */ (null));
@@ -30,7 +32,6 @@
 	let status = $state('Loading…');
 	let drawNote = $state('');
 	let mapNote = $state('');
-	let about = $state(false);
 	let phone = $state(false);
 	let sheet = $state(false);
 	let failed = $state('');
@@ -437,9 +438,9 @@
 		ctxData.deaths = d; ctxData.ghosts = g;
 	}
 
-	/** Draw the context layer when it is on: every death and ghost bike in the picked area
-	 * (X.visible; the summonses' dates, vehicle types and codes do not apply), and each linked
-	 * pair as one place, a soft circle and a line between them (X.linkedPlaces). */
+	/** Draw the context layer when it is on: every located death and every ghost bike, whatever
+	 * filters are set (X.visible), and each linked pair as one place, a soft circle and a line
+	 * between them (X.linkedPlaces). */
 	async function drawContext() {
 		if (!ready || !f) return;
 		if (!f.ctx) {
@@ -451,9 +452,8 @@
 			failed = `The context layer could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
 			return;
 		}
-		const p = params();
-		const d = X.visible(ctxData.deaths, 'deaths', p);
-		const g = X.visible(ctxData.ghosts, 'ghosts', p);
+		const d = X.visible(ctxData.deaths, 'deaths');
+		const g = X.visible(ctxData.ghosts, 'ghosts');
 		const { lines, places } = X.linkedPlaces(ctxData.deaths, ctxData.ghosts, d, g);
 		setData('ctx-deaths', d); setData('ctx-ghosts', g); setData('ctx-links', lines); setData('ctx-places', places);
 		ctxShown = { deaths: d.features.length, ghosts: g.features.length, links: lines.features.length };
@@ -702,7 +702,7 @@
 			<h1>BikeStat</h1>
 			<p class="tag">a prototype visualizing moving violations &amp; maybe other things</p>
 		</div>
-		<button class="about-btn" onclick={() => (about = true)}>About the data</button>
+		<a class="about-btn" href={ABOUT} data-sveltekit-reload onclick={saveView}>About the data</a>
 	</header>
 
 	<main class="body">
@@ -805,28 +805,20 @@
 			{#if f && meta}
 				<Filters {f} {meta} {areas} onlayer={toggleLayer} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
 				<hr />
-				{#if stats}<Stats s={stats} {f} {meta} {place} chips={D.applied(f, meta)}
+				{#if stats}<Stats s={stats} {f} {meta} {place} chips={D.applied(f, meta)} about={ABOUT} onabout={saveView}
 					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
 					oncode={(k) => { D.pickCode(f, k); refresh(); }}
 					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
 					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh(); }}
 					onclear={clearChip} />{:else}<p>{status}</p>{/if}
 				<hr />
-				<p class="src">Sources: <a href="https://data.cityofnewyork.us/d/57p3-pdcj">57p3-pdcj</a> and
-					<a href="https://data.cityofnewyork.us/d/bme5-7ty4">bme5-7ty4</a> (NYPD), <a href="https://data.cityofnewyork.us/d/mzxg-pwib">mzxg-pwib</a>
-					(NYC DOT), district lines release {meta.boundaries.release} (NYC Planning), all on NYC Open Data. BetaNYC modified this data:
-					five vehicle categories only, plates removed, points placed in districts, routes simplified.
-					Points are NYPD's midblock of the street segment, not the exact spot. A summons is an enforcement record, not a record of a crash.
-					Data {meta.min_date} to {meta.max_date}.
-					{#if meta.context}Context layers: <a href="https://data.cityofnewyork.us/d/h9gi-nx95">h9gi-nx95</a> (NYPD) and ghost bikes from
-						<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> (ODbL).{/if}
-					<button class="linkish" onclick={() => (about = true)}>More about the data</button></p>
+				<!-- The long sources note moved to the About page (Noel, 2026-12-04). -->
+				<p class="src"><a href={`${ABOUT}#sources`} data-sveltekit-reload onclick={saveView}>Sources and what BetaNYC changed</a></p>
 			{:else if !failed}
 				<p>Loading…</p>
 			{/if}
 		</aside>
 	</main>
-	{#if about && meta}<About {meta} onclose={() => (about = false)} />{/if}
 </div>
 
 <style>
@@ -839,7 +831,7 @@
 	.titles { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
 	h1 { margin: 0; font: 700 1.35rem/1.2 var(--nys-font-family-heading); color: var(--nys-color-theme-strong); }
 	.tag { margin: 0; font-size: 13px; color: var(--nys-color-text-weak); }
-	.about-btn { margin-left: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--nys-color-theme); border-radius: var(--nys-radius-md, 4px);
+	.about-btn { display: inline-flex; align-items: center; text-decoration: none; margin-left: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--nys-color-theme); border-radius: var(--nys-radius-md, 4px);
 		background: #fff; color: var(--nys-color-theme-strong); font: 600 15px var(--nys-font-family-ui); cursor: pointer; white-space: nowrap; }
 	.body { flex: 1; min-height: 0; display: flex; position: relative; }
 	.mapwrap { flex: 1; position: relative; min-width: 0; }
@@ -864,8 +856,7 @@
 	.fs-chip.clear { background: var(--nys-color-theme); color: #fff; }
 	hr { border: 0; border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); margin: 20px 0; }
 	.src { font-size: 13px; line-height: 1.5; color: var(--nys-color-text-weak); }
-	.src a, .linkish { color: var(--nys-color-link); }
-	.linkish { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+	.src a { color: var(--nys-color-link); }
 	.error { color: #9b1c2c; font-weight: 600; }
 	.legend { position: absolute; left: 10px; top: 10px; z-index: 2; background: rgba(255, 255, 255, .95); border-radius: var(--nys-radius-md, 4px);
 		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: 13px; max-width: 240px;

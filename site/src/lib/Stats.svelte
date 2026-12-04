@@ -9,8 +9,8 @@
 
 	/** @type {{ s: any, f: any, meta: any, place: string, chips: { key: string, label: string }[],
 	 *   onveh: (k: string) => void, oncode: (key: string) => void, onyear: (y: number) => void,
-	 *   onmonth: (y: number, m: number) => void, onclear: (key: string) => void }} */
-	let { s, f, meta, place, chips, onveh, oncode, onyear, onmonth, onclear } = $props();
+	 *   onmonth: (y: number, m: number) => void, onclear: (key: string) => void, about: string, onabout: () => void }} */
+	let { s, f, meta, place, chips, onveh, oncode, onyear, onmonth, onclear, about, onabout } = $props();
 	const isYear = (y) => { const [a, b] = yearRange(y, meta); return f.startDate === a && f.endDate === b; };
 	const isMonth = (r) => f.startDate === f.endDate && f.startDate === `${r.y}-${String(r.m).padStart(2, '0')}`;
 	/** Enter or Space on an SVG bar acts as a click. */
@@ -112,7 +112,8 @@
 	{/if}
 
 	<h3>Issuing command</h3>
-	<p class="hint">The NYPD command that wrote the summons (NYPD's <code>rpt_owning_cmd</code>; NYPD says the 400s are Highway Units). It can differ from the precinct the point is in.</p>
+	<!-- The explanation is on the About page (Noel, 2026-12-04). -->
+	<p class="hint"><a href={`${about}#issuing-command`} data-sveltekit-reload onclick={onabout}>What an issuing command is</a></p>
 	<ul class="bars">
 		{#each s.commands as r}
 			<li><span class="lbl">Command {r.k}</span><span class="num">{fmt(r.n)}</span>
@@ -148,6 +149,7 @@
 	.bar { grid-column: 1 / -1; height: 6px; background: var(--nys-color-neutral-50, #ededed); border-radius: 3px; overflow: hidden; }
 	.bar i { display: block; height: 100%; background: var(--nys-color-theme); }
 	.none { color: var(--nys-color-text-weak); }
+	.hint a { color: var(--nys-color-link); }
 	.months { width: 100%; height: auto; }
 	.months rect { fill: var(--nys-color-theme); }
 	.months .hit { fill: transparent; }
