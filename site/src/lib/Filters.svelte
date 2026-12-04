@@ -5,10 +5,11 @@
 	import { categoryLabel, codeLabel, GEO_LABEL, MONTH_NAMES, matchesArea } from './labels.js';
 	import { codeMenu } from './sql.js';
 	import { LAYER_LABEL, LAYER_SCOPE } from './context.js';
+	import * as SH from './stations.js';
 
-	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[], onlayer: () => void,
+	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[], onlayer: () => void, onstations: () => void,
 	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void }} */
-	let { f, meta, areas, onlayer, onchange, onarea, ondownload } = $props();
+	let { f, meta, areas, onlayer, onstations, onchange, onarea, ondownload } = $props();
 	// typed words narrow the area list; every word must be in the label, borough included
 	let areaQ = $state('');
 	let shownAreas = $derived(areaQ ? areas.filter((a) => matchesArea(a.label, areaQ)) : areas);
@@ -134,6 +135,15 @@
 		</label>
 		<p class="hint" id="ctx-hint">Crashes in which NYPD recorded a cyclist killed (2012 on), and ghost bikes, the white bicycles placed where a cyclist died, as mapped by OpenStreetMap volunteers (not a complete list). Where a crash and a ghost bike agree on place and date, they are shown as one place: a possible match, not proof. {LAYER_SCOPE}</p>
 		<p class="hint">For comparing by eye. A summons is an enforcement record; a crash record is not a summons; neither one alone explains the other.</p>
+	</section>
+
+	<section>
+		<h2 id="h-sh">Station houses</h2>
+		<label class="check">
+			<input type="checkbox" role="switch" checked={f.sh} onchange={() => onstations()} aria-describedby="sh-hint" />
+			{SH.LAYER_LABEL}
+		</label>
+		<p class="hint" id="sh-hint">Each NYPD precinct station house, at the address NYPD lists, as a blue shield. NYPD puts each summons at the middle of its block, so a pile on a station house's block may show where summonses were written up, not where riders were stopped; the data does not say which. {SH.LAYER_SCOPE}</p>
 	</section>
 
 	<section>

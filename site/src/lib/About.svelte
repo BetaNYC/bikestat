@@ -12,6 +12,7 @@
 	let b = $derived(meta.boundaries);
 	let r = $derived(meta.routes);
 	let cx = $derived(meta.context);
+	let sh = $derived(meta.station_houses);
 	const dataFile = (path) => asset(`/data/${path}`);
 </script>
 
@@ -61,6 +62,11 @@
 					<a href={cx.ghost_bikes.license_url}>Open Database License (ODbL)</a>, read through the public Overpass API.
 					Updated quarterly; OpenStreetMap data as of {cx.ghost_bikes.osm_base?.slice(0, 10) ?? 'unknown'}.</li>
 			{/if}
+			{#if sh}
+				<li>NYPD station houses: the addresses on <a href={sh.source_url}>NYPD's Precincts page</a> (nyc.gov), read {sh.checked},
+					all 77 precincts and the Central Park Precinct. BetaNYC geocoded them with NYC Planning's Property Address Directory
+					(PAD, release {sh.pad_version}). Read again once a quarter.</li>
+			{/if}
 			<li>Street map: NYC Office of Technology and Innovation (NYC OTI) basemap, powered by Esri, drawn lighter and without
 				transit icons so the summonses and bike routes stand out; OpenFreeMap (OpenStreetMap data) if it does not load.</li>
 		</ul>
@@ -90,6 +96,13 @@
 					<a href={src('h9gi-nx95')}>Motor Vehicle Collisions - Crashes (NYPD)</a>.</li>
 				<li>Ghost bikes: OpenStreetMap tags kept as published; each placed in the same districts as the summonses; a crash linked to it
 					where place and date agree (above). Source: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</li>
+			{/if}
+			{#if sh}
+				<li>NYPD station houses: BetaNYC geocoded NYPD's addresses with the City's own address file (PAD), as written first, then
+					reading "64-2" in Queens as 64-02, "19 1/2" as 19, and "2271-89" as 2271. The Central Park Precinct's address is a
+					corner (86th Street and the Transverse Road), so its point is PAD's own place for it, "NYPD PRECINCT 22".
+					{#if sh.unplaced?.length}Not placed: {sh.unplaced.map((u) => `${u.precinct} (${u.address})`).join('; ')}.{/if}
+					Source: <a href={sh.source_url}>NYPD, Precincts</a>.</li>
 			{/if}
 			<li>Bike routes: only the fields the map shows; lines simplified by about one meter and coordinates rounded to five decimals (about one meter),
 				so the files load quickly. District outlines are simplified for drawing only; points are placed using the full lines.</li>
@@ -137,6 +150,14 @@
 				them, and either marker opens one card for both.</p>
 		{/if}
 
+		{#if sh}
+			<h2>NYPD station houses</h2>
+			<p>A layer you can switch on under "Station houses": a small blue shield at each of NYPD's {fmt(sh.placed)} precinct station
+				houses. It ignores every filter. NYPD puts each summons at the middle of its street segment, not where it was written, so a
+				pile of summonses on a station house's block may show where summonses were written up rather than where riders were
+				stopped. The data does not say which. BikeStat shows the houses to compare by eye and computes no numbers from them.</p>
+		{/if}
+
 		<h2>Reading the categories and codes</h2>
 		<p>NYPD's data dictionary lists the vehicle categories ATV, BIKE, CAR/SUV, MOTORCYCLE, OTHER and TRUCK/BUS. It does not
 			define EBIKE, ESCOOTER, MOPED or DBIKE. The plain names on this map (Bicycle, E-bike, E-scooter, Moped) are BetaNYC's
@@ -152,6 +173,9 @@
 			{#if cx}
 				<li>Context layer, cyclist deaths: crashes {cx.cyclist_deaths.min_date} to {cx.cyclist_deaths.max_date}, checked every week.</li>
 				<li>Context layer, ghost bikes: OpenStreetMap data as of {cx.ghost_bikes.osm_base?.slice(0, 10) ?? 'unknown'}, downloaded once a quarter.</li>
+			{/if}
+			{#if sh}
+				<li>NYPD station houses: NYPD's page read {sh.checked}, read again once a quarter.{#if sh.fallback} The last refresh did not work, so this is the copy from {sh.checked}.{/if}</li>
 			{/if}
 			<li>Bike routes: last updated {day(r.rowsUpdatedAt)}. District lines: NYC Planning release {b.release}.</li>
 		</ul>

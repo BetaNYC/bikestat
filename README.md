@@ -72,6 +72,15 @@ enforcement happens as about what people do.
   only what happened, the date, the street address, the match and the source. On a phone the map
   tips step aside while a card is open. BikeStat computes no correlation between any of these. A summons
   is an enforcement record; a crash record is not a summons; neither one alone explains the other.
+- **NYPD station houses** (its own switch, off by default, kept in the link as `sh=1`; #8): a small
+  blue shield (the site's NYS Design System theme blue, never red) at each of NYPD's 78 precinct
+  station houses, the 77 numbered precincts and the Central Park Precinct. It ignores every filter
+  and draws above the chips and columns, flat or in 3D. A card gives "NYPD 19th Precinct station
+  house", the address and one source line. Why: NYPD puts each summons at the midblock point of its
+  street segment, and some of the tallest piles sit on a station house's block (the 19th's house is
+  18 m from a pile of 1,357), so they may show where summonses were written up, not where riders
+  were stopped. The data does not say which. BikeStat shows the houses to compare by eye and
+  publishes no numbers about them.
 
 Each summons point is the midblock point of the street segment where it was issued, not the exact
 spot. How the map draws them:
@@ -130,6 +139,7 @@ Highway Units.
 | State Assembly districts | [5yfv-9hkp](https://data.cityofnewyork.us/d/5yfv-9hkp) | NYC Department of City Planning, release 26c |
 | Motor Vehicle Collisions - Crashes (cyclist deaths layer) | [h9gi-nx95](https://data.cityofnewyork.us/d/h9gi-nx95) | NYPD, on NYC Open Data (updated daily; terms: NYC Open Data's terms of use, no license stated on the dataset) |
 | Ghost bikes (`memorial=ghost_bike`) | [OpenStreetMap](https://www.openstreetmap.org/copyright), read through the [Overpass API](https://overpass-api.de/) | © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) |
+| NYPD station houses (addresses) | [NYPD, Precincts](https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page) on nyc.gov, read 2026-12-04; geocoded by BetaNYC with NYC Planning's Property Address Directory (PAD 26c) | NYPD; BetaNYC placed the points |
 | Street map | NYC OTI basemap, powered by Esri; [OpenFreeMap](https://openfreemap.org) positron if it does not load | NYC Office of Technology and Innovation |
 
 NYPD's data dictionary (`NYPD_B-Summons_DataDictionary.xlsx`, attached to both summons datasets)
@@ -223,6 +233,16 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
   Official record: [Motor Vehicle Collisions - Crashes](https://data.cityofnewyork.us/d/h9gi-nx95) (NYPD).
 - Ghost bikes: tags kept as published; a way is drawn at the center Overpass gives it (none on
   2026-12-04); each placed in the 26c districts; a `crash_link` added where a crash was linked.
+- NYPD station houses: NYPD's addresses as published, geocoded by BetaNYC with the City's own
+  address file (PAD, as normalized for NYC Planning Labs' GeoSearch), in DuckDB, without a web
+  geocoder. The address is read as written first; then "64-2" in Queens is read as 64-02, "19 1/2"
+  as 19, and a range such as "2271-89" as its first number. The Central Park Precinct's address is a
+  corner (86th Street and the Transverse Road), so its point is PAD's own place "NYPD PRECINCT 22".
+  Each match is checked against PAD's "NYPD PRECINCT n" place: they agree on the building for 75
+  houses; the 116th (new) has no PAD place; for the 40th, PAD's place is 257 Alexander Avenue, 1.2 km
+  from the 567 East 149th Street that NYPD lists, and BikeStat uses NYPD's address. On 2026-12-04
+  all 78 were placed. NYC Open Data has no station house dataset; NYC Planning's Facilities
+  Database (`ji82-xba5`) lists City property, not current station houses, so it is not used.
 - Bike routes: only the fields the map shows; lines simplified by about one meter and coordinates
   rounded to five decimals. District outlines are simplified for drawing only; points are placed
   using the full lines.
@@ -253,6 +273,7 @@ uv run pipeline/fetch_routes.py      # bike routes -> data/raw/mzxg-pwib (gitign
 uv run pipeline/fetch_summons.py     # both summons datasets -> data/raw/ (gitignored)
 uv run pipeline/fetch_crashes.py     # crashes with a cyclist killed -> data/raw/h9gi-nx95
 uv run pipeline/fetch_ghost_bikes.py # ghost bikes, one Overpass query -> data/raw/osm-ghost-bikes
+uv run pipeline/fetch_station_houses.py  # NYPD's precincts page + PAD -> data/raw/nypd-station-houses
 uv run pipeline/build.py             # -> site/static/data (gitignored)
 
 # 2. Site
@@ -263,7 +284,13 @@ npm run dev                          # or: npm run build && npm run preview
 ```
 
 The fetch scripts make one request at a time, at least two seconds apart, honor `Retry-After`,
-and skip a dataset whose `rowsUpdatedAt` has not changed (`--force` fetches anyway). District lines
+and skip a dataset whose `rowsUpdatedAt` has not changed (`--force` fetches anyway).
+`fetch_station_houses.py` makes one request to NYPD's precincts page and downloads PAD (about 709
+MB, deleted after use; `--pad DIR` uses a local copy) once a quarter; a manual run of the workflow
+with `refresh_station_houses` does it now. nyc.gov answers 403 to any User-Agent but a desktop
+browser's, so that one request sends one. If the refresh fails, the build keeps the last copy, or
+the committed `data/reference/nypd_station_houses.json`, and says so. `--reference` rewrites the
+committed copy. District lines
 are committed in `data/reference/boundaries_wkb/`; `uv run pipeline/fetch_boundaries.py` rebuilds
 them.
 

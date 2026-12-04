@@ -11,6 +11,7 @@
 	import { readHash, writeHash, MAP_HASH_KEY } from '#lib/state.js';
 	import * as D from '#lib/drill.js';
 	import * as X from '#lib/context.js';
+	import * as SH from '#lib/stations.js';
 	import { areaLabel, GEO_LABEL, FACILITY, CATEGORY, categoryLabel, codeLabel, fmt, monthSpan } from '#lib/labels.js';
 	import { chooseBasemap, basemapSwitcher, carryOverlays, FALLBACK_STYLE_URL, SWITCH_NOTE } from '#lib/basemap.js';
 	import Filters from '#lib/Filters.svelte';
@@ -49,6 +50,10 @@
 	/** @type {Record<string, HTMLImageElement>} */
 	const ctxImages = {};
 	let ctxShown = $state({ deaths: 0, ghosts: 0, links: 0 });
+	// NYPD station houses (#8): loaded the first time the switch is turned on
+	/** @type {any} */
+	let shData = null;
+	let shShown = $state(0);
 	let tipsOpen = $state(true); // the map note at the bottom left
 	const TIPS_KEY = 'bikestat.tips';
 
@@ -148,6 +153,7 @@
 			status = `${fmt(totals[0].n)} summonses`;
 			await draw(true);
 			await drawContext();
+			await drawStations();
 			hash();
 		} catch (e) {
 			failed = `The data could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
@@ -465,6 +471,36 @@
 		hash();
 	}
 
+	/** Draw the station houses when the switch is on: every house, whatever filters are set. */
+	async function drawStations() {
+		if (!ready || !f) return;
+		if (!f.sh) { setData('sh-houses', EMPTY); shShown = 0; return; }
+		try {
+			if (!shData) {
+				const res = await fetch(`${DATA}context/station_houses.geojson`);
+				if (!res.ok) throw new Error(`station_houses.geojson: HTTP ${res.status}`);
+				shData = await res.json();
+			}
+		} catch (e) {
+			failed = `The station houses could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
+			return;
+		}
+		const v = SH.visible(shData);
+		setData('sh-houses', v);
+		shShown = v.features.length;
+	}
+
+	function toggleStations() {
+		f.sh = !f.sh;
+		drawStations();
+		hash();
+	}
+
+	function stationPopup(hit) {
+		const x = shData?.features[hit.properties.k];
+		if (x) showPopup(SH.popup(x.properties), /** @type {any} */ (x.geometry.coordinates), '260px');
+	}
+
 	function contextPopup(hit) {
 		const kind = hit.properties.kind;
 		const x = ctxData[kind]?.features[hit.properties.k];
@@ -478,11 +514,12 @@
 		showPopup(html, /** @type {any} */ (x.geometry.coordinates), '280px');
 	}
 
-	/** The two marker images, drawn from X.markerSVG at twice their size. */
+	/** The marker images (the two context markers and the station house shield), drawn at twice their size. */
 	async function loadMarkers() {
-		await Promise.all(Object.entries(CTX_IMAGE).map(async ([kind, id]) => {
+		await Promise.all([...Object.entries(CTX_IMAGE), ['shield', SH.IMAGE]].map(async ([kind, id]) => {
 			const img = new Image();
-			img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(X.markerSVG(kind))}`;
+			const svg = kind === 'shield' ? SH.shieldSVG() : X.markerSVG(kind);
+			img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 			await img.decode();
 			ctxImages[id] = img;
 			if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
@@ -590,6 +627,10 @@
 		// ghost bikes under the deaths: a pin stands above its point, so a death's ring next to it stays whole
 		map.addLayer({ id: 'ctx-ghosts', type: 'symbol', source: 'ctx-ghosts', layout: { ...marker, 'icon-image': CTX_IMAGE.ghosts, 'icon-size': 0.9, 'icon-anchor': 'bottom' } });
 		map.addLayer({ id: 'ctx-deaths', type: 'symbol', source: 'ctx-deaths', layout: { ...marker, 'icon-image': CTX_IMAGE.deaths, 'icon-size': 0.9 } });
+		// NYPD station houses (#8): over the chips, columns and area line, under the context markers
+		// (a death's ring next to a house stays whole). Screen-space symbols, flat or tilted.
+		map.addSource('sh-houses', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		map.addLayer({ id: 'sh-houses', type: 'symbol', source: 'sh-houses', layout: { ...marker, 'icon-image': SH.IMAGE, 'icon-size': 0.9 } }, 'ctx-places');
 	}
 
 	onMount(() => {
@@ -652,6 +693,8 @@
 							return { h, d: Math.hypot(q.x - e.point.x, q.y + dy - e.point.y) }; })
 						.filter((x) => x.d <= 14).sort((a, b) => a.d - b.d)[0]?.h;
 					if (ctxHit) { contextPopup(ctxHit); return; }
+					const shHit = map.queryRenderedFeatures(/** @type {any} */ ([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]]), { layers: ['sh-houses'] })[0];
+					if (shHit) { stationPopup(shHit); return; }
 					const area = f.geo !== 'citywide' ? map.queryRenderedFeatures(e.point, { layers: ['area-fill'] })[0] : null;
 					const id = area ? String(area.properties.identifier) : '';
 					if (area && id !== f.identifier) { popup?.remove(); setArea(f.geo, id); return; }
@@ -670,7 +713,7 @@
 					const route = map.queryRenderedFeatures(box, { layers: [...Object.keys(FACILITY).map((k) => `routes-${k}`), 'routes-retired'] })[0];
 					if (route) routePopup(route.properties, e.lngLat);
 				});
-				for (const l of ['summons', ...STACKS, 'discs', 'area-fill', ...CTX_LAYERS]) {
+				for (const l of ['summons', ...STACKS, 'discs', 'area-fill', ...CTX_LAYERS, 'sh-houses']) {
 					map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 					map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
 				}
@@ -739,6 +782,10 @@
 								<p class="row ctxrow"><i class="pl" aria-hidden="true"></i>One place: a crash and a ghost bike matched by place and date, a possible match, not proof ({fmt(ctxShown.links)})</p>
 								<p class="sub">{X.LAYER_SCOPE} A crash record is not a summons. Neither one alone explains the other.</p>
 							{/if}
+							{#if f.sh}
+								<p class="lh">{SH.LAYER_LABEL}</p>
+								<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html SH.shieldSVG(0.8)}</span>NYPD precinct station house ({fmt(shShown)}; addresses from NYPD, placed by BetaNYC)</p>
+							{/if}
 						</div>
 					</section>
 				{:else}
@@ -803,7 +850,7 @@
 			{/if}
 			{#if failed}<p class="error" role="alert">{failed}</p>{/if}
 			{#if f && meta}
-				<Filters {f} {meta} {areas} onlayer={toggleLayer} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
+				<Filters {f} {meta} {areas} onlayer={toggleLayer} onstations={toggleStations} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
 				<hr />
 				{#if stats}<Stats s={stats} {f} {meta} {place} chips={D.applied(f, meta)} about={ABOUT} onabout={saveView}
 					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}

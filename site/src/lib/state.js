@@ -3,6 +3,7 @@
 // Pure functions, tested in tests/state.test.mjs.
 import { CATEGORIES, GEOS, codeKey } from './sql.js';
 import { readLayer, writeLayer } from './context.js';
+import * as SH from './stations.js';
 
 const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -18,7 +19,9 @@ export function defaults(meta) {
 		code: '',
 		retired: false,
 		// the context layer (#4): off by default, kept in the link as ctx=1
-		ctx: false
+		ctx: false,
+		// NYPD station houses (#8): off by default, kept in the link as sh=1
+		sh: false
 	};
 }
 
@@ -48,6 +51,7 @@ export function readHash(hash, meta) {
 	}
 	f.retired = q.get('retired') === '1';
 	f.ctx = readLayer(q.get('ctx'));
+	f.sh = SH.readLayer(q.get('sh'));
 	const lat = +q.get('lat'), lng = +q.get('lng'), zoom = +q.get('zoom');
 	const pitch = Math.min(Math.max(+q.get('pitch') || 0, 0), 60), bearing = (((+q.get('bearing') || 0) % 360) + 360) % 360;
 	const view = lat > 40 && lat < 41.2 && lng > -74.6 && lng < -73.4 && zoom > 0 && zoom < 22 ? { center: [lng, lat], zoom, pitch, bearing } : null;
@@ -63,6 +67,7 @@ export function writeHash(f, view) {
 	if (f.code) q.set('code', f.code);
 	if (f.retired) q.set('retired', '1');
 	if (f.ctx) q.set('ctx', writeLayer(true));
+	if (f.sh) q.set('sh', SH.writeLayer(true));
 	if (view) {
 		q.set('lat', view.center[1].toFixed(5));
 		q.set('lng', view.center[0].toFixed(5));
