@@ -18,7 +18,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 import build
+import context
 import fetch_boundaries
+import fetch_crashes
+import fetch_ghost_bikes
 import fetch_routes
 import fetch_summons
 import soda
@@ -270,6 +273,196 @@ class BuildSummonsTest(unittest.TestCase):
                 build.build_summons(self.con)
         finally:
             build.RAW = saved
+
+
+class FetchCrashesTest(unittest.TestCase):
+    """The h9gi-nx95 pull: columns from the metadata, location left out, filter on the portal."""
+
+    COLS = list(fetch_crashes.REQUIRED) + ["zip_code", "location", "contributing_factor_vehicle_1", "vehicle_type_code1"]
+
+    def test_location_never_selected_and_required_checked(self):
+        cols = fetch_crashes.select_columns(meta_with(*self.COLS, id="h9gi-nx95", name="Motor Vehicle Collisions - Crashes"))
+        self.assertNotIn("location", cols)
+        self.assertIn("number_of_cyclist_killed", cols)
+        with self.assertRaises(SystemExit):
+            fetch_crashes.select_columns(meta_with("crash_date", "latitude", id="h9gi-nx95"))
+
+    def test_fetch_counts_pages_and_writes(self):
+        head = "HTTP/2 200\r\n\r\n"
+        cols = fetch_crashes.select_columns(meta_with(*self.COLS, id="h9gi-nx95", name="Motor Vehicle Collisions - Crashes"))
+        meta = json.dumps({"id": "h9gi-nx95", "name": "Motor Vehicle Collisions - Crashes", "rowsUpdatedAt": 5,
+                           "columns": [{"fieldName": c} for c in self.COLS], "metadata": {"attachments": [{"filename": "dd.xlsx"}]}})
+        page = ",".join(cols) + "\n" + "\n".join(",".join("1" for _ in cols) for _ in range(2)) + "\n"
+        curl = FakeCurl([(200, meta.encode(), head), (200, b'[{"n":"2"}]', head), (200, page.encode(), head)])
+        t = FakeTime()
+        portal = soda.Portal(None, sleep=t.sleep, clock=t.clock, run=curl)
+        raw = pathlib.Path(tempfile.mkdtemp())
+        rec = fetch_crashes.fetch(portal, raw=raw)
+        self.assertEqual(rec["rows"], 2)
+        self.assertEqual(rec["attachments"], ["dd.xlsx"])
+        url = curl.calls[2][-1]
+        self.assertIn("$where=number_of_cyclist_killed%20%3E%200", url)
+        self.assertNotIn("location", url.split("$select=")[1].split("&")[0].split(","))
+        self.assertTrue((raw / "h9gi-nx95" / "crashes.csv").exists())
+        # same rowsUpdatedAt: only the metadata is asked again
+        curl2 = FakeCurl([(200, meta.encode(), head)])
+        fetch_crashes.fetch(soda.Portal(None, sleep=t.sleep, clock=t.clock, run=curl2), raw=raw)
+        self.assertEqual(len(curl2.calls), 1)
+
+    def test_no_rows_stops(self):
+        head = "HTTP/2 200\r\n\r\n"
+        meta = json.dumps({"id": "h9gi-nx95", "name": "Motor Vehicle Collisions - Crashes", "rowsUpdatedAt": 5,
+                           "columns": [{"fieldName": c} for c in self.COLS]})
+        curl = FakeCurl([(200, meta.encode(), head), (200, b'[{"n":"0"}]', head)])
+        t = FakeTime()
+        with self.assertRaises(SystemExit):
+            fetch_crashes.fetch(soda.Portal(None, sleep=t.sleep, clock=t.clock, run=curl), raw=pathlib.Path(tempfile.mkdtemp()))
+
+
+class FetchGhostBikesTest(unittest.TestCase):
+    """The Overpass pull, on a trimmed real answer (2026-12-04): NYC relation 175905 and three nodes."""
+
+    def doc(self):
+        return json.loads((FIX / "overpass-ghost-bikes-sample.json").read_text())
+
+    def test_query_names_the_nyc_area_and_both_element_types(self):
+        q = fetch_ghost_bikes.QUERY
+        self.assertIn("area(id:3600175905)", q)
+        self.assertIn('node["memorial"="ghost_bike"](area.nyc)', q)
+        self.assertIn('way["memorial"="ghost_bike"](area.nyc)', q)
+        self.assertIn("[out:json]", q)
+
+    def test_check_keeps_tags_as_published(self):
+        bikes = fetch_ghost_bikes.check(self.doc())
+        self.assertEqual(len(bikes), 3)
+        robyn = [b for b in bikes if b["osm_id"] == 8390776327][0]
+        self.assertEqual(robyn["tags"]["removed:historic"], "memorial")
+        self.assertEqual((robyn["lat"], robyn["lon"]), (40.7431494, -73.9924884))
+
+    def test_check_stops_on_wrong_boundary_empty_answer_or_pointless_way(self):
+        d = self.doc()
+        d["elements"][0]["tags"]["official_name"] = "Somewhere else"
+        with self.assertRaises(SystemExit):
+            fetch_ghost_bikes.check(d)
+        d = self.doc()
+        d["elements"] = d["elements"][:1]
+        with self.assertRaises(SystemExit):
+            fetch_ghost_bikes.check(d)
+        d = self.doc()
+        d["elements"].append({"type": "way", "id": 1, "tags": {"memorial": "ghost_bike"}})
+        with self.assertRaises(SystemExit):
+            fetch_ghost_bikes.check(d)
+        d = self.doc()
+        d["remark"] = "runtime error: Query timed out"
+        with self.assertRaises(SystemExit):
+            fetch_ghost_bikes.check(d)
+
+    def test_post_sends_user_agent_and_backs_off_on_busy(self):
+        body = (FIX / "overpass-ghost-bikes-sample.json").read_bytes()
+        curl = FakeCurl([(429, b"", "HTTP/1.1 429\r\n\r\n"), (502, b"at capacity", "HTTP/1.1 502\r\n\r\n"),
+                         (504, b"", "HTTP/1.1 504\r\nRetry-After: 40\r\n\r\n"), (200, body, "HTTP/1.1 200\r\n\r\n")])
+        t = FakeTime()
+        self.assertEqual(fetch_ghost_bikes.post("q", run=curl, sleep=t.sleep), body)
+        self.assertEqual(t.slept, [15.0, 30.0, 40.0])
+        argv = curl.calls[0]
+        self.assertIn("User-Agent: BetaNYC BikeStat (https://github.com/BetaNYC/bikestat)", argv)
+        self.assertIn("data=q", argv)
+        self.assertEqual(argv[-1], "https://overpass-api.de/api/interpreter")
+
+    def test_post_stops_on_other_errors_and_after_tries(self):
+        with self.assertRaises(SystemExit):
+            fetch_ghost_bikes.post("q", run=FakeCurl([(400, b"bad query", "HTTP/1.1 400\r\n\r\n")]), sleep=lambda s: None)
+        busy = [(429, b"", "HTTP/1.1 429\r\n\r\n")] * fetch_ghost_bikes.TRIES
+        with self.assertRaises(SystemExit):
+            fetch_ghost_bikes.post("q", run=FakeCurl(busy), sleep=lambda s: None)
+
+    def test_cache_is_used_for_six_days(self):
+        import datetime as dt
+        raw = pathlib.Path(tempfile.mkdtemp())
+        body = (FIX / "overpass-ghost-bikes-sample.json").read_bytes()
+        t0 = dt.datetime(2026, 12, 4, tzinfo=dt.UTC)
+        rec = fetch_ghost_bikes.fetch(raw=raw, run=FakeCurl([(200, body, "HTTP/1.1 200\r\n\r\n")]), now=lambda: t0)
+        self.assertEqual(rec["ghost_bikes"], 3)
+        fetch_ghost_bikes.fetch(raw=raw, run=FakeCurl([]), now=lambda: t0 + dt.timedelta(days=5))  # no request
+        curl = FakeCurl([(200, body, "HTTP/1.1 200\r\n\r\n")])
+        fetch_ghost_bikes.fetch(raw=raw, run=curl, now=lambda: t0 + dt.timedelta(days=7))
+        self.assertEqual(len(curl.calls), 1)
+
+
+class BuildContextTest(unittest.TestCase):
+    """context.py on the samples: parsing, the points left off the map, and district placement
+    with the committed 26c lines."""
+
+    @classmethod
+    def setUpClass(cls):
+        import duckdb
+        cls.tmp = pathlib.Path(tempfile.mkdtemp())
+        raw, cls.site = cls.tmp / "raw", cls.tmp / "site"
+        (raw / "h9gi-nx95").mkdir(parents=True)
+        shutil.copy(FIX / "h9gi-nx95-sample.csv", raw / "h9gi-nx95" / "crashes.csv")
+        (raw / "h9gi-nx95" / "fetch.json").write_text(json.dumps({"dataset": "h9gi-nx95", "name": "x", "rowsUpdatedAt": 1, "url": "u"}))
+        (raw / "osm-ghost-bikes").mkdir(parents=True)
+        shutil.copy(FIX / "overpass-ghost-bikes-sample.json", raw / "osm-ghost-bikes" / "overpass.json")
+        (raw / "osm-ghost-bikes" / "fetch.json").write_text(json.dumps({"fetched_at": "2026-12-04T00:00:00+00:00"}))
+        cls.con = duckdb.connect()
+        cls.con.execute("INSTALL spatial; LOAD spatial;")
+        build.load_boundaries(cls.con)
+        cls.crashes = context.build_crashes(cls.con, raw, cls.site, build.place)
+        cls.ghosts = context.build_ghost_bikes(cls.con, raw, cls.site, build.place)
+        cls.cfc = json.loads((cls.site / "context" / "cyclist_deaths.geojson").read_text())
+        cls.gfc = json.loads((cls.site / "context" / "ghost_bikes.geojson").read_text())
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_crash_rows_parse(self):
+        rows = context.crash_rows(FIX / "h9gi-nx95-sample.csv")
+        self.assertEqual(len(rows), 5)
+        r = rows[0]
+        self.assertEqual(r["crash_date"], "2019-03-14")
+        self.assertIsInstance(r["number_of_cyclist_killed"], int)
+        self.assertIsNone(rows[-1]["latitude"])
+
+    def test_crash_with_no_point_is_counted_not_drawn(self):
+        self.assertEqual(self.crashes["crashes"], 5)
+        self.assertEqual(self.crashes["mapped"], 4)
+        self.assertEqual(self.crashes["not_mapped"], 1)
+        self.assertEqual(self.crashes["by_year"]["2020"]["not_mapped"], 1)
+        self.assertEqual(len(self.cfc["features"]), 4)
+        self.assertNotIn("location", self.cfc["features"][0]["properties"])
+
+    def test_crash_placed_in_districts(self):
+        # collision 01b2b2821840a84dfebdc523d010aa54: 40.7942333, -73.9469462, BOROUGH MANHATTAN
+        p = [f["properties"] for f in self.cfc["features"] if f["properties"]["collision_id"] == "01b2b2821840a84dfebdc523d010aa54"][0]
+        self.assertEqual(p["community_board"] // 100, 1)
+        self.assertEqual(p["nypd_precinct"], 23)
+        self.assertEqual(p["ym"], 201408)
+        for f in self.cfc["features"]:
+            boro = {1: "MANHATTAN", 2: "BRONX", 3: "BROOKLYN", 4: "QUEENS", 5: "STATEN ISLAND"}[f["properties"]["community_board"] // 100]
+            self.assertEqual(boro, f["properties"]["borough"])
+
+    def test_ghost_bikes_placed_and_licensed(self):
+        self.assertEqual(self.ghosts["ghost_bikes"], 3)
+        self.assertEqual(self.gfc["license"], context.OSM_LICENSE)
+        self.assertIn("OpenStreetMap contributors", self.gfc["attribution"])
+        lic = (self.site / "context" / "ghost_bikes.LICENSE.txt").read_text()
+        self.assertIn("ODbL", lic)
+        self.assertIn("not a complete list", lic)
+        robyn = [f["properties"] for f in self.gfc["features"] if f["properties"]["osm_id"] == 8390776327][0]
+        self.assertEqual(robyn["tags"]["name"], "Robyn Hightman")
+        self.assertEqual(robyn["community_board"] // 100, 1)
+        self.assertTrue(all("community_board" in f["properties"] for f in self.gfc["features"]))
+
+    def test_empty_inputs_stop_the_build(self):
+        empty = self.tmp / "empty"
+        (empty / "h9gi-nx95").mkdir(parents=True)
+        (empty / "h9gi-nx95" / "crashes.csv").write_text(",".join(fetch_crashes.REQUIRED) + "\n")
+        (empty / "h9gi-nx95" / "fetch.json").write_text("{}")
+        with self.assertRaises(SystemExit):
+            context.build_crashes(self.con, empty, self.tmp / "s2", build.place)
+        with self.assertRaises(SystemExit):
+            context.build_ghost_bikes(self.con, empty, self.tmp / "s2", build.place)
 
 
 if __name__ == "__main__":

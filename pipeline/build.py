@@ -17,6 +17,7 @@ Output (site/static/data/, published with the site, never committed)
   meta.json                dates, counts, codes, sources, what BetaNYC changed
   boundaries/<type>.geojson district outlines for the map (simplified for drawing only)
   routes/current.geojson, routes/retired.geojson   bike routes, fewer fields and lighter lines
+  context/cyclist_deaths.geojson, context/ghost_bikes.geojson   the context layers (context.py)
 
 What BetaNYC changes, in order (also written to meta.json `modified` for the About text):
   1. Only veh_category BIKE, EBIKE, ESCOOTER, DBIKE, MOPED (filtered on the portal).
@@ -33,6 +34,8 @@ import pathlib
 import sys
 
 import duckdb
+
+import context
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RAW = ROOT / "data/raw"
@@ -62,13 +65,27 @@ ROUTE_PROPS = ["street", "fromstreet", "tostreet", "facilitycl", "ft_facilit", "
 ROUTE_TOLERANCE = 0.00001
 
 
-def assign_sql(points: str, tbl: str, cast: str) -> str:
-    """One district per point (evnt_key, v): inside a polygon first, then on its line; on a tie
-    the lowest cartodb_id. From Crash Mapper's build.py (assign_sql), keyed on evnt_key."""
+def assign_sql(points: str, tbl: str, cast: str, key: str = "evnt_key") -> str:
+    """One district per point (key, v): inside a polygon first, then on its line; on a tie
+    the lowest cartodb_id. From Crash Mapper's build.py (assign_sql), keyed on evnt_key (the
+    context layers key on their own ids)."""
     return f"""
-        SELECT c.evnt_key,
+        SELECT c.{key},
           arg_min({cast}, [CASE WHEN ST_Within(c.geom, t.geom) THEN 0 ELSE 1 END, t.cartodb_id]) AS v
         FROM {points} c JOIN {tbl} t ON ST_Intersects(c.geom, t.geom) GROUP BY 1"""
+
+
+def place(con: duckdb.DuckDBPyConnection, points: str, key: str) -> str:
+    """Put the points of table `points` (columns `key` and `geom`, a POINT or NULL) in the same
+    26c districts as the summonses, with the same rule (assign_sql). Returns the name of a table
+    with `key` and one column per district type (NULL where a point is in none). The boundary
+    tables must be loaded (load_boundaries)."""
+    for col, (tbl, cast) in BOUNDARIES.items():
+        con.execute(f"CREATE OR REPLACE TEMP TABLE {points}_{col} AS {assign_sql(f'(SELECT * FROM {points} WHERE geom IS NOT NULL)', tbl, cast, key)}")
+    joins = " ".join(f"LEFT JOIN {points}_{c} USING ({key})" for c in BOUNDARIES)
+    picks = ", ".join(f"{points}_{c}.v AS {c}" for c in BOUNDARIES)
+    con.execute(f"CREATE OR REPLACE TEMP TABLE {points}_placed AS SELECT {points}.{key}, {picks} FROM {points} {joins}")
+    return f"{points}_placed"
 
 
 def load_boundaries(con: duckdb.DuckDBPyConnection) -> None:
@@ -308,6 +325,10 @@ def main() -> None:
                           "datasets": {k.removeprefix("nyc_"): v["dataset"] for k, v in bnd["layers"].items()},
                           "jia_names": bnd.get("jia_names", {}), "nta_boroughs": bnd.get("nta_boroughs", {})}
     meta["categories"] = list(CATEGORIES)
+    # Context layers (#5): cyclist deaths (#2) and ghost bikes (#3). Each stops the build if its
+    # raw pull is missing or empty, rather than shipping an empty layer.
+    meta["context"] = {"cyclist_deaths": context.build_crashes(con, RAW, SITE, place),
+                       "ghost_bikes": context.build_ghost_bikes(con, RAW, SITE, place)}
     (SITE / "meta.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
     print(f"wrote {SITE / 'meta.json'}")
 
