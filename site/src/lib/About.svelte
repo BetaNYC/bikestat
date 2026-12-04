@@ -98,7 +98,10 @@
 			policy asks for anything AI helped make.</p>
 
 		<p class="small">Source code: <a href="https://github.com/BetaNYC/bikestat">github.com/BetaNYC/bikestat</a>.
-			Code: MIT License, Copyright (c) 2026 BetaNYC, a project of the Fund for the City of New York.</p>
+			Code: MIT License, Copyright (c) 2026 BetaNYC, a project of the Fund for the City of New York.
+			Text and other content BetaNYC made for this site: <a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons
+			Attribution-ShareAlike 4.0 (CC BY-SA 4.0)</a>, BetaNYC, a project of the Fund for the City of New York. The data stays under
+			its publishers' terms (see Sources above).</p>
 	</div>
 </dialog>
 

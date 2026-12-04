@@ -582,7 +582,7 @@
 	});
 </script>
 
-<svelte:head><title>BikeStat: NYPD summonses to bikes, e-bikes, e-scooters and mopeds (prototype)</title></svelte:head>
+<svelte:head><title>BikeStat - a prototype visualizing moving violations &amp; maybe other things</title></svelte:head>
 
 <a class="skip" href="#panel">Skip to filters and totals</a>
 <div class="app" class:phone>
@@ -590,7 +590,7 @@
 		<a class="brand" href="https://beta.nyc" aria-label="BetaNYC"><img src={LOGO} alt="BetaNYC" width="88" height="30" /></a>
 		<div class="titles">
 			<h1>BikeStat</h1>
-			<p class="tag">A BetaNYC prototype</p>
+			<p class="tag">a prototype visualizing moving violations &amp; maybe other things</p>
 		</div>
 		<button class="about-btn" onclick={() => (about = true)}>About the data</button>
 	</header>
@@ -650,12 +650,15 @@
 				</div>
 			{/if}
 			{#if tipsOpen}
+				<!-- No box until there is a tip to show: while the data loads it was an empty box with only its × (2026-12-04). -->
+				{#if drawNote || mapNote}
 				<div class="note" id="map-tips">
 					<p role="status">{drawNote}{mapNote ? ` ${mapNote}` : ''}</p>
 					<button type="button" class="note-close" aria-label="Hide map tips" title="Hide map tips" onclick={() => setTips(false)}>
 						<span aria-hidden="true">×</span>
 					</button>
 				</div>
+				{/if}
 			{:else}
 				<div class="note-min">
 					{#if mapNote}<p class="note-alert" role="status">{mapNote}</p>{/if}
