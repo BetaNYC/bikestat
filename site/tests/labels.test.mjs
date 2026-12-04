@@ -12,6 +12,8 @@ test('categories show the code; DBIKE, which NYPD does not define, is the code a
 test('codes carry their law, from the chg_law_cd column description, and no invented description', () => {
 	assert.deepEqual(LAW, { VTL: 'NYS Vehicle and Traffic Law', NYC: 'NYC Traffic Rules' });
 	assert.equal(codeLabel('NYC', '406B1'), '406B1 · NYC Traffic Rules');
+	assert.equal(codeLabel('NYCTRR', '406B1'), '406B1 · NYC Traffic Rules');
+	assert.equal(codeLabel('TBTA', '1'), '1 · TBTA');
 	assert.equal(codeLabel('ZZ', '1'), '1 · ZZ');
 });
 

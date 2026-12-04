@@ -1,4 +1,5 @@
 // Words shown for codes. Only what a source says, or the code itself.
+import { lawGroup } from './sql.js';
 
 /**
  * veh_category values on this map. NYPD's data dictionary (NYPD_B-Summons_DataDictionary.xlsx,
@@ -8,11 +9,13 @@
  * support, so it is shown as the code alone.
  */
 export const CATEGORY = {
-	BIKE: { name: 'Bicycle', color: '#2359a8' },
-	EBIKE: { name: 'E-bike', color: '#b3261e' },
-	ESCOOTER: { name: 'E-scooter', color: '#7b3fa0' },
-	MOPED: { name: 'Moped', color: '#a15c00' },
-	DBIKE: { name: '', color: '#4a4d4f' }
+	// Dark enough to reach 3:1 against the street map's land, roads, sidewalks and parks, as chips
+	// and as lit 3D disc tops (tests/chips.test.mjs). Also the chips' and the totals' bar colors.
+	BIKE: { name: 'Bicycle', color: '#1a4380' },
+	EBIKE: { name: 'E-bike', color: '#8e1b14' },
+	ESCOOTER: { name: 'E-scooter', color: '#5e2a85' },
+	MOPED: { name: 'Moped', color: '#6e3e00' },
+	DBIKE: { name: '', color: '#222222' }
 };
 
 /** "Bicycle (BIKE)", or "DBIKE" when there is no name. */
@@ -25,9 +28,11 @@ export function categoryLabel(code) {
  * Traffic Law NYC = Local New York City Traffic Rules". */
 export const LAW = { VTL: 'NYS Vehicle and Traffic Law', NYC: 'NYC Traffic Rules' };
 
-/** "NYC 406B1" -> "406B1 · NYC Traffic Rules". No description: NYPD publishes none for the codes. */
+/** "NYC 406B1" or "NYCTRR 406B1" -> "406B1 · NYC Traffic Rules" (lawGroup in sql.js). No
+ * description: NYPD publishes none for the codes. */
 export function codeLabel(law, code) {
-	const l = LAW[law] ?? law ?? 'law not given';
+	const g = lawGroup(law);
+	const l = LAW[g] ?? (g || 'law not given');
 	return `${code ?? '(no code)'} · ${l}`;
 }
 

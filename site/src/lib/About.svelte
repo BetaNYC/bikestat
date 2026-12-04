@@ -26,8 +26,12 @@
 
 		<h3>Where each point is</h3>
 		<p>NYPD gives each summons the midblock point of the street segment where it was issued, not the exact spot.
-			Many summonses on the same block share one point, so the map draws one circle per point, sized by count.
-			Zoomed out, nearby points are added up in a grid.</p>
+			Many summonses on the same block share one point. Zoomed out, the map adds up nearby summonses in a grid of circles.
+			Zoomed in, it draws one chip per summons, piled at its point and colored by vehicle type. A pile stops at 12 chips
+			with the total written above; past 12, the chips show the point's mix of vehicle types in proportion.</p>
+		<p>Press <strong>3D</strong> (or tilt the map) and the piles stand up as columns of discs, one disc per summons, that you
+			can turn and look across. Press <strong>2D</strong> to lay them flat again. When a view holds too many summonses to pile
+			up, the map shows the grid and asks you to zoom in or pick fewer months.</p>
 
 		<h3>Sources</h3>
 		<ul>
@@ -48,6 +52,9 @@
 		<p>This is BetaNYC's copy, not the official record. BetaNYC modified the data:</p>
 		<ul>
 			<li>Kept only the vehicle categories BIKE, EBIKE, ESCOOTER, DBIKE and MOPED.</li>
+			<li>Grouped two law labels into one on the map. NYPD labels the New York City Traffic Rules "NYC" through 2024 and
+				"NYCTRR" from 2024 on, so BikeStat lists each such code once, as NYC Traffic Rules, and counts both labels. The
+				downloaded CSV keeps NYPD's own label. TBTA is shown as its own code.</li>
 			<li>Left out the license plate number and plate state. Every other field NYPD publishes is kept, except Socrata's
 				own map-point column (latitude and longitude hold the same point).</li>
 			<li>Where a summons is in both datasets, kept it once (the year-to-date copy).</li>
@@ -64,7 +71,8 @@
 			reading of the codes, shown next to each code. DBIKE is shown as the code alone.</p>
 		<p>The data has no E-bike or E-scooter rows before 2022 (one E-scooter row in 2019), and no Moped or DBIKE rows before 2025.</p>
 		<p>Violation codes are shown as NYPD publishes them, with their law: VTL is the New York State Vehicle and Traffic Law and
-			NYC is the New York City Traffic Rules (from NYPD's column description). NYPD publishes no description for each code.</p>
+			NYC is the New York City Traffic Rules (from NYPD's column description); NYCTRR, used from 2024 on, is shown as NYC
+			Traffic Rules too (above). NYPD does not describe TBTA, so it is shown as the code. NYPD publishes no description for each code.</p>
 
 		<h3>Data current as of</h3>
 		<p>Summonses {meta.min_date} to {meta.max_date}. Built by BetaNYC from NYC Open Data; the build checks the portal every week.</p>

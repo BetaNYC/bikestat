@@ -3,11 +3,11 @@
 	// choose a type, then click an area on the map or choose it from the list.
 	import { CATEGORIES } from './sql.js';
 	import { categoryLabel, codeLabel, GEO_LABEL, MONTH_NAMES } from './labels.js';
-	import { codeKey } from './sql.js';
+	import { codeMenu } from './sql.js';
 
-	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[], codes: any[],
+	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[],
 	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void }} */
-	let { f, meta, areas, codes, onchange, onarea, ondownload } = $props();
+	let { f, meta, areas, onchange, onarea, ondownload } = $props();
 
 	let years = $derived.by(() => {
 		const out = [];
@@ -37,8 +37,11 @@
 	function only(c) { for (const k of CATEGORIES) f.vehicles[k] = k === c; onchange(); }
 	function all() { for (const k of CATEGORIES) f.vehicles[k] = true; onchange(); }
 	// Picked code stays in the menu even when the dates leave it with no rows.
-	let codeOptions = $derived(f.code && !codes.some((c) => codeKey(c.law, c.code) === f.code)
-		? [{ law: f.code.split(' ')[0], code: f.code.split(' ').slice(1).join(' '), n: 0 }, ...codes] : codes);
+	// The same list whatever the filters (sql.js codeMenu). A code from a link that the data does
+	// not have stays in the menu, so the menu shows what is picked.
+	let menu = $derived(codeMenu(meta.codes));
+	let codeOptions = $derived(f.code && !menu.some((c) => c.key === f.code)
+		? [{ key: f.code, law: f.code.split(' ')[0], code: f.code.split(' ').slice(1).join(' ') }, ...menu] : menu);
 </script>
 
 <div class="filters">
@@ -104,9 +107,9 @@
 		<h2><label for="code">Violation code</label></h2>
 		<select id="code" value={f.code} onchange={(e) => { f.code = e.currentTarget.value; onchange(); }}>
 			<option value="">All codes</option>
-			{#each codeOptions as c}{@const k = codeKey(c.law, c.code)}<option value={k}>{codeLabel(c.law, c.code)} ({c.n.toLocaleString('en-US')})</option>{/each}
+			{#each codeOptions as c (c.key)}<option value={c.key}>{codeLabel(c.law, c.code)}</option>{/each}
 		</select>
-		<p class="hint">Codes as NYPD publishes them, with the law they come from. NYPD publishes no description for each code. Counts are for the dates and vehicle types above.</p>
+		<p class="hint">Codes as NYPD publishes them, with the law they come from, most common first across all the data; NYPD's two labels for the NYC Traffic Rules (NYC, then NYCTRR from 2024) are shown as one. NYPD publishes no description for each code.</p>
 	</section>
 
 	<section>

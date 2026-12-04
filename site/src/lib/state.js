@@ -1,7 +1,7 @@
 // The page's state in the URL hash, so a link opens the same view:
 // #/?start=2026-01&end=2026-09&geo=city_council&id=9&veh=BIKE,EBIKE&code=NYC%20406B1&retired=1&lat=&lng=&zoom=
 // Pure functions, tested in tests/state.test.mjs.
-import { CATEGORIES, GEOS } from './sql.js';
+import { CATEGORIES, GEOS, codeKey } from './sql.js';
 
 const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -38,10 +38,15 @@ export function readHash(hash, meta) {
 		for (const c of CATEGORIES) f.vehicles[c] = on.has(c);
 	}
 	const code = (q.get('code') ?? '').trim();
-	if (/^[A-Z]{2,8} [A-Z0-9-]{1,20}$/i.test(code)) f.code = code.toUpperCase();
+	// "NYCTRR 406B1" and "NYC 406B1" are one key ("NYC 406B1"), so older links keep working
+	if (/^[A-Z]{2,8} [A-Z0-9-]{1,20}$/i.test(code)) {
+		const [law, c] = code.toUpperCase().split(' ');
+		f.code = codeKey(law, c);
+	}
 	f.retired = q.get('retired') === '1';
 	const lat = +q.get('lat'), lng = +q.get('lng'), zoom = +q.get('zoom');
-	const view = lat > 40 && lat < 41.2 && lng > -74.6 && lng < -73.4 && zoom > 0 && zoom < 22 ? { center: [lng, lat], zoom } : null;
+	const pitch = Math.min(Math.max(+q.get('pitch') || 0, 0), 60), bearing = (((+q.get('bearing') || 0) % 360) + 360) % 360;
+	const view = lat > 40 && lat < 41.2 && lng > -74.6 && lng < -73.4 && zoom > 0 && zoom < 22 ? { center: [lng, lat], zoom, pitch, bearing } : null;
 	return { f, view };
 }
 
@@ -57,6 +62,9 @@ export function writeHash(f, view) {
 		q.set('lat', view.center[1].toFixed(5));
 		q.set('lng', view.center[0].toFixed(5));
 		q.set('zoom', String(Math.round(view.zoom * 10) / 10));
+		// a tilted or turned map keeps its tilt and turn in the link (3D chips)
+		if (Math.round(view.pitch ?? 0)) q.set('pitch', String(Math.round(view.pitch)));
+		if (Math.round(view.bearing ?? 0)) q.set('bearing', String(Math.round(view.bearing)));
 	}
 	return `#/?${q}`;
 }

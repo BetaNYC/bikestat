@@ -19,7 +19,11 @@ test('a written hash reads back the same', () => {
 	const h = writeHash(f, { center: [-73.94, 40.8], zoom: 13 });
 	const { f: g, view } = readHash(h, meta);
 	assert.deepEqual(g, f);
-	assert.deepEqual(view, { center: [-73.94, 40.8], zoom: 13 });
+	assert.deepEqual(view, { center: [-73.94, 40.8], zoom: 13, pitch: 0, bearing: 0 });
+	// tilt and turn ride along, clamped to MapLibre's 0-60 pitch
+	const t = readHash(writeHash(f, { center: [-73.94, 40.8], zoom: 15, pitch: 58.6, bearing: -20.2 }), meta).view;
+	assert.deepEqual([t.pitch, t.bearing], [59, 340]);
+	assert.equal(readHash('#/?lat=40.8&lng=-73.9&zoom=15&pitch=85', meta).view.pitch, 60);
 });
 
 test('bad values fall back: dates clamped and ordered, unknown area types and ids dropped', () => {
@@ -35,7 +39,9 @@ test('bad values fall back: dates clamped and ordered, unknown area types and id
 });
 
 test('a code under a long law name (NYCTRR, TBTA) survives the link', () => {
-	assert.equal(readHash('#/?code=NYCTRR%20406B1', meta).f.code, 'NYCTRR 406B1');
+	// NYCTRR and NYC are one law on the map: old links with either label open the same key
+	assert.equal(readHash('#/?code=NYCTRR%20406B1', meta).f.code, 'NYC 406B1');
+	assert.equal(readHash('#/?code=nyc%20406b1', meta).f.code, 'NYC 406B1');
 	assert.equal(readHash('#/?code=TBTA%201', meta).f.code, 'TBTA 1');
 });
 

@@ -26,15 +26,27 @@ export function vehicleWhere(v) {
 	return `AND veh_category IN (${on.map(q).join(', ')})`;
 }
 
-/** A violation code key is "LAW CODE" ("NYC 406B1", "VTL 1111D1C"); empty means every code. */
+/** NYPD's chg_law_cd for the NYC Traffic Rules: "NYC" through 2024, "NYCTRR" from 2024 on (built
+ * data: NYC 2018-2024, NYCTRR 374 rows in 2024, then every year). The map treats them as one law,
+ * keyed "NYC"; the data files and the CSV download keep the raw value. */
+export const NYC_RULES = ['NYC', 'NYCTRR'];
+/** The law a chg_law_cd belongs to on the map: NYC and NYCTRR are one ("NYC"); others as given. */
+export const lawGroup = (law) => (NYC_RULES.includes(String(law ?? '').toUpperCase()) ? 'NYC' : law ?? '');
+/** The same grouping in SQL. */
+export const LAW_SQL = `CASE WHEN chg_law_cd IN (${NYC_RULES.map(q).join(', ')}) THEN 'NYC' ELSE chg_law_cd END`;
+
+/** A violation code key is "LAW CODE" ("NYC 406B1", "VTL 1111D1C"), with the law grouped
+ * (lawGroup), so "NYCTRR 406B1" and "NYC 406B1" are one key; empty means every code. */
 export function codeKey(law, code) {
-	return `${law ?? ''} ${code ?? ''}`.trim();
+	return `${lawGroup(law)} ${code ?? ''}`.trim();
 }
 export function codeWhere(key) {
 	if (!key) return '';
 	const i = key.indexOf(' ');
 	if (i < 0) return `AND violation_code = ${q(key)}`;
-	return `AND chg_law_cd = ${q(key.slice(0, i))} AND violation_code = ${q(key.slice(i + 1))}`;
+	const law = lawGroup(key.slice(0, i));
+	const lawSql = law === 'NYC' ? `chg_law_cd IN (${NYC_RULES.map(q).join(', ')})` : `chg_law_cd = ${q(law)}`;
+	return `AND ${lawSql} AND violation_code = ${q(key.slice(i + 1))}`;
 }
 
 /** Boundary types the map can filter by, all placed by where the point is (NYC Planning 26c). */
@@ -55,7 +67,7 @@ export function where(p) {
 
 export const totalsSQL = (p) => `SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE has_geom) AS mapped FROM ${T} WHERE ${where(p)}`;
 export const byCategorySQL = (p) => `SELECT veh_category AS k, COUNT(*) AS n FROM ${T} WHERE ${where(p)} GROUP BY 1 ORDER BY 2 DESC`;
-export const topCodesSQL = (p, limit = 10) => `SELECT chg_law_cd AS law, violation_code AS code, COUNT(*) AS n FROM ${T}
+export const topCodesSQL = (p, limit = 10) => `SELECT ${LAW_SQL} AS law, violation_code AS code, COUNT(*) AS n FROM ${T}
   WHERE ${where(p)} GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT ${limit}`;
 export const byYearSQL = (p) => `SELECT year AS k, COUNT(*) AS n FROM ${T} WHERE ${where(p)} GROUP BY 1 ORDER BY 1`;
 export const byMonthSQL = (p) => `SELECT year, month, COUNT(*) AS n FROM ${T} WHERE ${where(p)} GROUP BY 1, 2 ORDER BY 1, 2`;
@@ -63,18 +75,30 @@ export const byMonthSQL = (p) => `SELECT year, month, COUNT(*) AS n FROM ${T} WH
 export const topCommandsSQL = (p, limit = 10) => `SELECT rpt_owning_cmd AS k, COUNT(*) AS n FROM ${T}
   WHERE ${where(p)} AND rpt_owning_cmd IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ${limit}`;
 
-/** Every code in the data for the current dates and vehicles (the code menu), most common first. */
-export const codeListSQL = (p) => `SELECT chg_law_cd AS law, violation_code AS code, COUNT(*) AS n FROM ${T}
-  WHERE ${dateWhere(p.startDate, p.endDate)} ${vehicleWhere(p.vehicles)} GROUP BY 1, 2 ORDER BY 3 DESC, 2`;
+/**
+ * The violation-code menu: every code in the data, one entry per code with NYC and NYCTRR as one
+ * law, ordered by how common it is across all the data (meta.json `codes`, which build.py writes
+ * citywide for every year), most common first. It does not change with the filters, and it shows
+ * no counts (Noel, 2026-12-04); the stats panel's top codes carry the counts for the filters.
+ * @param {{ law: string, code: string, n: number }[]} metaCodes
+ * @returns {{ key: string, law: string, code: string }[]}
+ */
+export function codeMenu(metaCodes) {
+	const m = new Map();
+	for (const c of metaCodes ?? []) {
+		const law = lawGroup(c.law), key = codeKey(law, c.code);
+		const e = m.get(key) ?? { key, law, code: c.code ?? '', n: 0 };
+		e.n += +c.n || 0;
+		m.set(key, e);
+	}
+	return [...m.values()].sort((a, b) => b.n - a.n || a.key.localeCompare(b.key)).map(({ key, law, code }) => ({ key, law, code }));
+}
 
 // ---- drawing (Crash Mapper parking.js): grid cells zoomed out, one mark per point zoomed in
 
 const COS_NYC = Math.cos((40.7 * Math.PI) / 180);
 /** Grid cell width in screen pixels. */
 export const CELL_PX = 36;
-/** From this zoom, one circle per point; with an area picked, from AREA_POINT_ZOOM. */
-export const POINT_ZOOM = 14;
-export const AREA_POINT_ZOOM = 13;
 export const R_MIN = 3;
 export const R_MAX = 20;
 
@@ -96,8 +120,6 @@ export function padBox([[w, s], [e, n]], f = 0.5) {
 
 export const boxInside = (a, b) => a[0][0] >= b[0][0] && a[0][1] >= b[0][1] && a[1][0] <= b[1][0] && a[1][1] <= b[1][1];
 
-export const usePoints = (zoom, areaPicked) => zoom >= (areaPicked ? AREA_POINT_ZOOM : POINT_ZOOM);
-
 /** Grid cells in a box: count, and the count-weighted center of each cell. */
 export function gridSQL(p, [dx, dy], box) {
 	return `SELECT CAST(COUNT(*) AS DOUBLE) AS n, avg(lon5) / 1e5 AS lon, avg(lat5) / 1e5 AS lat
@@ -111,22 +133,12 @@ export function gridMaxSQL(p, [dx, dy]) {
     GROUP BY floor(lon5 / ${dx}), floor(lat5 / ${dy}))`;
 }
 
-/** One row per point (NYPD's midblock spot) in a box. */
-export function pointsSQL(p, box) {
-	return `SELECT lat5, lon5, lat5 / 1e5 AS lat, lon5 / 1e5 AS lon, CAST(COUNT(*) AS DOUBLE) AS n
-    FROM ${T} WHERE ${where(p)} AND has_geom ${bboxWhere(box)} GROUP BY lat5, lon5`;
-}
-
-export function pointsMaxSQL(p) {
-	return `SELECT CAST(max(s) AS DOUBLE) AS max FROM (SELECT COUNT(*) AS s FROM ${T} WHERE ${where(p)} AND has_geom GROUP BY lat5, lon5)`;
-}
-
 /** What one tapped point holds, for the popup. */
 export function pointDetailSQL(p, lat5, lon5) {
 	const at = `${where(p)} AND lat5 = ${Math.round(+lat5)} AND lon5 = ${Math.round(+lon5)}`;
 	return {
 		cats: `SELECT veh_category AS k, COUNT(*) AS n FROM ${T} WHERE ${at} GROUP BY 1 ORDER BY 2 DESC`,
-		codes: `SELECT chg_law_cd AS law, violation_code AS code, COUNT(*) AS n FROM ${T} WHERE ${at} GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT 8`,
+		codes: `SELECT ${LAW_SQL} AS law, violation_code AS code, COUNT(*) AS n FROM ${T} WHERE ${at} GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT 8`,
 		span: `SELECT CAST(min(violation_date) AS VARCHAR) AS first, CAST(max(violation_date) AS VARCHAR) AS last, COUNT(*) AS n,
       any_value(community_board) AS community_board, any_value(city_council) AS city_council, any_value(nypd_precinct) AS nypd_precinct
       FROM ${T} WHERE ${at}`

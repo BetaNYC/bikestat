@@ -18,9 +18,37 @@ test('vehicleWhere: all on is no clause; none on matches nothing, never everythi
 
 test('codeWhere: the law and the code together, quoted', () => {
 	assert.equal(S.codeWhere(''), '');
-	assert.equal(S.codeWhere('NYC 406B1'), "AND chg_law_cd = 'NYC' AND violation_code = '406B1'");
 	assert.equal(S.codeWhere("VTL 1'1"), "AND chg_law_cd = 'VTL' AND violation_code = '1''1'");
+	assert.equal(S.codeWhere('TBTA 1'), "AND chg_law_cd = 'TBTA' AND violation_code = '1'");
+});
+
+test('NYC and NYCTRR are one law: one key, a filter that matches both, grouped in the lists', () => {
 	assert.equal(S.codeKey('NYC', '406B1'), 'NYC 406B1');
+	assert.equal(S.codeKey('NYCTRR', '406B1'), 'NYC 406B1');
+	assert.equal(S.codeKey('TBTA', '1'), 'TBTA 1');
+	const both = "AND chg_law_cd IN ('NYC', 'NYCTRR') AND violation_code = '406B1'";
+	assert.equal(S.codeWhere('NYC 406B1'), both);
+	assert.equal(S.codeWhere('NYCTRR 406B1'), both);
+	assert.equal(S.lawGroup('nyctrr'), 'NYC');
+	assert.equal(S.lawGroup('VTL'), 'VTL');
+	for (const sql of [S.topCodesSQL(base), S.pointDetailSQL(base, 1, 2).codes]) {
+		assert.match(sql, /CASE WHEN chg_law_cd IN \('NYC', 'NYCTRR'\) THEN 'NYC' ELSE chg_law_cd END AS law/);
+	}
+	// the download keeps NYPD's own label
+	assert.doesNotMatch(S.downloadSQL(base), /CASE WHEN/);
+});
+
+test('the code menu: every code once, NYC and NYCTRR together, most common across all the data first, no counts', () => {
+	const meta = [
+		{ law: 'VTL', code: '1111D1C', n: 50 }, { law: 'NYC', code: '403A3IX', n: 30 }, { law: 'NYCTRR', code: '403A3IX', n: 25 },
+		{ law: 'NYCTRR', code: '406B1', n: 97 }, { law: 'TBTA', code: '1', n: 13 }, { law: 'VTL', code: '0000', n: 13 }
+	];
+	const m = S.codeMenu(meta);
+	assert.deepEqual(m.map((c) => c.key), ['NYC 406B1', 'NYC 403A3IX', 'VTL 1111D1C', 'TBTA 1', 'VTL 0000']);
+	assert.deepEqual(Object.keys(m[0]).sort(), ['code', 'key', 'law']); // no counts to show
+	assert.deepEqual(S.codeMenu([]), []);
+	// the menu is built from meta.json alone: the filters never reach it
+	assert.equal(S.codeMenu.length, 1);
 });
 
 test('areaWhere: districts are numbers, boroughs come from the community district, junk matches nothing', () => {
@@ -43,12 +71,6 @@ test('cellSize: square-ish cells that halve with each zoom', () => {
 	const [a, b] = S.cellSize(10), [c] = S.cellSize(11);
 	assert.ok(a > b, 'a degree of longitude is shorter than one of latitude in NYC, so the lon step is larger');
 	assert.ok(Math.abs(a / c - 2) < 0.01);
-});
-
-test('usePoints: one circle per point from zoom 14, or 13 with an area picked', () => {
-	assert.equal(S.usePoints(13.9, false), false);
-	assert.equal(S.usePoints(14, false), true);
-	assert.equal(S.usePoints(13, true), true);
 });
 
 test('radius: area grows with count, from R_MIN to R_MAX', () => {

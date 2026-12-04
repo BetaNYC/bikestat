@@ -31,15 +31,32 @@ enforcement happens as about what people do.
   neighborhood (NTA) or police precinct, or citywide. Pick an area by clicking the map or from a list.
 - Filter by month range (2018 to the newest month), vehicle type (a toggle for each of BIKE,
   EBIKE, ESCOOTER, DBIKE and MOPED) and violation code, for example NYC Traffic Rule 4-06(b)(1),
-  which NYPD publishes as `NYCTRR 406B1`.
+  which NYPD publishes as `NYCTRR 406B1` (listed as NYC Traffic Rules; see below).
 - Totals by vehicle type, the most common codes, counts by year and by month, and the issuing
   command.
 - Download the summonses in view as CSV.
 - The view is kept in the URL, so a link opens the same filters.
 
 Each summons point is the midblock point of the street segment where it was issued, not the exact
-spot. Zoomed out, points are added up in a grid; zoomed in, there is one circle per point, sized by
-count.
+spot. How the map draws them:
+
+- **Zoomed out:** a grid. Nearby summonses are added up in one circle, sized by count.
+- **Zoomed in (zoom 15, or 14 with an area picked):** one chip per summons, piled at its point and
+  colored by vehicle type. A pile stops at 12 chips with the total written above; past 12, the
+  chips show the point's mix of vehicle types in proportion.
+- **3D:** the **3D** button under the zoom buttons tilts the map, and the piles stand up as columns
+  of discs, one disc per summons. Turn and tilt with a right-click drag (or Ctrl and drag), Shift
+  and the arrow keys, or two fingers. **2D** lays them flat again. A tilted link opens tilted.
+- **Too many to pile up** (more than 15,000 chips in and around the view, for example many years
+  with an area picked): the grid again, with a note to zoom in or pick fewer months.
+
+Click a chip or a disc for that point's summonses by vehicle type and code. The method is
+Crash Mapper's illegal parking layer, which takes its stacked chips from SLAM.
+
+Measured 2026-12-04 on the office Mac mini (Apple M4), Chromium and WebKit, 1400x900: turning a
+tilted map with 4,682 discs (2026, East Harlem, zoom 15) and with 6,898 discs (2018 to 2026, zoom
+16) held 60 frames a second (16.7 ms a frame). Building the discs after a move took about half a
+second. In software rendering (no GPU) the same 3D view drew at about 11 frames a second.
 
 **Precinct, two ways.** The "Police Precinct" area filter uses NYC Planning's precinct lines: the
 precinct the point is in. The "Issuing command" breakdown uses NYPD's `rpt_owning_cmd`, the command
@@ -75,6 +92,12 @@ ESCOOTER row in 2019) and no MOPED or DBIKE rows before 2025, so compare years w
 This is BetaNYC's copy, not the official record. BetaNYC modified the data:
 
 - Kept only the vehicle categories BIKE, EBIKE, ESCOOTER, DBIKE and MOPED.
+- Grouped two law labels on the map. NYPD's `chg_law_cd` for the New York City Traffic Rules is
+  `NYC` through 2024 and `NYCTRR` from 2024 on (in the built data: `NYC` every year 2018 to 2024,
+  `NYCTRR` 374 rows in 2024, then 6,188 in 2025 and 5,319 in 2026 through September). BikeStat
+  lists each such code once, as NYC Traffic Rules, counts both labels, and opens old links with
+  either label. The data files and the CSV download keep NYPD's own `chg_law_cd`. `TBTA` stays its
+  own code.
 - Left out the license plate number and plate state (`reg_plate_num`, `reg_state_cd`). They are
   never downloaded. Every other field NYPD publishes is kept, except Socrata's map-point column
   (`latitude` and `longitude` hold the same point).
