@@ -6,7 +6,8 @@
 # Be quiet with the City's servers: the raw pulls (data/raw) are cached between runs, and each
 # fetch script first reads the dataset's metadata and skips the download when rowsUpdatedAt has
 # not changed. NYPD updates the summons data quarterly, so most runs make three metadata
-# requests and rebuild from the cache. District lines are committed (data/reference) and are not
+# requests and rebuild from the cache. The crash data (h9gi-nx95) updates daily, so its few
+# hundred rows are usually downloaded; the ghost bikes are one Overpass query a week. District lines are committed (data/reference) and are not
 # fetched here.
 #
 # Prototype: published at the plain github.io address with a noindex tag (site/src/app.html).
@@ -61,6 +62,12 @@ jobs:
         run: |
           uv run pipeline/fetch_routes.py
           uv run pipeline/fetch_summons.py
+          uv run pipeline/fetch_crashes.py
+
+      # Context layers (#5). One Overpass query per run at most (a cached copy under six days old
+      # is used as is). Any failure stops the run, so an empty ghost-bike layer is never published.
+      - name: Fetch ghost bikes from OpenStreetMap (Overpass)
+        run: uv run pipeline/fetch_ghost_bikes.py
 
       - name: Save raw pulls for the next run
         uses: actions/cache/save@v4
@@ -72,6 +79,7 @@ jobs:
         run: |
           uv run pipeline/build.py
           echo "Data through $(jq -r .max_date site/static/data/meta.json), $(jq -r .rows site/static/data/meta.json) summonses." >> "$GITHUB_STEP_SUMMARY"
+          echo "Context: $(jq -r .context.cyclist_deaths.crashes site/static/data/meta.json) crashes with a cyclist killed, $(jq -r .context.ghost_bikes.ghost_bikes site/static/data/meta.json) ghost bikes, $(jq -r .context.links.links site/static/data/meta.json) linked." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build site
         working-directory: site
