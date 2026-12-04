@@ -69,7 +69,20 @@
 		<h3>Data current as of</h3>
 		<p>Summonses {meta.min_date} to {meta.max_date}. Built by BetaNYC from NYC Open Data; the build checks the portal every week.</p>
 
-		<p class="small">Code: MIT License, Copyright (c) 2026 BetaNYC, a project of the Fund for the City of New York.</p>
+		<h3>Inspiration</h3>
+		<p>BikeStat was prompted by a <a href="https://x.com/sharpie_eraser/status/2128869449331826940">post on X by Tom Flaschen
+			(@sharpie_eraser)</a> on December 4, 2026, about NYPD's enforcement of the e-bike speed limit under NYC Traffic Rule 4-06(b)(1).</p>
+
+		<h3>How we used AI tools</h3>
+		<p>We are telling you this under <a href="https://beta.nyc/about/ai-policy">BetaNYC's AI policy</a>.</p>
+		<p>BetaNYC staff built BikeStat with the help of Claude, an AI coding assistant made by Anthropic. BetaNYC staff set the
+			goals, chose the data and the design, and decided what to publish. The AI tool read the City's dataset schemas, drafted
+			the code, tests and documentation (including this page), and checked the site in a headless browser. Changes were checked
+			by automated tests. As of December 4, 2026, BetaNYC staff have not yet reviewed the published site, as BetaNYC's AI
+			policy asks for anything AI helped make.</p>
+
+		<p class="small">Source code: <a href="https://github.com/BetaNYC/bikestat">github.com/BetaNYC/bikestat</a>.
+			Code: MIT License, Copyright (c) 2026 BetaNYC, a project of the Fund for the City of New York.</p>
 	</div>
 </dialog>
 

@@ -13,6 +13,8 @@ A BetaNYC prototype. BikeStat maps the moving-violation summonses (B summonses) 
 City Police Department (NYPD) issued to bicycles, e-bikes, e-scooters and mopeds, drawn over the
 City's bike route network.
 
+**Live prototype:** https://betanyc.github.io/bikestat/
+
 - **Report generated:** 2026-12-04
 - **Data current as of:** summonses 2018-01-01 to 2026-09-30 (NYPD's year-to-date dataset last
   updated 2026-11-05, the historic dataset 2026-04-28); bike routes last updated 2026-07-24;
@@ -88,6 +90,17 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
 
 This prototype was prompted by a [post on X by Tom Flaschen (@sharpie_eraser)](https://x.com/sharpie_eraser/status/2128869449331826940)
 on 2026-12-04 about NYPD's enforcement of the e-bike speed limit under NYC Traffic Rule 4-06(b)(1).
+
+## How we used AI tools
+
+We are telling you this under [BetaNYC's AI policy](https://beta.nyc/about/ai-policy).
+
+BetaNYC staff built BikeStat with the help of Claude, an AI coding assistant made by Anthropic.
+BetaNYC staff set the goals, chose the data and the design, and decided what to publish. The AI
+tool read the City's dataset schemas, drafted the code, tests and documentation (including this
+README and the site's About panel), and checked the site in a headless browser. Changes were
+checked by automated tests. As of 2026-12-04, BetaNYC staff have not yet reviewed the published
+site, as BetaNYC's AI policy asks for anything AI helped make; this line will change when they have.
 
 ## Run it
 
