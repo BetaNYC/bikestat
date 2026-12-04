@@ -1,0 +1,117 @@
+{
+ "release": "26c",
+ "publisher": "NYC Department of City Planning, on NYC Open Data",
+ "fetched": "2026-12-04",
+ "layers": {
+  "nyc_city_council": {
+   "dataset": "872g-cjhh",
+   "name": "City Council Districts",
+   "id_field": "coundist",
+   "url": "https://data.cityofnewyork.us/d/872g-cjhh",
+   "rowsUpdatedAt": "2026-11-02T19:34:16+00:00",
+   "features": 51
+  },
+  "nyc_community_board": {
+   "dataset": "5crt-au7u",
+   "name": "Community Districts",
+   "id_field": "boro_cd",
+   "url": "https://data.cityofnewyork.us/d/5crt-au7u",
+   "rowsUpdatedAt": "2026-11-02T19:40:00+00:00",
+   "features": 71
+  },
+  "nyc_neighborhood": {
+   "dataset": "9nt8-h7nd",
+   "name": "2020 Neighborhood Tabulation Areas (NTAs)",
+   "id_field": "ntaname",
+   "url": "https://data.cityofnewyork.us/d/9nt8-h7nd",
+   "rowsUpdatedAt": "2026-11-02T19:20:21+00:00",
+   "features": 262
+  },
+  "nyc_nypd_precinct": {
+   "dataset": "y76i-bdw7",
+   "name": "Police Precincts",
+   "id_field": "precinct",
+   "url": "https://data.cityofnewyork.us/d/y76i-bdw7",
+   "rowsUpdatedAt": "2026-11-02T20:23:14+00:00",
+   "features": 78
+  },
+  "nyc_senate": {
+   "dataset": "afns-vxeu",
+   "name": "State Senate Districts",
+   "id_field": "st_sen_dist",
+   "url": "https://data.cityofnewyork.us/d/afns-vxeu",
+   "rowsUpdatedAt": "2026-11-02T20:51:21+00:00",
+   "features": 28
+  },
+  "nyc_assembly": {
+   "dataset": "5yfv-9hkp",
+   "name": "State Assembly Districts",
+   "id_field": "assembly_district",
+   "url": "https://data.cityofnewyork.us/d/5yfv-9hkp",
+   "rowsUpdatedAt": "2026-11-04T16:39:41+00:00",
+   "features": 65
+  }
+ },
+ "jia_names": {
+  "164": {
+   "name": "Central Park",
+   "cdta": "MN64",
+   "match": "equivalent"
+  },
+  "226": {
+   "name": "Van Cortlandt Park",
+   "cdta": "BX26",
+   "match": "equivalent"
+  },
+  "227": {
+   "name": "Bronx Park",
+   "cdta": "BX27",
+   "match": "approximation"
+  },
+  "228": {
+   "name": "Pelham Bay Park",
+   "cdta": "BX28",
+   "match": "approximation"
+  },
+  "355": {
+   "name": "Prospect Park",
+   "cdta": "BK55",
+   "match": "approximation"
+  },
+  "356": {
+   "name": "Jamaica Bay (West)",
+   "cdta": "BK56",
+   "match": "approximation"
+  },
+  "480": {
+   "name": "LaGuardia Airport",
+   "cdta": "QN80",
+   "match": "approximation"
+  },
+  "481": {
+   "name": "Flushing Meadows-Corona Park",
+   "cdta": "QN81",
+   "match": "approximation"
+  },
+  "482": {
+   "name": "Forest Park",
+   "cdta": "QN82",
+   "match": "approximation"
+  },
+  "483": {
+   "name": "JFK International Airport",
+   "cdta": "QN83",
+   "match": "approximation"
+  },
+  "484": {
+   "name": "Jamaica Bay (East)",
+   "cdta": "QN84",
+   "match": "approximation"
+  },
+  "595": {
+   "name": "Great Kills Park-Fort Wadsworth",
+   "cdta": "SI95",
+   "match": "approximation"
+  }
+ }
+}
