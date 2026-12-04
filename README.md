@@ -9,6 +9,8 @@ tags: [project, nyc-open-data, nypd, transportation, map]
 
 # BikeStat
 
+*BikeStat - a prototype visualizing moving violations & maybe other things*
+
 A BetaNYC prototype. BikeStat maps the moving-violation summonses (B summonses) that the New York
 City Police Department (NYPD) issued to bicycles, e-bikes, e-scooters and mopeds, drawn over the
 City's bike route network.
@@ -217,3 +219,10 @@ workflows), SLAM (basemap), and the POPS map (design tokens from the New York St
 
 Code: [MIT License](LICENSE), Copyright (c) 2026 BetaNYC, a project of the Fund for the City of
 New York.
+
+Text and other content BetaNYC made for BikeStat (this README, the site's words and About panel):
+[Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/),
+BetaNYC, a project of the Fund for the City of New York.
+
+The data stays under its publishers' terms. NYPD's and NYC DOT's datasets are NYC Open Data, and
+the City basemap is NYC OTI's. BetaNYC's changes are listed under "What BetaNYC changed."
