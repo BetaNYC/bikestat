@@ -53,3 +53,13 @@ test('veh= lists the types on; an empty list turns all off', () => {
 test('a view outside New York is ignored', () => {
 	assert.equal(readHash('#/?lat=0&lng=0&zoom=5', meta).view, null);
 });
+
+test('context layers: off by default, ctx= in the link reads back', () => {
+	assert.deepEqual(defaults(meta).ctx, { deaths: false, ghosts: false });
+	const f = { ...defaults(meta), ctx: { deaths: true, ghosts: true } };
+	const h = writeHash(f, null);
+	assert.match(h, /ctx=deaths%2Cghosts/);
+	assert.deepEqual(readHash(h, meta).f.ctx, { deaths: true, ghosts: true });
+	assert.doesNotMatch(writeHash(defaults(meta), null), /ctx=/);
+	assert.deepEqual(readHash('#/?ctx=ghosts,bogus', meta).f.ctx, { deaths: false, ghosts: true });
+});

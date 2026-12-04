@@ -143,7 +143,7 @@ export function deathPopup(p, linkedGhostTags = null, areaText = '') {
 		<tbody>${rows}<tr><th scope="row">All persons</th><td>${p.number_of_persons_killed ?? 0}</td><td>${p.number_of_persons_injured ?? 0}</td></tr></tbody></table>
 		${p.ghost_link ? `<p class="link">${esc(crashLinkText(p.ghost_link, linkedGhostTags))}</p>` : ''}
 		${areaText ? `<p class="muted">${esc(areaText)}</p>` : ''}
-		<p class="muted">NYPD crash record ${esc(p.collision_id)}, Motor Vehicle Collisions - Crashes (h9gi-nx95). Preliminary: NYPD amends it when reports change. A crash record is not a summons.</p></div>`;
+		<p class="muted">NYPD crash record (h9gi-nx95), preliminary. A crash record is not a summons.</p></div>`;
 }
 
 /** Popup for one ghost bike: name, start_date and inscription if any, and a link to the OSM object. */

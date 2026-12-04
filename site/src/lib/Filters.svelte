@@ -4,10 +4,15 @@
 	import { CATEGORIES } from './sql.js';
 	import { categoryLabel, codeLabel, GEO_LABEL, MONTH_NAMES, matchesArea } from './labels.js';
 	import { codeMenu } from './sql.js';
+	import { LAYERS, LAYER_LABEL } from './context.js';
 
-	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[],
+	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[], onlayer: (k: string) => void,
 	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void }} */
-	let { f, meta, areas, onchange, onarea, ondownload } = $props();
+	let { f, meta, areas, onlayer, onchange, onarea, ondownload } = $props();
+	const LAYER_HINT = {
+		deaths: 'Crashes in which NYPD recorded at least one cyclist killed. They follow the dates and area above.',
+		ghosts: 'White-painted bicycles placed where a cyclist was killed, as mapped by OpenStreetMap volunteers. Not a complete list. They follow the area above, not the dates.'
+	};
 	// typed words narrow the area list; every word must be in the label, borough included
 	let areaQ = $state('');
 	let shownAreas = $derived(areaQ ? areas.filter((a) => matchesArea(a.label, areaQ)) : areas);
@@ -126,6 +131,22 @@
 	</section>
 
 	<section>
+		<h2 id="h-ctx">Context layers</h2>
+		<ul class="ctx" aria-labelledby="h-ctx">
+			{#each LAYERS as k}
+				<li>
+					<label class="check">
+						<input type="checkbox" role="switch" checked={f.ctx[k]} onchange={() => onlayer(k)} aria-describedby={`ctx-${k}`} />
+						{LAYER_LABEL[k]}
+					</label>
+					<p class="hint" id={`ctx-${k}`}>{LAYER_HINT[k]}</p>
+				</li>
+			{/each}
+		</ul>
+		<p class="hint">For comparing by eye. A summons is an enforcement record; a crash record is not a summons; neither one alone explains the other. Where a ghost bike and a crash are close in place and date, the map links them as a possible match, not proof.</p>
+	</section>
+
+	<section>
 		<h2>Data</h2>
 		<button class="opt wide" onclick={ondownload}>Download these summonses (CSV)</button>
 	</section>
@@ -155,4 +176,6 @@
 	.linkish { border: 0; background: none; padding: 6px 4px; font: 500 14px var(--nys-font-family-ui); color: var(--nys-color-link);
 		text-decoration: underline; cursor: pointer; align-self: flex-start; min-height: 32px; }
 	#code { width: 100%; }
+	.ctx { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+	.ctx .hint { margin-left: 28px; }
 </style>

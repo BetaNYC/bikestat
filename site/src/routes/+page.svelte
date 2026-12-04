@@ -10,6 +10,7 @@
 	import * as C from '#lib/chips.js';
 	import { readHash, writeHash } from '#lib/state.js';
 	import * as D from '#lib/drill.js';
+	import * as X from '#lib/context.js';
 	import { areaLabel, GEO_LABEL, FACILITY, CATEGORY, categoryLabel, codeLabel, fmt, monthSpan } from '#lib/labels.js';
 	import { chooseBasemap, basemapSwitcher, carryOverlays, FALLBACK_STYLE_URL, SWITCH_NOTE } from '#lib/basemap.js';
 	import Filters from '#lib/Filters.svelte';
@@ -38,6 +39,15 @@
 	const LEGEND_KEY = 'bikestat.legend';
 	let filtersOpen = $state(true); // desktop only; the phone has its own sheet
 	const FILTERS_KEY = 'bikestat.filters';
+	// Context layers (#4): loaded the first time one is switched on; counts for the legend
+	const CTX_FILE = { deaths: 'context/cyclist_deaths.geojson', ghosts: 'context/ghost_bikes.geojson' };
+	const CTX_IMAGE = { deaths: 'ctx-death', ghosts: 'ctx-ghost' };
+	const CTX_LAYERS = ['ctx-deaths', 'ctx-ghosts'];
+	/** @type {{ deaths: any, ghosts: any }} */
+	const ctxData = { deaths: null, ghosts: null };
+	/** @type {Record<string, HTMLImageElement>} */
+	const ctxImages = {};
+	let ctxShown = $state({ deaths: 0, ghosts: 0, links: 0 });
 	let tipsOpen = $state(true); // the map note at the bottom left
 	const TIPS_KEY = 'bikestat.tips';
 
@@ -126,6 +136,7 @@
 			stats = { totals: totals[0], cats, codes: top, years, months, commands };
 			status = `${fmt(totals[0].n)} summonses`;
 			await draw(true);
+			await drawContext();
 			hash();
 		} catch (e) {
 			failed = `The data could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
@@ -407,6 +418,77 @@
 		popup = new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(lngLat).setHTML(html).addTo(map);
 	}
 
+	/** Load both context files once (a death's popup names its ghost bike, and the other way). */
+	async function loadContext() {
+		if (ctxData.deaths && ctxData.ghosts) return;
+		const [d, g] = await Promise.all(Object.values(CTX_FILE).map(async (path) => {
+			const res = await fetch(`${DATA}${path}`);
+			if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+			return res.json();
+		}));
+		ctxData.deaths = d; ctxData.ghosts = g;
+	}
+
+	/** Draw the context layers that are on, filtered like the summonses (X.visible), and the
+	 * lines between linked pairs when both layers are on. */
+	async function drawContext() {
+		if (!ready || !f) return;
+		const on = $state.snapshot(f.ctx);
+		if (!on.deaths && !on.ghosts) {
+			for (const id of ['ctx-deaths', 'ctx-ghosts', 'ctx-links']) setData(id, EMPTY);
+			ctxShown = { deaths: 0, ghosts: 0, links: 0 };
+			return;
+		}
+		try { await loadContext(); } catch (e) {
+			failed = `A context layer could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
+			return;
+		}
+		const p = params();
+		const d = on.deaths ? X.visible(ctxData.deaths, 'deaths', p) : EMPTY;
+		const g = on.ghosts ? X.visible(ctxData.ghosts, 'ghosts', p) : EMPTY;
+		const lines = on.deaths && on.ghosts ? X.linkLines(ctxData.deaths, ctxData.ghosts, d, g) : EMPTY;
+		setData('ctx-deaths', d); setData('ctx-ghosts', g); setData('ctx-links', lines);
+		ctxShown = { deaths: d.features.length, ghosts: g.features.length, links: lines.features.length };
+	}
+
+	function toggleLayer(k) {
+		f.ctx[k] = !f.ctx[k];
+		drawContext();
+		hash();
+	}
+
+	/** Where a context point is, from its district ids. */
+	function areaText(p) {
+		return [p.neighborhood && areaLabel('neighborhood', p.neighborhood, meta.boundaries),
+			p.community_board && areaLabel('community_board', String(p.community_board), meta.boundaries),
+			p.city_council && `Council District ${p.city_council}`, p.nypd_precinct && `Precinct ${p.nypd_precinct}`].filter(Boolean).join(' · ');
+	}
+
+	function contextPopup(hit) {
+		const kind = hit.properties.kind;
+		const x = ctxData[kind]?.features[hit.properties.k];
+		if (!x) return;
+		const p = x.properties;
+		let html;
+		if (kind === 'deaths') {
+			const other = p.ghost_link && ctxData.ghosts?.features.find((g) => X.ghostKey(g.properties) === p.ghost_link.ghost);
+			html = X.deathPopup(p, other?.properties.tags ?? null, areaText(p));
+		} else html = X.ghostPopup(p, areaText(p));
+		popup?.remove();
+		popup = new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(/** @type {any} */ (x.geometry.coordinates)).setHTML(html).addTo(map);
+	}
+
+	/** The two marker images, drawn from X.markerSVG at twice their size. */
+	async function loadMarkers() {
+		await Promise.all(Object.entries(CTX_IMAGE).map(async ([kind, id]) => {
+			const img = new Image();
+			img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(X.markerSVG(kind))}`;
+			await img.decode();
+			ctxImages[id] = img;
+			if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
+		}));
+	}
+
 	function toggleRetired() {
 		f.retired = !f.retired;
 		if (f.retired && !retiredLoaded) {
@@ -489,6 +571,20 @@
 			layout: { 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 7, 'line-opacity': 0.9 } });
 		map.addLayer({ id: 'area-selected', type: 'line', source: 'area', filter: ['==', ['get', 'identifier'], '__none__'],
 			layout: { 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': 3 } });
+		// Context layers (#4), last so they draw over the chips, the 3D columns and the area line.
+		// Symbols: drawn in screen space, always on top and the same size flat or tilted; every
+		// marker shows (no collision hiding), and a ghost bike's pin stands on its point.
+		map.addSource('ctx-links', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		map.addSource('ctx-deaths', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		map.addSource('ctx-ghosts', { type: 'geojson', data: /** @type {any} */ (EMPTY), attribution: X.OSM_ATTRIBUTION });
+		map.addLayer({ id: 'ctx-links-casing', type: 'line', source: 'ctx-links', layout: { 'line-cap': 'round' },
+			paint: { 'line-color': '#fff', 'line-width': 4, 'line-opacity': 0.9 } });
+		map.addLayer({ id: 'ctx-links', type: 'line', source: 'ctx-links', layout: { 'line-cap': 'round' },
+			paint: { 'line-color': X.LINK_COLOR, 'line-width': 1.8, 'line-dasharray': [2, 1.5] } });
+		const marker = { 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport' };
+		// ghost bikes under the deaths: a pin stands above its point, so a death's ring next to it stays whole
+		map.addLayer({ id: 'ctx-ghosts', type: 'symbol', source: 'ctx-ghosts', layout: { ...marker, 'icon-image': CTX_IMAGE.ghosts, 'icon-size': 0.9, 'icon-anchor': 'bottom' } });
+		map.addLayer({ id: 'ctx-deaths', type: 'symbol', source: 'ctx-deaths', layout: { ...marker, 'icon-image': CTX_IMAGE.deaths, 'icon-size': 0.9 } });
 	}
 
 	onMount(() => {
@@ -538,10 +634,19 @@
 			map.on('error', (e) => sw.handle(e));
 			map.on('load', async () => {
 				for (const id of Object.keys(map.getStyle().sources)) baseSources.add(id);
+				// the backup street map drops images added by hand: put the markers back when asked
+				map.on('styleimagemissing', (e) => { if (ctxImages[e.id] && !map.hasImage(e.id)) map.addImage(e.id, ctxImages[e.id], { pixelRatio: 2 }); });
+				await loadMarkers();
 				addOverlays();
 				map.on('click', (e) => {
 					const pad = phone ? 10 : 4;
 					const box = /** @type {any} */ ([[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]]);
+					// a ghost bike's pin stands above its point: pick the marker whose drawn center is nearest the click
+					const ctxHit = map.queryRenderedFeatures(/** @type {any} */ ([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]]), { layers: CTX_LAYERS })
+						.map((h) => { const q = map.project(/** @type {any} */ (h.geometry).coordinates); const dy = h.layer.id === 'ctx-ghosts' ? -15 : 0;
+							return { h, d: Math.hypot(q.x - e.point.x, q.y + dy - e.point.y) }; })
+						.filter((x) => x.d <= 14).sort((a, b) => a.d - b.d)[0]?.h;
+					if (ctxHit) { contextPopup(ctxHit); return; }
 					const area = f.geo !== 'citywide' ? map.queryRenderedFeatures(e.point, { layers: ['area-fill'] })[0] : null;
 					const id = area ? String(area.properties.identifier) : '';
 					if (area && id !== f.identifier) { popup?.remove(); setArea(f.geo, id); return; }
@@ -560,7 +665,7 @@
 					const route = map.queryRenderedFeatures(box, { layers: [...Object.keys(FACILITY).map((k) => `routes-${k}`), 'routes-retired'] })[0];
 					if (route) routePopup(route.properties, e.lngLat);
 				});
-				for (const l of ['summons', ...STACKS, 'discs', 'area-fill']) {
+				for (const l of ['summons', ...STACKS, 'discs', 'area-fill', ...CTX_LAYERS]) {
 					map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 					map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
 				}
@@ -622,6 +727,19 @@
 							{/each}
 							<p class="row"><i class="ln gw" aria-hidden="true"></i>Greenway</p>
 							<label class="row ret"><input type="checkbox" checked={f.retired} onchange={toggleRetired} />Retired routes</label>
+							{#if f.ctx.deaths || f.ctx.ghosts}
+								<p class="lh">Context layers</p>
+								{#if f.ctx.deaths}
+									<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html X.markerSVG('deaths', 0.75)}</span>Crash in which a cyclist was killed ({fmt(ctxShown.deaths)} shown; NYPD crash records)</p>
+								{/if}
+								{#if f.ctx.ghosts}
+									<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html X.markerSVG('ghosts', 0.75)}</span>Ghost bike ({fmt(ctxShown.ghosts)} shown; OpenStreetMap)</p>
+								{/if}
+								{#if f.ctx.deaths && f.ctx.ghosts}
+									<p class="row ctxrow"><i class="ln lk" aria-hidden="true"></i>Linked by place and date: a possible match, not proof ({fmt(ctxShown.links)} shown)</p>
+								{/if}
+								<p class="sub">A crash record is not a summons. Neither one alone explains the other.</p>
+							{/if}
 						</div>
 					</section>
 				{:else}
@@ -684,7 +802,7 @@
 			{/if}
 			{#if failed}<p class="error" role="alert">{failed}</p>{/if}
 			{#if f && meta}
-				<Filters {f} {meta} {areas} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
+				<Filters {f} {meta} {areas} onlayer={toggleLayer} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
 				<hr />
 				{#if stats}<Stats s={stats} {f} {meta} {place} chips={D.applied(f, meta)}
 					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
@@ -698,7 +816,10 @@
 					(NYC DOT), district lines release {meta.boundaries.release} (NYC Planning), all on NYC Open Data. BetaNYC modified this data:
 					five vehicle categories only, plates removed, points placed in districts, routes simplified.
 					Points are NYPD's midblock of the street segment, not the exact spot. A summons is an enforcement record, not a record of a crash.
-					Data {meta.min_date} to {meta.max_date}. <button class="linkish" onclick={() => (about = true)}>More about the data</button></p>
+					Data {meta.min_date} to {meta.max_date}.
+					{#if meta.context}Context layers: <a href="https://data.cityofnewyork.us/d/h9gi-nx95">h9gi-nx95</a> (NYPD) and ghost bikes from
+						<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> (ODbL).{/if}
+					<button class="linkish" onclick={() => (about = true)}>More about the data</button></p>
 			{:else if !failed}
 				<p>Loading…</p>
 			{/if}
@@ -769,6 +890,16 @@
 	.ln { width: 24px; flex: 0 0 24px; border-top: 3px solid; }
 	.ln.dash { border-top-style: dashed; }
 	.ln.gw { border-top: 8px solid #9fd8b0; }
+	.ln.lk { border-top: 2px dashed #8a0a1f; }
+	.ctxrow { align-items: flex-start; line-height: 1.3; padding: 2px 0; }
+	.mk { flex: 0 0 18px; display: inline-flex; justify-content: center; line-height: 0; }
+	.mk :global(svg) { width: 18px; height: auto; max-height: 22px; }
+	:global(.pop.ctx) { max-height: min(46vh, 420px); overflow-y: auto; }
+	:global(.pop.ctx .link) { background: #fbeaec; border-left: 3px solid #c8102e; padding: 4px 6px; }
+	:global(.pop table.ppl) { border-collapse: collapse; margin: 4px 0; font-size: 12.5px; }
+	:global(.pop table.ppl th), :global(.pop table.ppl td) { padding: 1px 6px 1px 0; text-align: left; font-weight: 400; }
+	:global(.pop table.ppl thead th) { font-weight: 700; }
+	:global(.pop table.ppl td) { text-align: right; }
 	.ret { cursor: pointer; min-height: 32px; }
 	.ret input { width: 18px; height: 18px; margin: 0; accent-color: var(--nys-color-theme); }
 	.note { position: absolute; left: 10px; bottom: 28px; z-index: 2; margin: 0; max-width: min(520px, calc(100% - 20px)); font-size: 12.5px;

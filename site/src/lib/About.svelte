@@ -1,5 +1,6 @@
 <script>
 	// About this map: what it shows, where the data comes from, what BetaNYC changed.
+	import { asset } from '$app/paths';
 	import { fmt } from './labels.js';
 
 	/** @type {{ meta: any, onclose: () => void }} */
@@ -10,6 +11,8 @@
 	const day = (ts) => (ts ? new Date(ts * 1000).toISOString().slice(0, 10) : 'unknown');
 	let b = $derived(meta.boundaries);
 	let r = $derived(meta.routes);
+	let cx = $derived(meta.context);
+	const dataFile = (path) => asset(`/data/${path}`);
 </script>
 
 <dialog bind:this={dialog} onclose={onclose} aria-labelledby="about-h">
@@ -50,6 +53,14 @@
 				Open Data. Updated annually; last updated {day(r.rowsUpdatedAt)}.</li>
 			<li>District lines from the NYC Department of City Planning, release {b.release}, on NYC Open Data:
 				{#each Object.entries(b.datasets) as [k, id], i}{i ? ', ' : ''}<a href={src(id)}>{k.replace('_', ' ')}</a> ({id}){/each}.</li>
+			{#if cx}
+				<li><a href={src('h9gi-nx95')}>Motor Vehicle Collisions - Crashes</a> (h9gi-nx95), NYPD, on NYC Open Data, for the cyclist
+					deaths layer. Updated daily; last updated {day(cx.cyclist_deaths.rowsUpdatedAt)}. Terms: NYC Open Data's terms of use; the
+					dataset states no license of its own.</li>
+				<li>Ghost bikes: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, under the
+					<a href={cx.ghost_bikes.license_url}>Open Database License (ODbL)</a>, read through the public Overpass API
+					(OpenStreetMap data as of {cx.ghost_bikes.osm_base?.slice(0, 10) ?? 'unknown'}).</li>
+			{/if}
 			<li>Street map: NYC Office of Technology and Innovation (NYC OTI) basemap, powered by Esri, drawn lighter and without
 				transit icons so the summonses and bike routes stand out; OpenFreeMap (OpenStreetMap data) if it does not load.</li>
 		</ul>
@@ -72,9 +83,55 @@
 				years, which drew two piles side by side, so points within about 3 meters of each other are drawn at the busiest one
 				({fmt(meta.points_merged ?? 0)} points moved, none more than 7 meters). The latitude and longitude in the CSV keep
 				NYPD's values.</li>
+			{#if cx}
+				<li>Cyclist deaths: only crashes with a cyclist killed; Socrata's own map-point column left out (latitude and longitude hold
+					the same point); every other field kept as NYPD publishes it; each crash placed in the same districts as the summonses;
+					crashes with no location counted but not mapped. This copy should not be considered the official record. Official record:
+					<a href={src('h9gi-nx95')}>Motor Vehicle Collisions - Crashes (NYPD)</a>.</li>
+				<li>Ghost bikes: OpenStreetMap tags kept as published; each placed in the same districts as the summonses; a crash linked to it
+					where place and date agree (above). Source: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</li>
+			{/if}
 			<li>Bike routes: only the fields the map shows; lines simplified by about one meter and coordinates rounded to five decimals (about one meter),
 				so the files load quickly. District outlines are simplified for drawing only; points are placed using the full lines.</li>
 		</ul>
+
+		{#if cx}
+			<h3>Context layers: cyclist deaths and ghost bikes</h3>
+			<p>Two layers you can switch on under "Context layers", to compare by eye with the summonses and the bike routes. BikeStat
+				computes no correlation between them. A summons is an enforcement record; a crash record is not a summons; neither
+				one alone explains the other.</p>
+			<p><strong>Cyclist deaths</strong> are crashes in which NYPD recorded at least one cyclist killed
+				(<code>number_of_cyclist_killed</code> above 0): {fmt(cx.cyclist_deaths.crashes)} crashes, {cx.cyclist_deaths.min_date} to
+				{cx.cyclist_deaths.max_date}, with {fmt(cx.cyclist_deaths.cyclists_killed)} cyclists killed. The map shows them for its own months
+				(from {meta.min_month}) and area. {fmt(cx.cyclist_deaths.not_mapped)} of these crashes have no location in NYPD's data, so they
+				are counted here but not mapped.</p>
+			<ul>
+				<li>Who counts as a cyclist: NYPD's documentation for this dataset (its description and the attached data dictionary,
+					MVCollisionsDataDictionary_20190813_ERD.xlsx) describes the column only as "Number of cyclists killed". It does not say
+					whether people riding e-bikes, e-scooters or mopeds are counted as cyclists, as motorists ("vehicle occupants") or
+					otherwise. Its vehicle types do list "ebike" and "escooter". BikeStat does not guess.</li>
+				<li>Other totals: NYPD's dataset page says the data "is preliminary and subject to change when the MV-104AN forms are amended",
+					and for "the most accurate, up to date statistics on traffic fatalities" points to NYPD's
+					<a href="https://www1.nyc.gov/site/nypd/stats/traffic-data/traffic-data-collision.page">Motor Vehicle Collisions page</a> and
+					<a href="http://www.nycvzv.info/">Vision Zero View</a>. So these counts can differ from those published totals. BikeStat
+					does not change them to match.</li>
+			</ul>
+			<p><strong>Ghost bikes</strong> are memorials to people killed while cycling: {fmt(cx.ghost_bikes.ghost_bikes)} points in
+				OpenStreetMap tagged <code>memorial=ghost_bike</code> inside the City of New York. OpenStreetMap has only the ghost bikes that
+				volunteers have added, so this is not a complete list; a ghost bike that was taken away may still be mapped, and its popup says
+				so when OpenStreetMap marks it removed. The layer follows the map's area, not its dates. The file BikeStat publishes,
+				<a href={dataFile('context/ghost_bikes.geojson')}>ghost_bikes.geojson</a>, is a derived database under the ODbL, not under
+				BikeStat's code license (<a href={dataFile('context/ghost_bikes.LICENSE.txt')}>license notice</a>).</p>
+			<p><strong>Linked pairs.</strong> NYPD's crash records carry no names, so a ghost bike and a crash can only be matched by place and
+				date, never proven. BikeStat links a pair when a date in the ghost bike's own text (inscription or description) is the crash's
+				date and they are within {cx.links.tag_max_m} m ("linked"), or otherwise when they are within {cx.links.near_max_m} m and the
+				ghost bike's start date, if it has one, is 0 to {cx.links.window_days} days after the crash ("possible match"). Each crash and
+				each ghost bike is linked at most once, the closest first. {fmt(cx.links.links)} pairs are linked
+				({fmt(cx.links.by_method.tag)} by date in the text, {fmt(cx.links.by_method.nearby)} possible matches by place).
+				{fmt(cx.links.crashes_without_ghost_bike)} mapped crashes have no ghost bike nearby, and {fmt(cx.links.ghost_bikes_without_crash)}
+				ghost bikes have no crash in NYPD's data nearby (many are older than 2012, when this dataset starts, or their crash has no
+				location). A thin dashed line joins a linked pair when both layers are on.</p>
+		{/if}
 
 		<h3>Reading the categories and codes</h3>
 		<p>NYPD's data dictionary lists the vehicle categories ATV, BIKE, CAR/SUV, MOTORCYCLE, OTHER and TRUCK/BUS. It does not
