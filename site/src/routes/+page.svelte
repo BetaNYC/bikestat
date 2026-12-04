@@ -1,5 +1,5 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import * as maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// MapLibre 6 runs its worker as a separate module (same fix as Crash Mapper and SLAM v2).
@@ -32,6 +32,16 @@
 	let phone = $state(false);
 	let sheet = $state(false);
 	let failed = $state('');
+	let legendOpen = $state(true);
+	const LEGEND_KEY = 'bikestat.legend';
+
+	/** Open or close the legend and remember it on this device (storage can be blocked: then it is not remembered). */
+	function setLegend(open) {
+		legendOpen = open;
+		try { localStorage.setItem(LEGEND_KEY, open ? 'open' : 'closed'); } catch { /* not remembered */ }
+		// keep keyboard focus on the button that replaced the one just pressed
+		tick().then(() => /** @type {HTMLElement | null} */ (document.querySelector(open ? '.lg-toggle' : '.legend-pill'))?.focus());
+	}
 
 	/** @type {maplibregl.Map} */
 	let map;
@@ -362,6 +372,10 @@
 	onMount(() => {
 		const mq = matchMedia('(max-width: 767px)');
 		phone = mq.matches;
+		// open on a desktop, closed on a phone, unless this device chose otherwise
+		let saved = null;
+		try { saved = localStorage.getItem(LEGEND_KEY); } catch { /* storage blocked */ }
+		legendOpen = saved === 'open' ? true : saved === 'closed' ? false : !phone;
 		mq.addEventListener('change', (e) => (phone = e.matches));
 		addEventListener('hashchange', () => location.reload());
 		(async () => {
@@ -461,22 +475,36 @@
 		<div class="mapwrap">
 			<div class="map" bind:this={mapEl} role="region" aria-label="Map of summonses and bike routes"></div>
 			{#if f}
-				<details class="legend" open={!phone}>
-					<summary>Legend</summary>
-					<p class="lh">Summonses</p>
-					<p class="row"><i class="dot grid" style:background={C.GRID_COLOR} style:border-color={C.GRID_EDGE} aria-hidden="true"></i>Zoomed out: summonses nearby (size = count)</p>
-					<p class="sub">Zoomed in: one chip per summons, piled at its point</p>
-					{#each S.CATEGORIES as c}
-						<p class="row"><i class="chip" style:background={CATEGORY[c].color} aria-hidden="true"></i>{categoryLabel(c)}</p>
-					{/each}
-					<p class="sub">Pile of {C.STACK_CAP} or more: total written above. 3D button (or tilt): piles stand up as columns.</p>
-					<p class="lh">NYC DOT bike routes</p>
-					{#each Object.entries(FACILITY) as [k, s]}
-						<p class="row"><i class="ln" class:dash={!!s.dash} style:border-color={s.color} style:border-top-width={`${Math.max(2, s.width)}px`} aria-hidden="true"></i>{s.name}</p>
-					{/each}
-					<p class="row"><i class="ln gw" aria-hidden="true"></i>Greenway</p>
-					<label class="row ret"><input type="checkbox" checked={f.retired} onchange={toggleRetired} />Retired routes</label>
-				</details>
+				{#if legendOpen}
+					<section class="legend" aria-labelledby="legend-title">
+						<div class="lg-head">
+							<h2 id="legend-title">Legend</h2>
+							<button type="button" class="lg-toggle" aria-expanded="true" aria-controls="legend-body" onclick={() => setLegend(false)}>
+								Hide legend <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+							</button>
+						</div>
+						<div id="legend-body">
+							<p class="lh">Summonses</p>
+							<p class="row"><i class="dot grid" style:background={C.GRID_COLOR} style:border-color={C.GRID_EDGE} aria-hidden="true"></i>Zoomed out: summonses nearby (size = count)</p>
+							<p class="sub">Zoomed in: one chip per summons, piled at its point</p>
+							{#each S.CATEGORIES as c}
+								<p class="row"><i class="chip" style:background={CATEGORY[c].color} aria-hidden="true"></i>{categoryLabel(c)}</p>
+							{/each}
+							<p class="sub">Flat: a pile stops at {C.STACK_CAP} chips, its total written above.</p>
+							<p class="sub">3D button (or tilt): each pile is a column, height = number of summonses (scaled to the tallest in view), total on top.</p>
+							<p class="lh">NYC DOT bike routes</p>
+							{#each Object.entries(FACILITY) as [k, s]}
+								<p class="row"><i class="ln" class:dash={!!s.dash} style:border-color={s.color} style:border-top-width={`${Math.max(2, s.width)}px`} aria-hidden="true"></i>{s.name}</p>
+							{/each}
+							<p class="row"><i class="ln gw" aria-hidden="true"></i>Greenway</p>
+							<label class="row ret"><input type="checkbox" checked={f.retired} onchange={toggleRetired} />Retired routes</label>
+						</div>
+					</section>
+				{:else}
+					<button type="button" class="legend-pill" aria-expanded="false" onclick={() => setLegend(true)}>
+						Show legend <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+					</button>
+				{/if}
 			{/if}
 			<p class="note" role="status">{drawNote}{mapNote ? ` ${mapNote}` : ''}</p>
 		</div>
@@ -531,10 +559,18 @@
 	.linkish { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
 	.error { color: #9b1c2c; font-weight: 600; }
 	.legend { position: absolute; left: 10px; top: 10px; z-index: 2; background: rgba(255, 255, 255, .95); border-radius: var(--nys-radius-md, 4px);
-		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: 13px; max-width: 240px; }
+		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: 13px; max-width: 240px;
+		max-height: calc(100% - 70px); overflow-y: auto; }
 	.legend p { margin: 0; }
-	.legend summary { cursor: pointer; font-weight: 700; min-height: 28px; display: flex; align-items: center; }
-	.legend[open] summary { margin-bottom: 2px; }
+	.lg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+	.lg-head h2 { margin: 0; font: 700 14px var(--nys-font-family-ui); }
+	.lg-toggle, .legend-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; cursor: pointer;
+		border: 1px solid var(--nys-color-theme); border-radius: 16px; background: #fff; color: var(--nys-color-theme-strong);
+		font: 600 13px var(--nys-font-family-ui); }
+	.lg-toggle:hover, .legend-pill:hover { background: #eef4f8; }
+	.lg-toggle:focus-visible, .legend-pill:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
+	.legend-pill { position: absolute; left: 10px; top: 10px; z-index: 2; min-height: 40px; padding: 0 14px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+	.chev { flex: 0 0 12px; }
 	.lh { font-weight: 700; margin-top: 4px !important; }
 	.row { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 	.dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid; flex: 0 0 12px; }
