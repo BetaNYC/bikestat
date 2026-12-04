@@ -157,6 +157,49 @@ test('3D discs: every lit face reaches 3:1 on the street fills NYPD points sit o
 	assert.equal(C.shade('#808080', 1), '#888888');
 });
 
+// ---- color vision: Machado, Oliveira and Fernandes (2009), "A Physiologically-based Model for
+// Simulation of Color Vision Deficiency", IEEE TVCG 15(6), matrices for severity 1.0, applied to
+// linear sRGB. Distances are CIE76 (Euclidean in CIELAB, D65).
+const CVD = {
+	normal: null,
+	deuteranopia: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
+	protanopia: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]]
+};
+const lin = (hex) => hex.match(/\w\w/g).map((h) => parseInt(h, 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+const lab = ([r, g, b]) => {
+	const X = 0.4124 * r + 0.3576 * g + 0.1805 * b, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
+	const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+	const [fx, fy, fz] = [f(X / 0.95047), f(Y), f(Z / 1.08883)];
+	return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+};
+const simulate = (hex, m) => { const l = lin(hex); return m ? m.map((row) => Math.min(1, Math.max(0, row[0] * l[0] + row[1] * l[1] + row[2] * l[2]))) : l; };
+const dE = (a, b, m) => { const [x, y] = [lab(simulate(a, m)), lab(simulate(b, m))]; return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+const hue = (hex) => {
+	const [r, g, b] = hex.match(/\w\w/g).map((h) => parseInt(h, 16) / 255);
+	const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+	if (!d) return { h: 0, s: 0 };
+	const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+	return { h: (h * 60 + 360) % 360, s: d / (1 - Math.abs(mx + mn - 1)) };
+};
+
+test('E-bike stays apart from every other category in normal vision, deuteranopia and protanopia', () => {
+	for (const c of CATEGORIES.filter((x) => x !== 'EBIKE')) {
+		for (const [name, m] of Object.entries(CVD)) {
+			const d = dE(C.chipColor('EBIKE'), C.chipColor(c), m);
+			assert.ok(d >= 20, `EBIKE vs ${c}, ${name}: deltaE ${d.toFixed(1)}`);
+		}
+	}
+	// the old red sat on top of Moped brown for deuteranopia (deltaE about 3)
+	assert.ok(dE('#8e1b14', CATEGORY.MOPED.color, CVD.deuteranopia) < 5);
+});
+
+test('no summons color is red: red is kept for the context layers', () => {
+	for (const c of CATEGORIES) {
+		const { h, s } = hue(C.chipColor(c));
+		assert.ok(s < 0.2 || (h >= 20 && h <= 330), `${c} ${C.chipColor(c)} is red (hue ${h.toFixed(0)})`);
+	}
+});
+
 test('grid circles: the edge reaches 3:1 on every basemap fill', () => {
 	for (const bg of [...STREET, ...PARK_WATER]) assert.ok(contrast(C.GRID_EDGE, bg) >= 3, bg);
 });

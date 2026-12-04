@@ -34,6 +34,9 @@
 			its vehicle types and the total is on top. Press <strong>2D</strong> to lay them flat again. When a view holds too many
 			summonses to pile up, the map shows the grid and asks you to zoom in or pick fewer months.</p>
 		<p>Click a vehicle type, code, year or month in the totals to show only that, and click it again to go back.</p>
+		<p>The vehicle types are dark blue (Bicycle), dark teal (E-bike), purple (E-scooter), brown (Moped) and near-black (DBIKE),
+			chosen to stay apart for people with red-green color blindness too. No summons color is red: red is kept for the
+			context layers.</p>
 
 		<h3>Sources</h3>
 		<ul>
