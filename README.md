@@ -17,7 +17,7 @@ City's bike route network.
 
 **Live prototype:** https://betanyc.github.io/bikestat/
 
-- **Report generated:** 2026-12-04
+- **Report generated:** 2026-12-04 (context layer added the same day)
 - **Data current as of:** summonses 2018-01-01 to 2026-09-30 (NYPD's year-to-date dataset last
   updated 2026-11-05, the historic dataset 2026-04-28); bike routes last updated 2026-07-24;
   district lines NYC Planning release 26c. The published site rebuilds every Monday and shows its
@@ -39,7 +39,7 @@ enforcement happens as about what people do.
   EBIKE, ESCOOTER, DBIKE and MOPED) and violation code, for example NYC Traffic Rule 4-06(b)(1),
   which NYPD publishes as `NYCTRR 406B1` (listed as NYC Traffic Rules; see below).
 - Totals by vehicle type, the most common codes, counts by year and by month, and the issuing
-  command. Click a vehicle type, a code, a year or a month bar to show only that (map, totals and
+  command (what an issuing command is, on the About page). Click a vehicle type, a code, a year or a month bar to show only that (map, totals and
   link follow); click it again to go back. "Applied" chips above the totals show what is set, each
   clears on its own, and **Clear all** resets them. The rows and bars are buttons, so they work
   from the keyboard too.
@@ -57,6 +57,30 @@ enforcement happens as about what people do.
 - Download the summonses in view as CSV. It keeps NYPD's fields and the `neighborhood` NTA name,
   and adds `neighborhood_label` ("Name (Borough)") next to it.
 - The view is kept in the URL, so a link opens the same filters.
+- **About the data** is its own page, `/bikestat/about/`, with a link back to the map (to the
+  same view). It holds the sources, what BetaNYC changed, the data dates, the context layer's
+  method, what an issuing command is, and how AI tools were used. The panel keeps one line,
+  "Sources and what BetaNYC changed", linking there.
+- **Context layer, "Cyclist deaths and ghost bikes"** (one switch, off by default, kept in the
+  link as `ctx=1`): crashes in which NYPD recorded a cyclist killed, and ghost bikes from
+  OpenStreetMap. The layer ignores every filter (dates, vehicle types, codes and areas): it always
+  shows every crash with a location from 2012 on and every ghost bike. Picking an area still flies
+  the map there; the layer is just not narrowed. A red ring with an "x" marks a death, a red pin with a bicycle a ghost bike, drawn
+  above the chips and columns, flat or in 3D. Where a ghost bike and a crash agree on place and
+  date, they are drawn as one place (a soft red circle around both, a dashed line between them) and
+  either marker opens one short card for both, as a possible match, never as fact. A card gives
+  only what happened, the date, the street address, the match and the source. On a phone the map
+  tips step aside while a card is open. BikeStat computes no correlation between any of these. A summons
+  is an enforcement record; a crash record is not a summons; neither one alone explains the other.
+- **NYPD station houses** (its own switch, off by default, kept in the link as `sh=1`; #8): a small
+  blue shield (the site's NYS Design System theme blue, never red) at each of NYPD's 78 precinct
+  station houses, the 77 numbered precincts and the Central Park Precinct. It ignores every filter
+  and draws above the chips and columns, flat or in 3D. A card gives "NYPD 19th Precinct station
+  house", the address and one source line. Why: NYPD puts each summons at the midblock point of its
+  street segment, and some of the tallest piles sit on a station house's block (the 19th's house is
+  18 m from a pile of 1,357), so they may show where summonses were written up, not where riders
+  were stopped. The data does not say which. BikeStat shows the houses to compare by eye and
+  publishes no numbers about them.
 
 Each summons point is the midblock point of the street segment where it was issued, not the exact
 spot. How the map draws them:
@@ -77,6 +101,12 @@ spot. How the map draws them:
 
 Click a chip or a column for that point's summonses by vehicle type and code. The method is
 Crash Mapper's illegal parking layer, which takes its stacked chips from SLAM.
+
+Colors by vehicle type: Bicycle dark blue, E-bike dark teal, E-scooter purple, Moped brown, DBIKE
+near-black. Each reaches 3:1 contrast on every basemap fill, and E-bike stays apart from the other
+four in normal vision and in simulated deuteranopia and protanopia (`site/tests/chips.test.mjs`).
+No summons color is red: red is kept for the context layer (cyclist deaths and ghost bikes).
+E-bike was red until 2026-12-04.
 
 Measured 2026-12-04 on the office Mac mini (Apple M4), Chromium and WebKit, 1400x900, at zoom 13:
 turning a tilted map of Williamsburg for 2018 to 2026 (9,397 points, 30,844 column pieces) and of
@@ -107,6 +137,9 @@ Highway Units.
 | Police precincts | [y76i-bdw7](https://data.cityofnewyork.us/d/y76i-bdw7) | NYC Department of City Planning, release 26c |
 | State Senate districts | [afns-vxeu](https://data.cityofnewyork.us/d/afns-vxeu) | NYC Department of City Planning, release 26c |
 | State Assembly districts | [5yfv-9hkp](https://data.cityofnewyork.us/d/5yfv-9hkp) | NYC Department of City Planning, release 26c |
+| Motor Vehicle Collisions - Crashes (cyclist deaths layer) | [h9gi-nx95](https://data.cityofnewyork.us/d/h9gi-nx95) | NYPD, on NYC Open Data (updated daily; terms: NYC Open Data's terms of use, no license stated on the dataset) |
+| Ghost bikes (`memorial=ghost_bike`) | [OpenStreetMap](https://www.openstreetmap.org/copyright), read through the [Overpass API](https://overpass-api.de/) | © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) |
+| NYPD station houses (addresses) | [NYPD, Precincts](https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page) on nyc.gov, read 2026-12-04; geocoded by BetaNYC with NYC Planning's Property Address Directory (PAD 26c) | NYPD; BetaNYC placed the points |
 | Street map | NYC OTI basemap, powered by Esri; [OpenFreeMap](https://openfreemap.org) positron if it does not load | NYC Office of Technology and Innovation |
 
 NYPD's data dictionary (`NYPD_B-Summons_DataDictionary.xlsx`, attached to both summons datasets)
@@ -117,6 +150,56 @@ and are always shown next to the code. DBIKE is shown as the code alone.
 
 The categories changed over time. The data has no EBIKE or ESCOOTER rows before 2022 (one
 ESCOOTER row in 2019) and no MOPED or DBIKE rows before 2025, so compare years with that in mind.
+
+### Context layer: what the sources say
+
+Data current as of 2026-12-04: crashes 2012-07-13 to 2026-11-24 (h9gi-nx95 last updated
+2026-12-04); ghost bikes as of OpenStreetMap's 2026-12-04T19:58:51Z state. The site shows its own
+dates in "About the data."
+
+- **Cyclist deaths.** Crashes with `number_of_cyclist_killed` above 0: 273 crashes, 274 cyclists
+  killed. By year, 2012 to 2026: 6, 11, 20, 15, 18, 26, 10, 31, 29, 19, 19, 31, 22, 10, 6 (2026
+  through November 24). 32 of them have no location in NYPD's data, so they are counted
+  (`meta.json`, by year) but not mapped. Every mapped crash is drawn, 2012 on.
+- **Who counts as a cyclist.** NYPD's own documentation (the dataset's description and its
+  attachment `MVCollisionsDataDictionary_20190813_ERD.xlsx`, read 2026-12-04) describes the column
+  only as "Number of cyclists killed", and the motorist columns as "vehicle occupants". It does not
+  say whether e-bike, e-scooter or moped riders count as cyclists, motorists or neither. The
+  vehicle type columns list "ebike" and "escooter" among the categories. BikeStat does not guess.
+- **Other totals.** The dataset's description says the data "is preliminary and subject to change
+  when the MV-104AN forms are amended based on revised crash details", and for "the most accurate,
+  up to date statistics on traffic fatalities" points to NYPD's
+  [Motor Vehicle Collisions page](https://www1.nyc.gov/site/nypd/stats/traffic-data/traffic-data-collision.page)
+  and [Vision Zero View](http://www.nycvzv.info/). So these counts can differ from those totals.
+  BikeStat does not change them to match.
+- **Ghost bikes.** 74 OpenStreetMap nodes tagged `memorial=ghost_bike` inside OSM relation 175905
+  (official_name "City of New York", area 3600175905, checked on every query). OpenStreetMap has
+  only the ghost bikes that mappers have added: this is not a complete list. Updated quarterly:
+  the weekly build reuses the cached answer and asks Overpass only when it is more than 90 days old
+  (a manual run of the workflow with `refresh_osm` asks now). One request, User-Agent "BetaNYC BikeStat (https://github.com/BetaNYC/bikestat)", backing
+  off on 429, 502, 503 and 504. The main Overpass server's policy discourages websites that only use
+  OSM data; BikeStat queries it about four times a year at build time, never from a visitor's browser.
+- **Linked pairs.** Crash records carry no names, so a link is a match on place and date, not
+  proof. "Linked" (method `tag`): a date in the ghost bike's own text (inscription, description,
+  subject or note) is the crash date, within 300 m. "Possible match" (`nearby`): within 50 m, and
+  the ghost bike's `start_date`, if it has one, 0 to 120 days after the crash. The 50 m comes from
+  the data: the distances from each ghost bike to its nearest crash run 10 to 39 m for 35 of them,
+  then jump to 56 m. Best pairs first, each crash and each ghost bike at most once; each link
+  records its method, meters, days apart and how many candidates each side had. On 2026-12-04:
+  33 links (1 by tag, 32 nearby); 208 mapped crashes with no ghost bike; 41 ghost bikes with no
+  crash in the data (many are older than 2012, when the dataset starts). No ghost bike carried
+  `wikidata`, `subject:wikidata` or `wikipedia`.
+
+## Licenses
+
+- Code: MIT (below).
+- **`data/context/ghost_bikes.geojson`, which the site publishes, is OpenStreetMap data and stays
+  under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/),
+  © OpenStreetMap contributors ([copyright](https://www.openstreetmap.org/copyright)).** It is a
+  derived database: share it under the ODbL and credit OpenStreetMap contributors. The build
+  writes `ghost_bikes.LICENSE.txt` beside it, and the file itself carries `license` and
+  `attribution` fields. The map credits OpenStreetMap contributors whenever the layer is on.
+- NYC Open Data files: NYC Open Data's terms of use.
 
 ## What BetaNYC changed
 
@@ -142,6 +225,24 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
   east-west), and points chained that way, are drawn at the busiest one: 5,175 points move, at
   most 6.7 meters. The
   `latitude` and `longitude` fields keep NYPD's values; only the map point moves.
+- Cyclist deaths: only crashes with a cyclist killed (filtered on the portal); Socrata's `location`
+  column left out (latitude and longitude hold the same point); every other field kept as
+  published; counts read as numbers and `crash_date` as a date; each crash placed in the same 26c
+  districts as the summonses; crashes with no location counted but not mapped; a `ghost_link`
+  added where a ghost bike was linked. This copy should not be considered the official record.
+  Official record: [Motor Vehicle Collisions - Crashes](https://data.cityofnewyork.us/d/h9gi-nx95) (NYPD).
+- Ghost bikes: tags kept as published; a way is drawn at the center Overpass gives it (none on
+  2026-12-04); each placed in the 26c districts; a `crash_link` added where a crash was linked.
+- NYPD station houses: NYPD's addresses as published, geocoded by BetaNYC with the City's own
+  address file (PAD, as normalized for NYC Planning Labs' GeoSearch), in DuckDB, without a web
+  geocoder. The address is read as written first; then "64-2" in Queens is read as 64-02, "19 1/2"
+  as 19, and a range such as "2271-89" as its first number. The Central Park Precinct's address is a
+  corner (86th Street and the Transverse Road), so its point is PAD's own place "NYPD PRECINCT 22".
+  Each match is checked against PAD's "NYPD PRECINCT n" place: they agree on the building for 75
+  houses; the 116th (new) has no PAD place; for the 40th, PAD's place is 257 Alexander Avenue, 1.2 km
+  from the 567 East 149th Street that NYPD lists, and BikeStat uses NYPD's address. On 2026-12-04
+  all 78 were placed. NYC Open Data has no station house dataset; NYC Planning's Facilities
+  Database (`ji82-xba5`) lists City property, not current station houses, so it is not used.
 - Bike routes: only the fields the map shows; lines simplified by about one meter and coordinates
   rounded to five decimals. District outlines are simplified for drawing only; points are placed
   using the full lines.
@@ -170,6 +271,9 @@ Needs [uv](https://docs.astral.sh/uv/) (Python 3.11 or newer) and Node.js 22 or 
 # 1. Data (from the repo root). Set SOCRATA_APP_TOKEN in your environment if you have one.
 uv run pipeline/fetch_routes.py      # bike routes -> data/raw/mzxg-pwib (gitignored)
 uv run pipeline/fetch_summons.py     # both summons datasets -> data/raw/ (gitignored)
+uv run pipeline/fetch_crashes.py     # crashes with a cyclist killed -> data/raw/h9gi-nx95
+uv run pipeline/fetch_ghost_bikes.py # ghost bikes, one Overpass query -> data/raw/osm-ghost-bikes
+uv run pipeline/fetch_station_houses.py  # NYPD's precincts page + PAD -> data/raw/nypd-station-houses
 uv run pipeline/build.py             # -> site/static/data (gitignored)
 
 # 2. Site
@@ -180,7 +284,13 @@ npm run dev                          # or: npm run build && npm run preview
 ```
 
 The fetch scripts make one request at a time, at least two seconds apart, honor `Retry-After`,
-and skip a dataset whose `rowsUpdatedAt` has not changed (`--force` fetches anyway). District lines
+and skip a dataset whose `rowsUpdatedAt` has not changed (`--force` fetches anyway).
+`fetch_station_houses.py` makes one request to NYPD's precincts page and downloads PAD (about 709
+MB, deleted after use; `--pad DIR` uses a local copy) once a quarter; a manual run of the workflow
+with `refresh_station_houses` does it now. nyc.gov answers 403 to any User-Agent but a desktop
+browser's, so that one request sends one. If the refresh fails, the build keeps the last copy, or
+the committed `data/reference/nypd_station_houses.json`, and says so. `--reference` rewrites the
+committed copy. District lines
 are committed in `data/reference/boundaries_wkb/`; `uv run pipeline/fetch_boundaries.py` rebuilds
 them.
 

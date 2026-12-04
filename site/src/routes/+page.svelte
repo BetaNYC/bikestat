@@ -4,22 +4,26 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// MapLibre 6 runs its worker as a separate module (same fix as Crash Mapper and SLAM v2).
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { asset } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { query, loadYears, yearsBetween } from '#lib/db.js';
 	import * as S from '#lib/sql.js';
 	import * as C from '#lib/chips.js';
-	import { readHash, writeHash } from '#lib/state.js';
+	import { readHash, writeHash, MAP_HASH_KEY } from '#lib/state.js';
 	import * as D from '#lib/drill.js';
+	import * as X from '#lib/context.js';
+	import * as SH from '#lib/stations.js';
 	import { areaLabel, GEO_LABEL, FACILITY, CATEGORY, categoryLabel, codeLabel, fmt, monthSpan } from '#lib/labels.js';
 	import { chooseBasemap, basemapSwitcher, carryOverlays, FALLBACK_STYLE_URL, SWITCH_NOTE } from '#lib/basemap.js';
 	import Filters from '#lib/Filters.svelte';
 	import Stats from '#lib/Stats.svelte';
-	import About from '#lib/About.svelte';
 
 	maplibregl.setWorkerUrl(workerUrl);
 
 	const DATA = asset('/data/');
 	const LOGO = asset('/img/betanyc-logo.svg');
+	const ABOUT = resolve('/about/');
+	/** Save the map's view for this tab, so the About page's "Back to the map" returns to it. */
+	function saveView() { try { sessionStorage.setItem(MAP_HASH_KEY, location.hash); } catch { /* back goes to the default view */ } }
 	const EMPTY = { type: 'FeatureCollection', features: [] };
 
 	let meta = $state(/** @type {any} */ (null));
@@ -29,7 +33,6 @@
 	let status = $state('Loading…');
 	let drawNote = $state('');
 	let mapNote = $state('');
-	let about = $state(false);
 	let phone = $state(false);
 	let sheet = $state(false);
 	let failed = $state('');
@@ -38,6 +41,19 @@
 	const LEGEND_KEY = 'bikestat.legend';
 	let filtersOpen = $state(true); // desktop only; the phone has its own sheet
 	const FILTERS_KEY = 'bikestat.filters';
+	// Context layers (#4): loaded the first time one is switched on; counts for the legend
+	const CTX_FILE = { deaths: 'context/cyclist_deaths.geojson', ghosts: 'context/ghost_bikes.geojson' };
+	const CTX_IMAGE = { deaths: 'ctx-death', ghosts: 'ctx-ghost' };
+	const CTX_LAYERS = ['ctx-deaths', 'ctx-ghosts', 'ctx-places'];
+	/** @type {{ deaths: any, ghosts: any }} */
+	const ctxData = { deaths: null, ghosts: null };
+	/** @type {Record<string, HTMLImageElement>} */
+	const ctxImages = {};
+	let ctxShown = $state({ deaths: 0, ghosts: 0, links: 0 });
+	// NYPD station houses (#8): loaded the first time the switch is turned on
+	/** @type {any} */
+	let shData = null;
+	let shShown = $state(0);
 	let tipsOpen = $state(true); // the map note at the bottom left
 	const TIPS_KEY = 'bikestat.tips';
 
@@ -83,6 +99,16 @@
 	let maxCache = { key: '', grid: /** @type {Record<number, number>} */ ({}), points: 0 };
 	let last = { key: '', mode: '', zb: -1, box: /** @type {any} */ (null), near: false };
 	let popup = /** @type {maplibregl.Popup | null} */ (null);
+	let cardOpen = $state(false); // a map card (popup) is open; on phones the map tips step aside for it
+
+	/** Open one map card, closing the one before. */
+	function showPopup(html, lngLat, maxWidth) {
+		popup?.remove();
+		const p = new maplibregl.Popup({ maxWidth }).setLngLat(lngLat).setHTML(html);
+		p.on('close', () => { if (popup === p) { popup = null; cardOpen = false; } });
+		popup = p.addTo(map);
+		cardOpen = true;
+	}
 	let retiredLoaded = false;
 	// Chips (src/lib/chips.js): grid zoomed out, flat stacks zoomed in, 3D discs when tilted.
 	const STACKS = Array.from({ length: C.STACK_CAP }, (_, i) => `chip-${i}`);
@@ -126,6 +152,8 @@
 			stats = { totals: totals[0], cats, codes: top, years, months, commands };
 			status = `${fmt(totals[0].n)} summonses`;
 			await draw(true);
+			await drawContext();
+			await drawStations();
 			hash();
 		} catch (e) {
 			failed = `The data could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
@@ -389,8 +417,7 @@
 			<p class="muted">${[s.neighborhood && areaLabel('neighborhood', s.neighborhood, meta.boundaries),
 				s.community_board && areaLabel('community_board', s.community_board, meta.boundaries),
 				s.city_council && `Council District ${s.city_council}`, s.nypd_precinct && `Precinct ${s.nypd_precinct}`].filter(Boolean).map(esc).join(' · ')}</p></div>`;
-		popup?.remove();
-		popup = new maplibregl.Popup({ maxWidth: '280px' }).setLngLat(lngLat).setHTML(html).addTo(map);
+		showPopup(html, lngLat, '280px');
 	}
 
 	function routePopup(p, lngLat) {
@@ -403,8 +430,100 @@
 			${p.instdate ? `<br>Installed or changed: ${esc(String(p.instdate).slice(0, 10))}` : ''}
 			${p.ret_date ? `<br>Retired: ${esc(String(p.ret_date).slice(0, 10))}` : ''}</p>
 			<p class="muted">NYC DOT bike routes (mzxg-pwib)</p></div>`;
-		popup?.remove();
-		popup = new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(lngLat).setHTML(html).addTo(map);
+		showPopup(html, lngLat, '260px');
+	}
+
+	/** Load both context files once (a death's popup names its ghost bike, and the other way). */
+	async function loadContext() {
+		if (ctxData.deaths && ctxData.ghosts) return;
+		const [d, g] = await Promise.all(Object.values(CTX_FILE).map(async (path) => {
+			const res = await fetch(`${DATA}${path}`);
+			if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+			return res.json();
+		}));
+		ctxData.deaths = d; ctxData.ghosts = g;
+	}
+
+	/** Draw the context layer when it is on: every located death and every ghost bike, whatever
+	 * filters are set (X.visible), and each linked pair as one place, a soft circle and a line
+	 * between them (X.linkedPlaces). */
+	async function drawContext() {
+		if (!ready || !f) return;
+		if (!f.ctx) {
+			for (const id of ['ctx-deaths', 'ctx-ghosts', 'ctx-links', 'ctx-places']) setData(id, EMPTY);
+			ctxShown = { deaths: 0, ghosts: 0, links: 0 };
+			return;
+		}
+		try { await loadContext(); } catch (e) {
+			failed = `The context layer could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
+			return;
+		}
+		const d = X.visible(ctxData.deaths, 'deaths');
+		const g = X.visible(ctxData.ghosts, 'ghosts');
+		const { lines, places } = X.linkedPlaces(ctxData.deaths, ctxData.ghosts, d, g);
+		setData('ctx-deaths', d); setData('ctx-ghosts', g); setData('ctx-links', lines); setData('ctx-places', places);
+		ctxShown = { deaths: d.features.length, ghosts: g.features.length, links: lines.features.length };
+	}
+
+	function toggleLayer() {
+		f.ctx = !f.ctx;
+		drawContext();
+		hash();
+	}
+
+	/** Draw the station houses when the switch is on: every house, whatever filters are set. */
+	async function drawStations() {
+		if (!ready || !f) return;
+		if (!f.sh) { setData('sh-houses', EMPTY); shShown = 0; return; }
+		try {
+			if (!shData) {
+				const res = await fetch(`${DATA}context/station_houses.geojson`);
+				if (!res.ok) throw new Error(`station_houses.geojson: HTTP ${res.status}`);
+				shData = await res.json();
+			}
+		} catch (e) {
+			failed = `The station houses could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
+			return;
+		}
+		const v = SH.visible(shData);
+		setData('sh-houses', v);
+		shShown = v.features.length;
+	}
+
+	function toggleStations() {
+		f.sh = !f.sh;
+		drawStations();
+		hash();
+	}
+
+	function stationPopup(hit) {
+		const x = shData?.features[hit.properties.k];
+		if (x) showPopup(SH.popup(x.properties), /** @type {any} */ (x.geometry.coordinates), '260px');
+	}
+
+	function contextPopup(hit) {
+		const kind = hit.properties.kind;
+		const x = ctxData[kind]?.features[hit.properties.k];
+		if (!x) return;
+		const p = x.properties;
+		// a linked crash and ghost bike are one place: one popup with both
+		const death = kind === 'deaths' ? x : p.crash_link && ctxData.deaths?.features.find((c) => c.properties.collision_id === p.crash_link.crash);
+		const ghost = kind === 'ghosts' ? x : p.ghost_link && ctxData.ghosts?.features.find((g) => X.ghostKey(g.properties) === p.ghost_link.ghost);
+		const html = death?.properties.ghost_link && ghost ? X.pairPopup(death.properties, ghost.properties)
+			: kind === 'deaths' ? X.deathPopup(p) : X.ghostPopup(p);
+		showPopup(html, /** @type {any} */ (x.geometry.coordinates), '280px');
+	}
+
+	/** The marker images (the two context markers and the station house shield), drawn at twice their size. */
+	async function loadMarkers() {
+		await Promise.all([...Object.entries(CTX_IMAGE), ['shield', SH.IMAGE]].map(async ([kind, id]) => {
+			const img = new Image();
+			const svg = kind === 'shield' ? SH.shieldSVG() : X.markerSVG(kind);
+			img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+			await img.decode();
+			ctxImages[id] = img;
+			if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
+		}));
 	}
 
 	function toggleRetired() {
@@ -489,6 +608,29 @@
 			layout: { 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 7, 'line-opacity': 0.9 } });
 		map.addLayer({ id: 'area-selected', type: 'line', source: 'area', filter: ['==', ['get', 'identifier'], '__none__'],
 			layout: { 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': 3 } });
+		// Context layers (#4), last so they draw over the chips, the 3D columns and the area line.
+		// Symbols: drawn in screen space, always on top and the same size flat or tilted; every
+		// marker shows (no collision hiding), and a ghost bike's pin stands on its point.
+		map.addSource('ctx-links', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		map.addSource('ctx-places', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		// a linked pair reads as one place: a soft red circle around both markers
+		map.addLayer({ id: 'ctx-places', type: 'circle', source: 'ctx-places',
+			paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 9, 16, 22], 'circle-color': X.RED, 'circle-opacity': 0.14,
+				'circle-stroke-color': X.LINK_COLOR, 'circle-stroke-width': 1.2, 'circle-stroke-opacity': 0.7, 'circle-pitch-alignment': 'viewport' } });
+		map.addSource('ctx-deaths', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		map.addSource('ctx-ghosts', { type: 'geojson', data: /** @type {any} */ (EMPTY), attribution: X.OSM_ATTRIBUTION });
+		map.addLayer({ id: 'ctx-links-casing', type: 'line', source: 'ctx-links', layout: { 'line-cap': 'round' },
+			paint: { 'line-color': '#fff', 'line-width': 4, 'line-opacity': 0.9 } });
+		map.addLayer({ id: 'ctx-links', type: 'line', source: 'ctx-links', layout: { 'line-cap': 'round' },
+			paint: { 'line-color': X.LINK_COLOR, 'line-width': 1.8, 'line-dasharray': [2, 1.5] } });
+		const marker = { 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport' };
+		// ghost bikes under the deaths: a pin stands above its point, so a death's ring next to it stays whole
+		map.addLayer({ id: 'ctx-ghosts', type: 'symbol', source: 'ctx-ghosts', layout: { ...marker, 'icon-image': CTX_IMAGE.ghosts, 'icon-size': 0.9, 'icon-anchor': 'bottom' } });
+		map.addLayer({ id: 'ctx-deaths', type: 'symbol', source: 'ctx-deaths', layout: { ...marker, 'icon-image': CTX_IMAGE.deaths, 'icon-size': 0.9 } });
+		// NYPD station houses (#8): over the chips, columns and area line, under the context markers
+		// (a death's ring next to a house stays whole). Screen-space symbols, flat or tilted.
+		map.addSource('sh-houses', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		map.addLayer({ id: 'sh-houses', type: 'symbol', source: 'sh-houses', layout: { ...marker, 'icon-image': SH.IMAGE, 'icon-size': 0.9 } }, 'ctx-places');
 	}
 
 	onMount(() => {
@@ -538,10 +680,21 @@
 			map.on('error', (e) => sw.handle(e));
 			map.on('load', async () => {
 				for (const id of Object.keys(map.getStyle().sources)) baseSources.add(id);
+				// the backup street map drops images added by hand: put the markers back when asked
+				map.on('styleimagemissing', (e) => { if (ctxImages[e.id] && !map.hasImage(e.id)) map.addImage(e.id, ctxImages[e.id], { pixelRatio: 2 }); });
+				await loadMarkers();
 				addOverlays();
 				map.on('click', (e) => {
 					const pad = phone ? 10 : 4;
 					const box = /** @type {any} */ ([[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]]);
+					// a ghost bike's pin stands above its point: pick the marker whose drawn center is nearest the click
+					const ctxHit = map.queryRenderedFeatures(/** @type {any} */ ([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]]), { layers: CTX_LAYERS })
+						.map((h) => { const q = map.project(/** @type {any} */ (h.geometry).coordinates); const dy = h.layer.id === 'ctx-ghosts' ? -15 : 0;
+							return { h, d: Math.hypot(q.x - e.point.x, q.y + dy - e.point.y) }; })
+						.filter((x) => x.d <= 14).sort((a, b) => a.d - b.d)[0]?.h;
+					if (ctxHit) { contextPopup(ctxHit); return; }
+					const shHit = map.queryRenderedFeatures(/** @type {any} */ ([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]]), { layers: ['sh-houses'] })[0];
+					if (shHit) { stationPopup(shHit); return; }
 					const area = f.geo !== 'citywide' ? map.queryRenderedFeatures(e.point, { layers: ['area-fill'] })[0] : null;
 					const id = area ? String(area.properties.identifier) : '';
 					if (area && id !== f.identifier) { popup?.remove(); setArea(f.geo, id); return; }
@@ -560,7 +713,7 @@
 					const route = map.queryRenderedFeatures(box, { layers: [...Object.keys(FACILITY).map((k) => `routes-${k}`), 'routes-retired'] })[0];
 					if (route) routePopup(route.properties, e.lngLat);
 				});
-				for (const l of ['summons', ...STACKS, 'discs', 'area-fill']) {
+				for (const l of ['summons', ...STACKS, 'discs', 'area-fill', ...CTX_LAYERS, 'sh-houses']) {
 					map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 					map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
 				}
@@ -592,7 +745,7 @@
 			<h1>BikeStat</h1>
 			<p class="tag">a prototype visualizing moving violations &amp; maybe other things</p>
 		</div>
-		<button class="about-btn" onclick={() => (about = true)}>About the data</button>
+		<a class="about-btn" href={ABOUT} data-sveltekit-reload onclick={saveView}>About the data</a>
 	</header>
 
 	<main class="body">
@@ -622,6 +775,17 @@
 							{/each}
 							<p class="row"><i class="ln gw" aria-hidden="true"></i>Greenway</p>
 							<label class="row ret"><input type="checkbox" checked={f.retired} onchange={toggleRetired} />Retired routes</label>
+							{#if f.ctx}
+								<p class="lh">{X.LAYER_LABEL}</p>
+								<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html X.markerSVG('deaths', 0.75)}</span>Crash in which a cyclist was killed ({fmt(ctxShown.deaths)}; NYPD crash records, 2012 on)</p>
+								<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html X.markerSVG('ghosts', 0.75)}</span>Ghost bike ({fmt(ctxShown.ghosts)}; OpenStreetMap)</p>
+								<p class="row ctxrow"><i class="pl" aria-hidden="true"></i>One place: a crash and a ghost bike matched by place and date, a possible match, not proof ({fmt(ctxShown.links)})</p>
+								<p class="sub">{X.LAYER_SCOPE} A crash record is not a summons. Neither one alone explains the other.</p>
+							{/if}
+							{#if f.sh}
+								<p class="lh">{SH.LAYER_LABEL}</p>
+								<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html SH.shieldSVG(0.8)}</span>NYPD precinct station house ({fmt(shShown)}; addresses from NYPD, placed by BetaNYC)</p>
+							{/if}
 						</div>
 					</section>
 				{:else}
@@ -649,7 +813,9 @@
 					{/if}
 				</div>
 			{/if}
-			{#if tipsOpen}
+			<!-- On phones an open card would sit under the tips, so they step aside until it closes (Noel, 2026-12-04). -->
+			{#if phone && cardOpen}
+			{:else if tipsOpen}
 				<!-- No box until there is a tip to show: while the data loads it was an empty box with only its × (2026-12-04). -->
 				{#if drawNote || mapNote}
 				<div class="note" id="map-tips">
@@ -684,27 +850,22 @@
 			{/if}
 			{#if failed}<p class="error" role="alert">{failed}</p>{/if}
 			{#if f && meta}
-				<Filters {f} {meta} {areas} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
+				<Filters {f} {meta} {areas} onlayer={toggleLayer} onstations={toggleStations} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
 				<hr />
-				{#if stats}<Stats s={stats} {f} {meta} {place} chips={D.applied(f, meta)}
+				{#if stats}<Stats s={stats} {f} {meta} {place} chips={D.applied(f, meta)} about={ABOUT} onabout={saveView}
 					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
 					oncode={(k) => { D.pickCode(f, k); refresh(); }}
 					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
 					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh(); }}
 					onclear={clearChip} />{:else}<p>{status}</p>{/if}
 				<hr />
-				<p class="src">Sources: <a href="https://data.cityofnewyork.us/d/57p3-pdcj">57p3-pdcj</a> and
-					<a href="https://data.cityofnewyork.us/d/bme5-7ty4">bme5-7ty4</a> (NYPD), <a href="https://data.cityofnewyork.us/d/mzxg-pwib">mzxg-pwib</a>
-					(NYC DOT), district lines release {meta.boundaries.release} (NYC Planning), all on NYC Open Data. BetaNYC modified this data:
-					five vehicle categories only, plates removed, points placed in districts, routes simplified.
-					Points are NYPD's midblock of the street segment, not the exact spot. A summons is an enforcement record, not a record of a crash.
-					Data {meta.min_date} to {meta.max_date}. <button class="linkish" onclick={() => (about = true)}>More about the data</button></p>
+				<!-- The long sources note moved to the About page (Noel, 2026-12-04). -->
+				<p class="src"><a href={`${ABOUT}#sources`} data-sveltekit-reload onclick={saveView}>Sources and what BetaNYC changed</a></p>
 			{:else if !failed}
 				<p>Loading…</p>
 			{/if}
 		</aside>
 	</main>
-	{#if about && meta}<About {meta} onclose={() => (about = false)} />{/if}
 </div>
 
 <style>
@@ -717,7 +878,7 @@
 	.titles { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
 	h1 { margin: 0; font: 700 1.35rem/1.2 var(--nys-font-family-heading); color: var(--nys-color-theme-strong); }
 	.tag { margin: 0; font-size: 13px; color: var(--nys-color-text-weak); }
-	.about-btn { margin-left: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--nys-color-theme); border-radius: var(--nys-radius-md, 4px);
+	.about-btn { display: inline-flex; align-items: center; text-decoration: none; margin-left: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--nys-color-theme); border-radius: var(--nys-radius-md, 4px);
 		background: #fff; color: var(--nys-color-theme-strong); font: 600 15px var(--nys-font-family-ui); cursor: pointer; white-space: nowrap; }
 	.body { flex: 1; min-height: 0; display: flex; position: relative; }
 	.mapwrap { flex: 1; position: relative; min-width: 0; }
@@ -742,8 +903,7 @@
 	.fs-chip.clear { background: var(--nys-color-theme); color: #fff; }
 	hr { border: 0; border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); margin: 20px 0; }
 	.src { font-size: 13px; line-height: 1.5; color: var(--nys-color-text-weak); }
-	.src a, .linkish { color: var(--nys-color-link); }
-	.linkish { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+	.src a { color: var(--nys-color-link); }
 	.error { color: #9b1c2c; font-weight: 600; }
 	.legend { position: absolute; left: 10px; top: 10px; z-index: 2; background: rgba(255, 255, 255, .95); border-radius: var(--nys-radius-md, 4px);
 		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: 13px; max-width: 240px;
@@ -769,6 +929,12 @@
 	.ln { width: 24px; flex: 0 0 24px; border-top: 3px solid; }
 	.ln.dash { border-top-style: dashed; }
 	.ln.gw { border-top: 8px solid #9fd8b0; }
+	.pl { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; background: rgba(200, 16, 46, .14); border: 1.2px solid rgba(138, 10, 31, .7); }
+	.ctxrow { align-items: flex-start; line-height: 1.3; padding: 2px 0; }
+	.mk { flex: 0 0 18px; display: inline-flex; justify-content: center; line-height: 0; }
+	.mk :global(svg) { width: 18px; height: auto; max-height: 22px; }
+	:global(.pop.ctx) { max-height: min(46vh, 420px); overflow-y: auto; }
+	:global(.pop.ctx .link) { background: #fbeaec; border-left: 3px solid #c8102e; padding: 4px 6px; }
 	.ret { cursor: pointer; min-height: 32px; }
 	.ret input { width: 18px; height: 18px; margin: 0; accent-color: var(--nys-color-theme); }
 	.note { position: absolute; left: 10px; bottom: 28px; z-index: 2; margin: 0; max-width: min(520px, calc(100% - 20px)); font-size: 12.5px;

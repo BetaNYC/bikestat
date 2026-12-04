@@ -6,8 +6,9 @@
 # Be quiet with the City's servers: the raw pulls (data/raw) are cached between runs, and each
 # fetch script first reads the dataset's metadata and skips the download when rowsUpdatedAt has
 # not changed. NYPD updates the summons data quarterly, so most runs make three metadata
-# requests and rebuild from the cache. District lines are committed (data/reference) and are not
-# fetched here.
+# requests and rebuild from the cache. The crash data (h9gi-nx95) updates daily, so its few
+# hundred rows are usually downloaded; the ghost bikes are one Overpass query a quarter.
+# District lines are committed (data/reference) and are not fetched here.
 #
 # Prototype: published at the plain github.io address with a noindex tag (site/src/app.html).
 # Anyone with the link can open it. Needs the repository secret SOCRATA_APP_TOKEN (optional:
@@ -18,6 +19,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      refresh_osm:
+        description: "Ask OpenStreetMap (Overpass) for the ghost bikes now, even if the copy is under 90 days old"
+        type: boolean
+        default: false
+      refresh_station_houses:
+        description: "Read NYPD's precincts page and geocode the station houses now, even if the copy is under 90 days old"
+        type: boolean
+        default: false
   schedule:
     # Mondays 12:23 UTC: 7:23 AM in New York in winter, 8:23 AM in summer.
     - cron: "23 12 * * 1"
@@ -61,6 +71,25 @@ jobs:
         run: |
           uv run pipeline/fetch_routes.py
           uv run pipeline/fetch_summons.py
+          uv run pipeline/fetch_crashes.py
+
+      # Context layer (#5). Ghost bikes are downloaded once a quarter (Noel, 2026-12-04): a cached
+      # copy under 90 days old is used as is, so most runs make no Overpass request. A manual run
+      # with refresh_osm asks now. One request at most; any failure stops the run, so an empty
+      # ghost-bike layer is never published.
+      - name: Ghost bikes from OpenStreetMap (Overpass, quarterly)
+        env:
+          REFRESH_OSM: ${{ inputs.refresh_osm && '--force' || '' }}
+        run: uv run pipeline/fetch_ghost_bikes.py $REFRESH_OSM
+
+      # NYPD station houses (#8). Once a quarter (or with refresh_station_houses): one request to
+      # NYPD's precincts page on nyc.gov, then the addresses are placed with NYC Planning's PAD
+      # file (about 709 MB, downloaded and deleted in the same step). If nyc.gov refuses the
+      # request, the run keeps the last copy (or the committed one in data/reference) and says so.
+      - name: NYPD station houses (nyc.gov and PAD, quarterly)
+        env:
+          REFRESH_SH: ${{ inputs.refresh_station_houses && '--force' || '' }}
+        run: uv run pipeline/fetch_station_houses.py $REFRESH_SH
 
       - name: Save raw pulls for the next run
         uses: actions/cache/save@v4
@@ -72,6 +101,8 @@ jobs:
         run: |
           uv run pipeline/build.py
           echo "Data through $(jq -r .max_date site/static/data/meta.json), $(jq -r .rows site/static/data/meta.json) summonses." >> "$GITHUB_STEP_SUMMARY"
+          echo "Context: $(jq -r .context.cyclist_deaths.crashes site/static/data/meta.json) crashes with a cyclist killed, $(jq -r .context.ghost_bikes.ghost_bikes site/static/data/meta.json) ghost bikes, $(jq -r .context.links.links site/static/data/meta.json) linked." >> "$GITHUB_STEP_SUMMARY"
+          echo "Station houses: $(jq -r .station_houses.placed site/static/data/meta.json) placed, checked $(jq -r .station_houses.checked site/static/data/meta.json). $(jq -r '.station_houses.fallback // ""' site/static/data/meta.json)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build site
         working-directory: site

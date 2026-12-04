@@ -1,0 +1,118 @@
+// The context layers (src/lib/context.js). Run: npm test.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as X from '../src/lib/context.js';
+import { lighten, LIGHTEN_FILL } from '../src/lib/basemap.js';
+
+const death = (id, ym, lon, lat, extra = {}) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] },
+	properties: { collision_id: id, ym, crash_date: `${String(ym).slice(0, 4)}-${String(ym).slice(4)}-07`, community_board: 301,
+		city_council: 33, neighborhood: 'Williamsburg', ...extra } });
+const ghost = (id, lon, lat, extra = {}) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] },
+	properties: { osm_type: 'node', osm_id: id, tags: { memorial: 'ghost_bike' }, community_board: 301, city_council: 33,
+		neighborhood: 'Williamsburg', ...extra } });
+
+test('one layer in the link: ctx=1, and older ctx=deaths,ghosts links still turn it on', () => {
+	assert.equal(X.readLayer('1'), true);
+	assert.equal(X.readLayer('ghosts, DEATHS'), true);
+	assert.equal(X.readLayer('nope'), false);
+	assert.equal(X.readLayer(null), false);
+	assert.equal(X.writeLayer(true), '1');
+	assert.equal(X.writeLayer(false), '');
+	assert.equal(X.LAYER_LABEL, 'Cyclist deaths and ghost bikes');
+});
+
+test('the layer ignores every filter: dates, vehicle types, codes and areas', () => {
+	const deaths = { features: [death('a', 202003, -73.95, 40.71), death('b', 201207, -73.95, 40.71), death('c', 202005, -73.9, 40.7, { community_board: 101, city_council: 1 })] };
+	assert.deepEqual(X.visible(deaths, 'deaths').features.map((x) => x.properties), [{ k: 0, kind: 'deaths' }, { k: 1, kind: 'deaths' }, { k: 2, kind: 'deaths' }]);
+	// visible() takes no filter at all, so nothing the summons filters hold can narrow it
+	assert.equal(X.visible.length, 2);
+	const ghosts = { features: [ghost(1, -73.95, 40.71), ghost(2, -73.9, 40.7, { community_board: 101, city_council: 1 })] };
+	assert.equal(X.visible(ghosts, 'ghosts').features.length, 2);
+	assert.match(X.LAYER_SCOPE, /ignores every filter, areas included/);
+});
+
+test('a link line only when both ends are drawn', () => {
+	const link = { ghost: 'node/7', method: 'nearby', distance_m: 20, days_apart: 3, crash_candidates: 1 };
+	const deaths = { features: [death('a', 202003, -73.95, 40.71, { ghost_link: link }), death('b', 202004, -73.9, 40.7)] };
+	const ghosts = { features: [ghost(7, -73.9502, 40.7101)] };
+	const lines = X.linkLines(deaths, ghosts, X.visible(deaths, 'deaths'), X.visible(ghosts, 'ghosts'));
+	assert.equal(lines.features.length, 1);
+	assert.deepEqual(lines.features[0].geometry.coordinates, [[-73.95, 40.71], [-73.9502, 40.7101]]);
+	assert.equal(X.linkLines(deaths, ghosts, X.visible(deaths, 'deaths'), { features: [] }).features.length, 0);
+	// one place: a circle at the pair's middle, keyed to the crash
+	const { places } = X.linkedPlaces(deaths, ghosts, X.visible(deaths, 'deaths'), X.visible(ghosts, 'ghosts'));
+	assert.equal(places.features.length, 1);
+	assert.deepEqual(places.features[0].properties, { k: 0, kind: 'deaths', method: 'nearby' });
+	assert.deepEqual(places.features[0].geometry.coordinates.map((c) => +c.toFixed(5)), [-73.9501, 40.71005]);
+});
+
+const CRASH = { crash_date: '2020-09-07', crash_time: '9:05', on_street_name: 'WILLIAMSBURG STREET EAST', cross_street_name: 'WYTHE AVENUE',
+	borough: 'BROOKLYN', zip_code: '11211', number_of_cyclist_killed: 1, number_of_cyclist_injured: 0, number_of_persons_killed: 1,
+	number_of_persons_injured: 2, number_of_motorist_injured: 2, collision_id: 'x', community_board: 301, city_council: 33 };
+
+test('death card: killed, date, address, source; no people table, no districts', () => {
+	const d = X.deathPopup(CRASH);
+	assert.match(d, /<h4>A cyclist was killed here<\/h4>/);
+	assert.match(d, /September 7, 2020/);
+	assert.match(d, /WILLIAMSBURG STREET EAST at WYTHE AVENUE, BROOKLYN 11211/);
+	assert.match(d, /NYPD crash record \(h9gi-nx95\)<\/a>, preliminary/);
+	assert.match(d, /href="https:\/\/data\.cityofnewyork\.us\/d\/h9gi-nx95"/);
+	assert.doesNotMatch(d, /<table|Injured|Killed<|Council|Community|9:05/);
+	assert.doesNotMatch(d, /class="link"/, 'no match line without a ghost bike');
+	assert.match(X.deathPopup({ ...CRASH, number_of_cyclist_killed: 2 }), /<h4>2 cyclists were killed here<\/h4>/);
+	assert.ok(!X.deathPopup({ ...CRASH, on_street_name: '<b>' }).includes('<b>'), 'escaped');
+	const near = X.deathPopup({ ...CRASH, ghost_link: { ghost: 'node/1', method: 'nearby', distance_m: 30 } });
+	assert.match(near, /Possible match by place and time, about 30 m away\. Not proof\./);
+	assert.match(X.deathPopup({ ...CRASH, ghost_link: { ghost: 'node/1', method: 'tag', distance_m: 11 } }), /Matched by the date on the ghost bike, about 11 m away\./);
+});
+
+test('ghost bike card: name and placed date, removed if so, match, OSM source and credit', () => {
+	const g = X.ghostPopup({ osm_type: 'node', osm_id: 8390776327, tags: { name: 'Robyn Hightman', start_date: '2019-06', 'removed:historic': 'memorial', inscription: 'long text' },
+		crash_link: { crash: 'x', crash_date: '2019-06-03', method: 'nearby', distance_m: 20 } });
+	assert.match(g, /<h4>Ghost bike for Robyn Hightman, placed 2019-06<\/h4>/);
+	assert.match(g, /OpenStreetMap marks it as removed/);
+	assert.match(g, /Possible match by place and time, about 20 m away\. Not proof\. Crash on June 3, 2019\./);
+	assert.match(g, /https:\/\/www\.openstreetmap\.org\/node\/8390776327/);
+	assert.match(g, /openstreetmap\.org\/copyright/);
+	assert.doesNotMatch(g, /long text|Council|Community/);
+	assert.match(X.ghostPopup({ osm_type: 'node', osm_id: 1, tags: {} }), /<h4>Ghost bike<\/h4>/);
+});
+
+test('pair card: one place, both sources, as short as the others', () => {
+	const d = { ...CRASH, ghost_link: { ghost: 'node/1', method: 'tag', distance_m: 11 } };
+	const g = { osm_type: 'node', osm_id: 1, tags: { name: 'Sarah Pitts', start_date: '2020-09' }, crash_link: { crash: 'x' } };
+	const html = X.pairPopup(d, g);
+	assert.match(html, /<h4>A cyclist was killed here<\/h4>/);
+	assert.match(html, /September 7, 2020/);
+	assert.match(html, /Ghost bike for Sarah Pitts, placed 2020-09\./);
+	assert.match(html, /Matched by the date on the ghost bike, about 11 m away\./);
+	assert.match(html, /h9gi-nx95/);
+	assert.match(html, /openstreetmap\.org\/node\/1/);
+	assert.doesNotMatch(html, /<table|Council|Community/);
+	assert.match(X.pairPopup({ ...d, ghost_link: { ...d.ghost_link, method: 'nearby' } }, g), /Possible match by place and time/);
+});
+
+test('no correlation numbers in the words the layers show', () => {
+	const words = [X.matchText({ method: 'nearby', distance_m: 1 }), X.matchText({ method: 'tag', distance_m: 1 }), X.LAYER_LABEL, X.LAYER_SCOPE].join(' ');
+	assert.doesNotMatch(words, /correlat|per summons|rate|ratio|%/i);
+});
+
+// WCAG 2.2 SC 1.4.11: 3:1 for graphical objects. The markers' outer line is OUTLINE; inside it
+// the white body sets them off the dark chips and columns.
+const lum = (hex) => {
+	const [r, g, b] = hex.match(/\w\w/g).map((h) => parseInt(h, 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+
+test('markers: the outer line reaches 3:1 on every basemap fill, the red on white and on the line', () => {
+	const fills = ['#f5f0ea', '#edeceb', '#ccc9c4', '#dcdbda', '#bfbdb8', '#96a797', '#88a9bc', '#f2f3f0', '#eaeae6', '#c2c8ca'];
+	for (const bg of [...fills, ...fills.map((x) => lighten(x, LIGHTEN_FILL))]) assert.ok(contrast(X.OUTLINE, bg) >= 3, bg);
+	assert.ok(contrast(X.RED, '#ffffff') >= 3);
+	assert.ok(contrast('#ffffff', X.OUTLINE) >= 3);
+	assert.ok(contrast(X.LINK_COLOR, '#f5f0ea') >= 3);
+	// two different shapes, not just two colors
+	assert.match(X.markerSVG('deaths'), /<circle/);
+	assert.match(X.markerSVG('ghosts'), /<path d="M12 29C/);
+	assert.match(X.markerSVG('deaths', 1), /width="24" height="24"/);
+});
