@@ -9,6 +9,7 @@
 	import * as S from '#lib/sql.js';
 	import * as C from '#lib/chips.js';
 	import { readHash, writeHash } from '#lib/state.js';
+	import * as D from '#lib/drill.js';
 	import { areaLabel, GEO_LABEL, FACILITY, CATEGORY, categoryLabel, codeLabel, fmt, monthSpan } from '#lib/labels.js';
 	import { chooseBasemap, basemapSwitcher, carryOverlays, FALLBACK_STYLE_URL, SWITCH_NOTE } from '#lib/basemap.js';
 	import Filters from '#lib/Filters.svelte';
@@ -33,6 +34,7 @@
 	let sheet = $state(false);
 	let failed = $state('');
 	let legendOpen = $state(true);
+	let datePrev = /** @type {[string, string] | null} */ (null); // the months before a year or month was clicked
 	const LEGEND_KEY = 'bikestat.legend';
 
 	/** Open or close the legend and remember it on this device (storage can be blocked: then it is not remembered). */
@@ -519,9 +521,14 @@
 		<aside id="panel" class="panel" class:open={sheet} aria-label="Filters and totals" tabindex="-1">
 			{#if failed}<p class="error" role="alert">{failed}</p>{/if}
 			{#if f && meta}
-				<Filters {f} {meta} {areas} onchange={refresh} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
+				<Filters {f} {meta} {areas} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
 				<hr />
-				{#if stats}<Stats s={stats} {f} {place} />{:else}<p>{status}</p>{/if}
+				{#if stats}<Stats s={stats} {f} {meta} {place} chips={D.applied(f, meta)}
+					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
+					oncode={(k) => { D.pickCode(f, k); refresh(); }}
+					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
+					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh(); }}
+					onclear={(k) => { D.clearApplied(f, meta, k); if (k !== 'veh' && k !== 'code') datePrev = null; refresh(); }} />{:else}<p>{status}</p>{/if}
 				<hr />
 				<p class="src">Sources: <a href="https://data.cityofnewyork.us/d/57p3-pdcj">57p3-pdcj</a> and
 					<a href="https://data.cityofnewyork.us/d/bme5-7ty4">bme5-7ty4</a> (NYPD), <a href="https://data.cityofnewyork.us/d/mzxg-pwib">mzxg-pwib</a>
