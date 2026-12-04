@@ -27,8 +27,9 @@ What is asked (read 2026-12-04):
 
 Politeness (https://dev.overpass-api.de/overpass-doc/en/preface/commons.html and the wiki's
 "Public Overpass API instances"): one query per build, a User-Agent that names BikeStat and its
-repository, and the result cached in data/raw: a copy younger than MAX_AGE_DAYS is used as is
-(--force asks again). 429 means the rate limit and 504 means the server has no room for the query
+repository, and the result cached in data/raw: a copy younger than MAX_AGE_DAYS (90, about a
+quarter) is used as is, so the weekly build asks Overpass about four times a year (--force asks
+again; the workflow's manual run has a refresh_osm input for that). 429 means the rate limit and 504 means the server has no room for the query
 now (the manual); 502 and 503 came back on 2026-12-04 with the body "This Overpass API server is
 currently at capacity ... Retry your request using exponential backoff". All four are retried after a pause that starts at 15 seconds (the manual's "resubmit the
 requests after the 15 seconds") and doubles, or after Retry-After when the server sends one.
@@ -73,7 +74,8 @@ area(id:{AREA_OFFSET + NYC_RELATION})->.nyc;
 );
 out tags center;
 """
-MAX_AGE_DAYS = 6
+# Noel, 2026-12-04: OSM data is downloaded once a quarter; the weekly build reuses the cache.
+MAX_AGE_DAYS = 90
 TRIES = 5
 FIRST_PAUSE = 15.0
 PAUSE_CAP = 300.0

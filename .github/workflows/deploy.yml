@@ -7,8 +7,8 @@
 # fetch script first reads the dataset's metadata and skips the download when rowsUpdatedAt has
 # not changed. NYPD updates the summons data quarterly, so most runs make three metadata
 # requests and rebuild from the cache. The crash data (h9gi-nx95) updates daily, so its few
-# hundred rows are usually downloaded; the ghost bikes are one Overpass query a week. District lines are committed (data/reference) and are not
-# fetched here.
+# hundred rows are usually downloaded; the ghost bikes are one Overpass query a quarter.
+# District lines are committed (data/reference) and are not fetched here.
 #
 # Prototype: published at the plain github.io address with a noindex tag (site/src/app.html).
 # Anyone with the link can open it. Needs the repository secret SOCRATA_APP_TOKEN (optional:
@@ -19,6 +19,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      refresh_osm:
+        description: "Ask OpenStreetMap (Overpass) for the ghost bikes now, even if the copy is under 90 days old"
+        type: boolean
+        default: false
   schedule:
     # Mondays 12:23 UTC: 7:23 AM in New York in winter, 8:23 AM in summer.
     - cron: "23 12 * * 1"
@@ -64,10 +69,14 @@ jobs:
           uv run pipeline/fetch_summons.py
           uv run pipeline/fetch_crashes.py
 
-      # Context layers (#5). One Overpass query per run at most (a cached copy under six days old
-      # is used as is). Any failure stops the run, so an empty ghost-bike layer is never published.
-      - name: Fetch ghost bikes from OpenStreetMap (Overpass)
-        run: uv run pipeline/fetch_ghost_bikes.py
+      # Context layer (#5). Ghost bikes are downloaded once a quarter (Noel, 2026-12-04): a cached
+      # copy under 90 days old is used as is, so most runs make no Overpass request. A manual run
+      # with refresh_osm asks now. One request at most; any failure stops the run, so an empty
+      # ghost-bike layer is never published.
+      - name: Ghost bikes from OpenStreetMap (Overpass, quarterly)
+        env:
+          REFRESH_OSM: ${{ inputs.refresh_osm && '--force' || '' }}
+        run: uv run pipeline/fetch_ghost_bikes.py $REFRESH_OSM
 
       - name: Save raw pulls for the next run
         uses: actions/cache/save@v4

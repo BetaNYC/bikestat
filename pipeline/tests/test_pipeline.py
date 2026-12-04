@@ -376,16 +376,19 @@ class FetchGhostBikesTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             fetch_ghost_bikes.post("q", run=FakeCurl(busy), sleep=lambda s: None)
 
-    def test_cache_is_used_for_six_days(self):
+    def test_cache_is_used_for_about_a_quarter(self):
         import datetime as dt
         raw = pathlib.Path(tempfile.mkdtemp())
         body = (FIX / "overpass-ghost-bikes-sample.json").read_bytes()
         t0 = dt.datetime(2026, 12, 4, tzinfo=dt.UTC)
         rec = fetch_ghost_bikes.fetch(raw=raw, run=FakeCurl([(200, body, "HTTP/1.1 200\r\n\r\n")]), now=lambda: t0)
         self.assertEqual(rec["ghost_bikes"], 3)
-        fetch_ghost_bikes.fetch(raw=raw, run=FakeCurl([]), now=lambda: t0 + dt.timedelta(days=5))  # no request
+        fetch_ghost_bikes.fetch(raw=raw, run=FakeCurl([]), now=lambda: t0 + dt.timedelta(days=89))  # no request
         curl = FakeCurl([(200, body, "HTTP/1.1 200\r\n\r\n")])
-        fetch_ghost_bikes.fetch(raw=raw, run=curl, now=lambda: t0 + dt.timedelta(days=7))
+        fetch_ghost_bikes.fetch(raw=raw, run=curl, now=lambda: t0 + dt.timedelta(days=91))
+        self.assertEqual(len(curl.calls), 1)
+        curl = FakeCurl([(200, body, "HTTP/1.1 200\r\n\r\n")])
+        fetch_ghost_bikes.fetch(force=True, raw=raw, run=curl, now=lambda: t0 + dt.timedelta(days=92))  # forced
         self.assertEqual(len(curl.calls), 1)
 
 
