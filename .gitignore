@@ -1,0 +1,16 @@
+# Downloads and built data: made by the pipeline, published with the site, never committed
+data/raw/
+site/static/data/
+# Node / SvelteKit
+site/node_modules/
+site/build/
+site/.svelte-kit/
+node_modules/
+# Python
+__pycache__/
+*.pyc
+.venv/
+# Local research and screenshots
+research/screens/
+.DS_Store
+.playwright-mcp/
