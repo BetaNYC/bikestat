@@ -1,1 +1,148 @@
-# bikestat
+---
+title: BikeStat
+created: 2026-12-04
+updated: 2026-12-04
+type: readme
+status: prototype
+tags: [project, nyc-open-data, nypd, transportation, map]
+---
+
+# BikeStat
+
+A BetaNYC prototype. BikeStat maps the moving-violation summonses (B summonses) that the New York
+City Police Department (NYPD) issued to bicycles, e-bikes, e-scooters and mopeds, drawn over the
+City's bike route network.
+
+- **Report generated:** 2026-12-04
+- **Data current as of:** summonses 2018-01-01 to 2026-09-30 (NYPD's year-to-date dataset last
+  updated 2026-11-05, the historic dataset 2026-04-28); bike routes last updated 2026-07-24;
+  district lines NYC Planning release 26c. The published site rebuilds every Monday and shows its
+  own dates under "About the data."
+
+A summons is an enforcement record. It shows where and when a summons was written. It is not a
+record of a crash, an injury or a danger, and a count of summonses says as much about where
+enforcement happens as about what people do.
+
+## What it does
+
+- Filter by community board, City Council district, Assembly district, State Senate district,
+  neighborhood (NTA) or police precinct, or citywide. Pick an area by clicking the map or from a list.
+- Filter by month range (2018 to the newest month), vehicle type (a toggle for each of BIKE,
+  EBIKE, ESCOOTER, DBIKE and MOPED) and violation code, for example NYC Traffic Rule 4-06(b)(1),
+  which NYPD publishes as `NYCTRR 406B1`.
+- Totals by vehicle type, the most common codes, counts by year and by month, and the issuing
+  command.
+- Download the summonses in view as CSV.
+- The view is kept in the URL, so a link opens the same filters.
+
+Each summons point is the midblock point of the street segment where it was issued, not the exact
+spot. Zoomed out, points are added up in a grid; zoomed in, there is one circle per point, sized by
+count.
+
+**Precinct, two ways.** The "Police Precinct" area filter uses NYC Planning's precinct lines: the
+precinct the point is in. The "Issuing command" breakdown uses NYPD's `rpt_owning_cmd`, the command
+that wrote the summons. They can differ; NYPD's data dictionary says commands in the 400s are
+Highway Units.
+
+## Sources
+
+| Data | Dataset | Publisher |
+|---|---|---|
+| Moving Violation B Summons (Year to Date) | [57p3-pdcj](https://data.cityofnewyork.us/d/57p3-pdcj) | NYPD, on NYC Open Data |
+| Moving Violation B Summons (Historic) | [bme5-7ty4](https://data.cityofnewyork.us/d/bme5-7ty4) | NYPD, on NYC Open Data |
+| New York City Bike Routes | [mzxg-pwib](https://data.cityofnewyork.us/d/mzxg-pwib) | NYC Department of Transportation |
+| City Council districts | [872g-cjhh](https://data.cityofnewyork.us/d/872g-cjhh) | NYC Department of City Planning, release 26c |
+| Community districts | [5crt-au7u](https://data.cityofnewyork.us/d/5crt-au7u) | NYC Department of City Planning, release 26c |
+| Neighborhood Tabulation Areas | [9nt8-h7nd](https://data.cityofnewyork.us/d/9nt8-h7nd) | NYC Department of City Planning, release 26c |
+| Police precincts | [y76i-bdw7](https://data.cityofnewyork.us/d/y76i-bdw7) | NYC Department of City Planning, release 26c |
+| State Senate districts | [afns-vxeu](https://data.cityofnewyork.us/d/afns-vxeu) | NYC Department of City Planning, release 26c |
+| State Assembly districts | [5yfv-9hkp](https://data.cityofnewyork.us/d/5yfv-9hkp) | NYC Department of City Planning, release 26c |
+| Street map | NYC OTI basemap, powered by Esri; [OpenFreeMap](https://openfreemap.org) positron if it does not load | NYC Office of Technology and Innovation |
+
+NYPD's data dictionary (`NYPD_B-Summons_DataDictionary.xlsx`, attached to both summons datasets)
+lists the vehicle categories ATV, BIKE, CAR/SUV, MOTORCYCLE, OTHER and TRUCK/BUS. It does not
+define EBIKE, ESCOOTER, MOPED or DBIKE, and it publishes no description for each violation code.
+The plain names on the map (Bicycle, E-bike, E-scooter, Moped) are BetaNYC's reading of the codes
+and are always shown next to the code. DBIKE is shown as the code alone.
+
+The categories changed over time. The data has no EBIKE or ESCOOTER rows before 2022 (one
+ESCOOTER row in 2019) and no MOPED or DBIKE rows before 2025, so compare years with that in mind.
+
+## What BetaNYC changed
+
+This is BetaNYC's copy, not the official record. BetaNYC modified the data:
+
+- Kept only the vehicle categories BIKE, EBIKE, ESCOOTER, DBIKE and MOPED.
+- Left out the license plate number and plate state (`reg_plate_num`, `reg_state_cd`). They are
+  never downloaded. Every other field NYPD publishes is kept, except Socrata's map-point column
+  (`latitude` and `longitude` hold the same point).
+- Where a summons is in both datasets, kept it once (the year-to-date copy).
+- Placed each point in the release 26c districts: inside a district first, then on its line; on a
+  tie, the lowest `cartodb_id`. A borough is the borough of that community district.
+- Summonses with no usable location are counted but not mapped.
+- Bike routes: only the fields the map shows; lines simplified by about one meter and coordinates
+  rounded to five decimals. District outlines are simplified for drawing only; points are placed
+  using the full lines.
+
+## Inspiration
+
+This prototype was prompted by a [post on X by Tom Flaschen (@sharpie_eraser)](https://x.com/sharpie_eraser/status/2128869449331826940)
+on 2026-12-04 about NYPD's enforcement of the e-bike speed limit under NYC Traffic Rule 4-06(b)(1).
+
+## Run it
+
+Needs [uv](https://docs.astral.sh/uv/) (Python 3.11 or newer) and Node.js 22 or newer.
+
+```sh
+# 1. Data (from the repo root). Set SOCRATA_APP_TOKEN in your environment if you have one.
+uv run pipeline/fetch_routes.py      # bike routes -> data/raw/mzxg-pwib (gitignored)
+uv run pipeline/fetch_summons.py     # both summons datasets -> data/raw/ (gitignored)
+uv run pipeline/build.py             # -> site/static/data (gitignored)
+
+# 2. Site
+cd site
+npm ci
+npm test
+npm run dev                          # or: npm run build && npm run preview
+```
+
+The fetch scripts make one request at a time, at least two seconds apart, honor `Retry-After`,
+and skip a dataset whose `rowsUpdatedAt` has not changed (`--force` fetches anyway). District lines
+are committed in `data/reference/boundaries_wkb/`; `uv run pipeline/fetch_boundaries.py` rebuilds
+them.
+
+Tests:
+
+```sh
+uv run --no-project --with "duckdb>=1.1,<3" python -m unittest discover -s pipeline/tests -v
+cd site && npm test && npm run build
+```
+
+## Quarterly refresh
+
+NYPD updates the summons data quarterly. The site rebuilds itself every Monday
+(`.github/workflows/deploy.yml`), and a run picks up new data on its own. After NYPD posts an update:
+
+1. Check the run in the Actions tab: its summary line gives the newest date and the row count.
+2. Open the site and check the newest month, the totals by vehicle type, and "About the data."
+3. If NYPD added or renamed a column, `fetch_summons.py` stops and says which; read the data
+   dictionary before changing the script.
+4. When a new year starts, the historic dataset (`bme5-7ty4`) takes the old year's rows. The build
+   keeps one copy of each summons, so nothing is counted twice.
+5. When NYC Planning publishes a new district release, run `fetch_boundaries.py`, commit
+   `data/reference/`, and update the release named here.
+
+## Deploy
+
+GitHub Pages, published from Actions at the plain `github.io` address under `/bikestat`, with
+`<meta name="robots" content="noindex">`. Anyone with the link can open it. Add the repository
+secret `SOCRATA_APP_TOKEN` for the City's higher rate limit. Built data is never committed.
+
+## Credits and license
+
+A BetaNYC prototype. Built on patterns from BetaNYC's Crash Mapper (boundaries pipeline, app and
+workflows), SLAM (basemap), and the POPS map (design tokens from the New York State Design System,
+`@nysds/styles`, themed in BetaNYC colors and fonts).
+
+Code: [MIT License](LICENSE), Copyright (c) 2026 BetaNYC, a project of the Fund for the City of
+New York.
