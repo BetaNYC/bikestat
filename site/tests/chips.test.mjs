@@ -175,7 +175,10 @@ test('chip zoom: chips from 13 (12.5 with an area), and 3D columns limited by po
 	assert.equal(C.AREA_CHIP_ZOOM, 12.5);
 	// the busiest views measured 2026-12-04 fit: zoom 13 all years, 31,078 chips at 5,456 points
 	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 31078, points: 5456 }), 'stacks');
-	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 30000, points: C.COLUMN_POINT_LIMIT + 1 }), 'dense');
+	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 30000, points: C.COLUMN_POINT_LIMIT + 1, view: '3d' }), 'dense');
+	// tilted, only the points count: every year in Williamsburg is 55,000 chips but 9,397 points
+	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 55000, points: 9397, view: '3d' }), 'stacks');
+	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 55000, points: 9397, view: 'flat' }), 'dense');
 });
 
 test('stackColumns: height in proportion to the count, one segment per vehicle type, no cap', () => {

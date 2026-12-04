@@ -50,7 +50,8 @@
 	let mapEl;
 	let ready = false;
 	let areaFC = /** @type {any} */ (null);
-	let seq = 0;
+	let seq = 0; // refresh() calls; a newer one wins
+	let drawSeq = 0; // draw() calls, counted apart so a map move never cancels the totals
 	let maxCache = { key: '', grid: /** @type {Record<number, number>} */ ({}), points: 0 };
 	let last = { key: '', mode: '', zb: -1, box: /** @type {any} */ (null), near: false };
 	let popup = /** @type {maplibregl.Popup | null} */ (null);
@@ -64,10 +65,11 @@
 	let mode = 'grid'; // 'grid', 'stacks' or 'dense' (drawn as the grid)
 	let view = $state('flat'); // 'flat' or '3d', from the map's tilt (C.chipView)
 	let rows = /** @type {any[]} */ ([]); // the points drawn as stacks; a chip's `k` is its place here
+	let counted = { chips: /** @type {number | null} */ (null), points: /** @type {number | null} */ (null), areaPicked: false }; // the last draw's counts
 	let discZoom = -1; // the zoom the discs on the map were built for
 	let tilted = false; // the 3D button's state
 	let baseKind = 'city';
-	const drawStats = { mode: '', view: '', drawn: 0, query_ms: 0, draw_ms: 0, zoom: 0, pitch: 0 };
+	const drawStats = { mode: '', view: '', points: 0, drawn: 0, query_ms: 0, draw_ms: 0, zoom: 0, pitch: 0 };
 
 	const params = () => $state.snapshot(f);
 	const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -108,6 +110,9 @@
 	async function draw(force = false) {
 		if (!ready || !f) return;
 		const p = params();
+		// a move can end before refresh() has loaded the years (the camera flies to a picked area
+		// while they load); loadYears is chained, so this waits for them and is free once loaded
+		await loadYears(DATA, yearsBetween(p.startDate, p.endDate, meta.years));
 		const zoom = map.getZoom();
 		const areaPicked = p.geo !== 'citywide' && !!p.identifier;
 		const viewBox = queryBox();
@@ -117,7 +122,7 @@
 		// A pan inside what is already drawn needs nothing new.
 		if (!force && key === last.key && near === last.near && (near || zb === last.zb) && last.box && S.boxInside(viewBox, last.box)) return;
 		const box = S.padBox(viewBox);
-		const my = ++seq;
+		const my = ++drawSeq;
 		const t1 = performance.now();
 		if (maxCache.key !== key) maxCache = { key, grid: {}, points: 0 };
 		let chips = null, shown = 0;
@@ -125,7 +130,9 @@
 			const [c] = await query(C.chipCountSQL(p, box));
 			chips = c.chips; shown = c.points;
 		}
-		const m = C.chooseMode({ zoom, areaPicked, chips, points: shown || null });
+		const tiltView = C.chipView(map.getPitch(), view);
+		const m = C.chooseMode({ zoom, areaPicked, chips, points: near ? shown : null, view: tiltView });
+		counted = { chips, points: near ? shown : null, areaPicked };
 		let fc = null, pts = null;
 		if (m === 'stacks') {
 			pts = await query(C.stackPointsSQL(p, box));
@@ -134,7 +141,7 @@
 			if (maxCache.grid[zb] == null) maxCache.grid[zb] = (await query(S.gridMaxSQL(p, size)))[0].max ?? 0;
 			fc = S.circleFeatures(await query(S.gridSQL(p, size, box)), maxCache.grid[zb]);
 		}
-		if (my !== seq && !force) return;
+		if (my !== drawSeq && !force) return;
 		drawStats.query_ms = Math.round(performance.now() - t1);
 		const t2 = performance.now();
 		mode = m;
@@ -153,7 +160,7 @@
 		drawNote = C.drawNote(m, view, shown);
 		last = { key, mode: m, zb, box, near };
 		map.once('idle', () => { drawStats.draw_ms = Math.round(performance.now() - t2); });
-		Object.assign(drawStats, { mode: m, view, zoom: Math.round(zoom * 100) / 100, pitch: Math.round(map.getPitch()) });
+		Object.assign(drawStats, { mode: m, view, points: shown, zoom: Math.round(zoom * 100) / 100, pitch: Math.round(map.getPitch()) });
 	}
 
 	/** What to count and draw: the map's bounds, or on a tilted map the near part of the screen
@@ -200,6 +207,8 @@
 		const t = map.getPitch() > C.TILT_OFF;
 		if (t !== tilted) { tilted = t; tiltCtl.set(t); }
 		const v = C.chipView(map.getPitch(), view);
+		// flat and 3D have different limits, so tilting can change whether piles fit: redraw then
+		if (v !== view && mode !== 'grid' && C.chooseMode({ zoom: map.getZoom(), ...counted, view: v }) !== mode) { view = v; draw(true); return; }
 		if (mode !== 'stacks') { view = v; return; }
 		const resize = v === '3d' && Math.abs(map.getZoom() - discZoom) >= C.DISC_REBUILD_ZOOM;
 		if (v === view && !resize) return;
@@ -258,11 +267,79 @@
 			}
 		}
 		f.identifier = id;
-		map.setFilter('area-selected', ['==', ['get', 'identifier'], id || '__none__']);
+		const sel = ['==', ['get', 'identifier'], id || '__none__'];
+		for (const l of ['area-halo', 'area-selected']) map.setFilter(l, sel);
 		const feat = id && areaFC?.features.find((x) => String(x.properties.identifier) === id);
-		if (feat) map.fitBounds(bbox(feat.geometry), { padding: phone ? 24 : { top: 90, left: 40, right: 400, bottom: 40 }, maxZoom: 15, duration: 500 });
+		setData('area-dim', feat ? dimOutside(feat.geometry) : EMPTY);
+		/** @type {any} */ (window).__bikestat_area = feat ? feat.geometry : null; // for the browser check
+		// on a phone the open legend covers most of the map, so picking an area folds it away (not
+		// remembered: the next visit opens it as the person left it)
+		if (feat && phone && legendOpen) legendOpen = false;
+		if (feat) fitArea(feat.geometry);
 		if (phone && id) sheet = false;
 		refresh();
+	}
+
+	/** Room the area leaves for what sits over the map: the legend (top left), the zoom and 3D
+	 * buttons (top right), the note (bottom). The filters panel is beside the map, not over it. */
+	function areaPadding() {
+		const noteH = /** @type {HTMLElement | null} */ (document.querySelector('.mapwrap .note'))?.offsetHeight ?? 0;
+		const bottom = Math.max(40, noteH + 36);
+		if (phone) return { top: 64, left: 16, right: 56, bottom };
+		const lg = /** @type {HTMLElement | null} */ (document.querySelector('section.legend'));
+		return { top: 56, left: lg ? lg.offsetLeft + lg.offsetWidth + 24 : 40, right: 64, bottom };
+	}
+
+	/**
+	 * Fly to the picked area, keeping the map's tilt and turn. MapLibre's cameraForBounds fits the
+	 * area as if the map were flat (it takes `bearing` but not `pitch`; see maplibre-gl 6.21
+	 * cameraForBoxAndBearing), and on a tilted map the near side then spills off the screen. So on
+	 * a tilted map the fit is checked with map.project at the target camera (jumped to and back in
+	 * the same task, so nothing is drawn and the moves are marked `probe`) and corrected.
+	 */
+	function fitArea(g) {
+		const padding = areaPadding();
+		const pitch = map.getPitch(), bearing = map.getBearing();
+		const MAX = 16;
+		let cam = map.cameraForBounds(bbox(g), { padding, bearing, maxZoom: MAX });
+		if (!cam) return;
+		if (pitch > 1) {
+			const start = { center: map.getCenter(), zoom: map.getZoom(), bearing, pitch };
+			const pts = outline(g);
+			const { clientWidth: w, clientHeight: h } = map.getCanvas();
+			const aw = w - padding.left - padding.right, ah = h - padding.top - padding.bottom;
+			const ax = padding.left + aw / 2, ay = padding.top + ah / 2;
+			for (let i = 0; i < 4; i++) {
+				map.jumpTo({ ...cam, pitch }, { probe: true });
+				const xy = pts.map((q) => map.project(q));
+				const xs = xy.map((q) => q.x), ys = xy.map((q) => q.y);
+				const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+				const k = Math.min(aw / (x1 - x0), ah / (y1 - y0));
+				const dx = (x0 + x1) / 2 - ax, dy = (y0 + y1) / 2 - ay;
+				const zoom = Math.min(cam.zoom + Math.log2(k), MAX);
+				cam = { center: map.unproject([w / 2 + dx, h / 2 + dy]), zoom, bearing };
+				if (Math.abs(Math.log2(k)) < 0.02 && Math.abs(dx) < 2 && Math.abs(dy) < 2) break;
+			}
+			map.jumpTo(start, { probe: true });
+		}
+		map.easeTo({ ...cam, pitch, bearing, duration: 600 });
+	}
+
+	/** The vertices of an area's outer rings. */
+	function outline(g) {
+		const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+		return polys.flatMap((p) => p[0]);
+	}
+
+	/** A sheet over the map with the picked area cut out of it, to dim what is outside. Holes wind
+	 * the other way from the sheet, which is how MapLibre tells a hole from a second polygon. */
+	function dimOutside(g) {
+		const area = (r) => r.reduce((a, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return a + (x * v - u * y); }, 0);
+		const sheet = [[-75.5, 39.8], [-72.4, 39.8], [-72.4, 41.6], [-75.5, 41.6], [-75.5, 39.8]];
+		const sign = Math.sign(area(sheet));
+		const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+		const holes = polys.map((p) => (Math.sign(area(p[0])) === sign ? [...p[0]].reverse() : p[0]));
+		return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [sheet, ...holes] } }] };
 	}
 
 	function bbox(g) {
@@ -325,6 +402,9 @@
 	}
 
 	function addOverlays() {
+		// A light dim outside the picked area, over the basemap and under everything of ours
+		map.addSource('area-dim', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		map.addLayer({ id: 'area-dim', type: 'fill', source: 'area-dim', paint: { 'fill-color': '#1b1b1b', 'fill-opacity': 0.12 } });
 		map.addSource('routes', { type: 'geojson', data: `${DATA}routes/current.geojson` });
 		map.addSource('routes-retired-data', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
 		map.addLayer({ id: 'routes-retired', type: 'line', source: 'routes-retired-data', layout: { visibility: f.retired ? 'visible' : 'none' },
@@ -367,8 +447,12 @@
 				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'], 'symbol-height-offset': ['get', 'top'] },
 			paint: { 'text-color': C.LABEL_COLOR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 } });
 		map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#333', 'line-width': 1, 'line-opacity': 0.7 } });
+		// The picked area: a dark line with a white halo, so it reads on the map, the dim and the
+		// columns (it is drawn after them, so a column never hides it)
+		map.addLayer({ id: 'area-halo', type: 'line', source: 'area', filter: ['==', ['get', 'identifier'], '__none__'],
+			layout: { 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 7, 'line-opacity': 0.9 } });
 		map.addLayer({ id: 'area-selected', type: 'line', source: 'area', filter: ['==', ['get', 'identifier'], '__none__'],
-			paint: { 'line-color': '#111', 'line-width': 3 } });
+			layout: { 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': 3 } });
 	}
 
 	onMount(() => {
@@ -444,11 +528,11 @@
 				}
 				ready = true;
 				if (f.retired) { f.retired = false; toggleRetired(); }
-				map.on('moveend', () => { draw(false); hash(); });
+				map.on('moveend', (e) => { if (!e.probe) { draw(false); hash(); } });
 				// pitch fires all through a tilt, so the chips stand up as soon as it passes C.TILT_ON;
 				// zoomend resizes the discs (onTilt rebuilds only when the zoom moved enough)
-				map.on('pitch', onTilt);
-				map.on('zoomend', onTilt);
+				map.on('pitch', (e) => { if (!e.probe) onTilt(); });
+				map.on('zoomend', (e) => { if (!e.probe) onTilt(); });
 				onTilt(); // a link can open tilted
 				/** @type {any} */ (window).__bikestat_draw = drawStats; // for the browser check
 				if (f.geo !== 'citywide') {

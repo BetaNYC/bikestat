@@ -43,9 +43,10 @@ export const AREA_CHIP_ZOOM = 12.5;
 /** Most flat chips drawn at once. Measured 2026-12-04: the busiest padded zoom-13 desktop view
  * holds 11,787 chips for 2026 and 31,078 for every year; 40,000 circles held 60 fps (journal). */
 export const CHIP_LIMIT = 40000;
-/** Most points drawn as 3D columns at once (each a few polygons). Measured 2026-12-04: the busiest
- * zoom-13 view holds 2,837 points for 2026 and 5,456 for every year. */
-export const COLUMN_POINT_LIMIT = 8000;
+/** Most points drawn as 3D columns at once (each a few polygons). Measured 2026-12-04: a desktop
+ * view tilted to 60 at zoom 13 holds 3,656 points in East Harlem for 2026 and 9,397 in
+ * Williamsburg for every year (the near 80% of the screen, padded). */
+export const COLUMN_POINT_LIMIT = 12000;
 
 /** Grid circles: a neutral blue-gray, so they never read as one vehicle category. */
 export const GRID_COLOR = '#455a64';
@@ -141,11 +142,12 @@ export function shade(hex, dot, intensity = 0.5) {
 // ---- which way to draw
 
 /** @returns {'grid' | 'stacks' | 'dense'} `chips` and `points` are null when not counted (zoomed
- * out). Piles are drawn only when both fit: flat chips by CHIP_LIMIT, 3D columns by
- * COLUMN_POINT_LIMIT, so tilting never needs a new count. */
-export function chooseMode({ zoom, areaPicked, chips, points = null }) {
+ * out). Flat stacks are limited by chips (CHIP_LIMIT), 3D columns by points (COLUMN_POINT_LIMIT),
+ * since a column is a few polygons however tall it is. */
+export function chooseMode({ zoom, areaPicked, chips, points = null, view = 'flat' }) {
 	if (zoom < (areaPicked ? AREA_CHIP_ZOOM : CHIP_ZOOM)) return 'grid';
-	return chips != null && chips <= CHIP_LIMIT && (points == null || points <= COLUMN_POINT_LIMIT) ? 'stacks' : 'dense';
+	if (view === '3d') return points != null && points <= COLUMN_POINT_LIMIT ? 'stacks' : 'dense';
+	return chips != null && chips <= CHIP_LIMIT ? 'stacks' : 'dense';
 }
 
 export const needsChipCount = (zoom, areaPicked) => zoom >= (areaPicked ? AREA_CHIP_ZOOM : CHIP_ZOOM);
