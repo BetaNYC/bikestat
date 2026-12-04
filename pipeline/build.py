@@ -327,8 +327,7 @@ def main() -> None:
     meta["categories"] = list(CATEGORIES)
     # Context layers (#5): cyclist deaths (#2) and ghost bikes (#3). Each stops the build if its
     # raw pull is missing or empty, rather than shipping an empty layer.
-    meta["context"] = {"cyclist_deaths": context.build_crashes(con, RAW, SITE, place),
-                       "ghost_bikes": context.build_ghost_bikes(con, RAW, SITE, place)}
+    meta["context"] = context.build_context(con, RAW, SITE, place)
     (SITE / "meta.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
     print(f"wrote {SITE / 'meta.json'}")
 
