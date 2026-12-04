@@ -1,8 +1,8 @@
 // The page's state in the URL hash, so a link opens the same view:
-// #/?start=2026-01&end=2026-09&geo=city_council&id=9&veh=BIKE,EBIKE&code=NYC%20406B1&retired=1&ctx=deaths,ghosts&lat=&lng=&zoom=
+// #/?start=2026-01&end=2026-09&geo=city_council&id=9&veh=BIKE,EBIKE&code=NYC%20406B1&retired=1&ctx=1&lat=&lng=&zoom=
 // Pure functions, tested in tests/state.test.mjs.
 import { CATEGORIES, GEOS, codeKey } from './sql.js';
-import { readLayers, writeLayers } from './context.js';
+import { readLayer, writeLayer } from './context.js';
 
 const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -17,8 +17,8 @@ export function defaults(meta) {
 		vehicles: Object.fromEntries(CATEGORIES.map((c) => [c, true])),
 		code: '',
 		retired: false,
-		// context layers (#4): off by default, kept in the link as ctx=deaths,ghosts
-		ctx: readLayers('')
+		// the context layer (#4): off by default, kept in the link as ctx=1
+		ctx: false
 	};
 }
 
@@ -47,7 +47,7 @@ export function readHash(hash, meta) {
 		f.code = codeKey(law, c);
 	}
 	f.retired = q.get('retired') === '1';
-	f.ctx = readLayers(q.get('ctx'));
+	f.ctx = readLayer(q.get('ctx'));
 	const lat = +q.get('lat'), lng = +q.get('lng'), zoom = +q.get('zoom');
 	const pitch = Math.min(Math.max(+q.get('pitch') || 0, 0), 60), bearing = (((+q.get('bearing') || 0) % 360) + 360) % 360;
 	const view = lat > 40 && lat < 41.2 && lng > -74.6 && lng < -73.4 && zoom > 0 && zoom < 22 ? { center: [lng, lat], zoom, pitch, bearing } : null;
@@ -62,7 +62,7 @@ export function writeHash(f, view) {
 	if (on.length !== CATEGORIES.length) q.set('veh', on.join(','));
 	if (f.code) q.set('code', f.code);
 	if (f.retired) q.set('retired', '1');
-	if (writeLayers(f.ctx)) q.set('ctx', writeLayers(f.ctx));
+	if (f.ctx) q.set('ctx', writeLayer(true));
 	if (view) {
 		q.set('lat', view.center[1].toFixed(5));
 		q.set('lng', view.center[0].toFixed(5));

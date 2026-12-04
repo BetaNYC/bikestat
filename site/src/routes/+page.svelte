@@ -42,7 +42,7 @@
 	// Context layers (#4): loaded the first time one is switched on; counts for the legend
 	const CTX_FILE = { deaths: 'context/cyclist_deaths.geojson', ghosts: 'context/ghost_bikes.geojson' };
 	const CTX_IMAGE = { deaths: 'ctx-death', ghosts: 'ctx-ghost' };
-	const CTX_LAYERS = ['ctx-deaths', 'ctx-ghosts'];
+	const CTX_LAYERS = ['ctx-deaths', 'ctx-ghosts', 'ctx-places'];
 	/** @type {{ deaths: any, ghosts: any }} */
 	const ctxData = { deaths: null, ghosts: null };
 	/** @type {Record<string, HTMLImageElement>} */
@@ -429,30 +429,30 @@
 		ctxData.deaths = d; ctxData.ghosts = g;
 	}
 
-	/** Draw the context layers that are on, filtered like the summonses (X.visible), and the
-	 * lines between linked pairs when both layers are on. */
+	/** Draw the context layer when it is on: every death and ghost bike in the picked area
+	 * (X.visible; the summonses' dates, vehicle types and codes do not apply), and each linked
+	 * pair as one place, a soft circle and a line between them (X.linkedPlaces). */
 	async function drawContext() {
 		if (!ready || !f) return;
-		const on = $state.snapshot(f.ctx);
-		if (!on.deaths && !on.ghosts) {
-			for (const id of ['ctx-deaths', 'ctx-ghosts', 'ctx-links']) setData(id, EMPTY);
+		if (!f.ctx) {
+			for (const id of ['ctx-deaths', 'ctx-ghosts', 'ctx-links', 'ctx-places']) setData(id, EMPTY);
 			ctxShown = { deaths: 0, ghosts: 0, links: 0 };
 			return;
 		}
 		try { await loadContext(); } catch (e) {
-			failed = `A context layer could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
+			failed = `The context layer could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
 			return;
 		}
 		const p = params();
-		const d = on.deaths ? X.visible(ctxData.deaths, 'deaths', p) : EMPTY;
-		const g = on.ghosts ? X.visible(ctxData.ghosts, 'ghosts', p) : EMPTY;
-		const lines = on.deaths && on.ghosts ? X.linkLines(ctxData.deaths, ctxData.ghosts, d, g) : EMPTY;
-		setData('ctx-deaths', d); setData('ctx-ghosts', g); setData('ctx-links', lines);
+		const d = X.visible(ctxData.deaths, 'deaths', p);
+		const g = X.visible(ctxData.ghosts, 'ghosts', p);
+		const { lines, places } = X.linkedPlaces(ctxData.deaths, ctxData.ghosts, d, g);
+		setData('ctx-deaths', d); setData('ctx-ghosts', g); setData('ctx-links', lines); setData('ctx-places', places);
 		ctxShown = { deaths: d.features.length, ghosts: g.features.length, links: lines.features.length };
 	}
 
-	function toggleLayer(k) {
-		f.ctx[k] = !f.ctx[k];
+	function toggleLayer() {
+		f.ctx = !f.ctx;
 		drawContext();
 		hash();
 	}
@@ -469,11 +469,11 @@
 		const x = ctxData[kind]?.features[hit.properties.k];
 		if (!x) return;
 		const p = x.properties;
-		let html;
-		if (kind === 'deaths') {
-			const other = p.ghost_link && ctxData.ghosts?.features.find((g) => X.ghostKey(g.properties) === p.ghost_link.ghost);
-			html = X.deathPopup(p, other?.properties.tags ?? null, areaText(p));
-		} else html = X.ghostPopup(p, areaText(p));
+		// a linked crash and ghost bike are one place: one popup with both
+		const death = kind === 'deaths' ? x : p.crash_link && ctxData.deaths?.features.find((c) => c.properties.collision_id === p.crash_link.crash);
+		const ghost = kind === 'ghosts' ? x : p.ghost_link && ctxData.ghosts?.features.find((g) => X.ghostKey(g.properties) === p.ghost_link.ghost);
+		const html = death?.properties.ghost_link && ghost ? X.pairPopup(death.properties, ghost.properties, areaText(p))
+			: kind === 'deaths' ? X.deathPopup(p, null, areaText(p)) : X.ghostPopup(p, areaText(p));
 		popup?.remove();
 		popup = new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(/** @type {any} */ (x.geometry.coordinates)).setHTML(html).addTo(map);
 	}
@@ -575,6 +575,11 @@
 		// Symbols: drawn in screen space, always on top and the same size flat or tilted; every
 		// marker shows (no collision hiding), and a ghost bike's pin stands on its point.
 		map.addSource('ctx-links', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		map.addSource('ctx-places', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
+		// a linked pair reads as one place: a soft red circle around both markers
+		map.addLayer({ id: 'ctx-places', type: 'circle', source: 'ctx-places',
+			paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 9, 16, 22], 'circle-color': X.RED, 'circle-opacity': 0.14,
+				'circle-stroke-color': X.LINK_COLOR, 'circle-stroke-width': 1.2, 'circle-stroke-opacity': 0.7, 'circle-pitch-alignment': 'viewport' } });
 		map.addSource('ctx-deaths', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
 		map.addSource('ctx-ghosts', { type: 'geojson', data: /** @type {any} */ (EMPTY), attribution: X.OSM_ATTRIBUTION });
 		map.addLayer({ id: 'ctx-links-casing', type: 'line', source: 'ctx-links', layout: { 'line-cap': 'round' },
@@ -727,18 +732,12 @@
 							{/each}
 							<p class="row"><i class="ln gw" aria-hidden="true"></i>Greenway</p>
 							<label class="row ret"><input type="checkbox" checked={f.retired} onchange={toggleRetired} />Retired routes</label>
-							{#if f.ctx.deaths || f.ctx.ghosts}
-								<p class="lh">Context layers</p>
-								{#if f.ctx.deaths}
-									<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html X.markerSVG('deaths', 0.75)}</span>Crash in which a cyclist was killed ({fmt(ctxShown.deaths)} shown; NYPD crash records)</p>
-								{/if}
-								{#if f.ctx.ghosts}
-									<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html X.markerSVG('ghosts', 0.75)}</span>Ghost bike ({fmt(ctxShown.ghosts)} shown; OpenStreetMap)</p>
-								{/if}
-								{#if f.ctx.deaths && f.ctx.ghosts}
-									<p class="row ctxrow"><i class="ln lk" aria-hidden="true"></i>Linked by place and date: a possible match, not proof ({fmt(ctxShown.links)} shown)</p>
-								{/if}
-								<p class="sub">A crash record is not a summons. Neither one alone explains the other.</p>
+							{#if f.ctx}
+								<p class="lh">{X.LAYER_LABEL}</p>
+								<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html X.markerSVG('deaths', 0.75)}</span>Crash in which a cyclist was killed ({fmt(ctxShown.deaths)}; NYPD crash records, 2012 on)</p>
+								<p class="row ctxrow"><span class="mk" aria-hidden="true">{@html X.markerSVG('ghosts', 0.75)}</span>Ghost bike ({fmt(ctxShown.ghosts)}; OpenStreetMap)</p>
+								<p class="row ctxrow"><i class="pl" aria-hidden="true"></i>One place: a crash and a ghost bike matched by place and date, a possible match, not proof ({fmt(ctxShown.links)})</p>
+								<p class="sub">{X.LAYER_SCOPE} A crash record is not a summons. Neither one alone explains the other.</p>
 							{/if}
 						</div>
 					</section>
@@ -890,7 +889,7 @@
 	.ln { width: 24px; flex: 0 0 24px; border-top: 3px solid; }
 	.ln.dash { border-top-style: dashed; }
 	.ln.gw { border-top: 8px solid #9fd8b0; }
-	.ln.lk { border-top: 2px dashed #8a0a1f; }
+	.pl { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; background: rgba(200, 16, 46, .14); border: 1.2px solid rgba(138, 10, 31, .7); }
 	.ctxrow { align-items: flex-start; line-height: 1.3; padding: 2px 0; }
 	.mk { flex: 0 0 18px; display: inline-flex; justify-content: center; line-height: 0; }
 	.mk :global(svg) { width: 18px; height: auto; max-height: 22px; }

@@ -54,12 +54,13 @@ test('a view outside New York is ignored', () => {
 	assert.equal(readHash('#/?lat=0&lng=0&zoom=5', meta).view, null);
 });
 
-test('context layers: off by default, ctx= in the link reads back', () => {
-	assert.deepEqual(defaults(meta).ctx, { deaths: false, ghosts: false });
-	const f = { ...defaults(meta), ctx: { deaths: true, ghosts: true } };
-	const h = writeHash(f, null);
-	assert.match(h, /ctx=deaths%2Cghosts/);
-	assert.deepEqual(readHash(h, meta).f.ctx, { deaths: true, ghosts: true });
+test('context layer: off by default, ctx=1 in the link, older ctx= links still turn it on', () => {
+	assert.equal(defaults(meta).ctx, false);
+	const h = writeHash({ ...defaults(meta), ctx: true }, null);
+	assert.match(h, /ctx=1/);
+	assert.equal(readHash(h, meta).f.ctx, true);
 	assert.doesNotMatch(writeHash(defaults(meta), null), /ctx=/);
-	assert.deepEqual(readHash('#/?ctx=ghosts,bogus', meta).f.ctx, { deaths: false, ghosts: true });
+	assert.equal(readHash('#/?ctx=deaths,ghosts', meta).f.ctx, true);
+	assert.equal(readHash('#/?ctx=ghosts', meta).f.ctx, true);
+	assert.equal(readHash('#/?ctx=bogus', meta).f.ctx, false);
 });
