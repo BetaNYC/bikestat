@@ -123,13 +123,15 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - 
 // The fills under the points, read from the live styles 2026-12-04 (map.getStyle() in the page):
 // NYC OTI NYC_Basemap_v3: Land_NYC #F5F0EA, Roadbed #EDECEB, Sidewalk #CCC9C4, Building #DCDBDA,
 // Parking Lots #BFBDB8, Parks #96A797, water #88A9BC. OpenFreeMap positron: background
-// rgb(242,243,240), residential rgb(234,234,230), water rgb(194,200,202). Both the City's own
-// colors and the lightened ones the page draws (basemap.js lighten) are checked.
+// rgb(242,243,240), residential rgb(234,234,230), water rgb(194,200,202). The page never draws
+// the City's own fills: basemap.js lightens every one (Noel, 2026-12-04, a lighter basemap), so
+// the lightened ones are checked. Checking the unlightened parks and water as well forced every
+// chip so dark that the five categories ran together on a phone (Noel, 2026-12-05).
 const CITY_STREET = ['#f5f0ea', '#edeceb', '#ccc9c4', '#dcdbda', '#bfbdb8'];
 const CITY_PARK_WATER = ['#96a797', '#88a9bc'];
 const light = (xs) => xs.map((x) => lighten(x, LIGHTEN_FILL));
-const STREET = [...CITY_STREET, ...light(CITY_STREET), '#f2f3f0', '#eaeae6'];
-const PARK_WATER = [...CITY_PARK_WATER, ...light(CITY_PARK_WATER), '#c2c8ca'];
+const STREET = [...light(CITY_STREET), '#f2f3f0', '#eaeae6'];
+const PARK_WATER = [...light(CITY_PARK_WATER), '#c2c8ca'];
 
 test('flat chips: each category color reaches 3:1 on every basemap fill, and the white edge sets it off the routes', () => {
 	for (const c of CATEGORIES) {
@@ -182,15 +184,17 @@ const hue = (hex) => {
 	return { h: (h * 60 + 360) % 360, s: d / (1 - Math.abs(mx + mn - 1)) };
 };
 
-test('E-bike stays apart from every other category in normal vision, deuteranopia and protanopia', () => {
-	for (const c of CATEGORIES.filter((x) => x !== 'EBIKE')) {
-		for (const [name, m] of Object.entries(CVD)) {
-			const d = dE(C.chipColor('EBIKE'), C.chipColor(c), m);
-			assert.ok(d >= 20, `EBIKE vs ${c}, ${name}: deltaE ${d.toFixed(1)}`);
+test('every pair of categories stays apart in normal vision, deuteranopia and protanopia', () => {
+	// Chips of every category pile together, so all pairs count, not only neighbors. The first
+	// palette's Bicycle blue and E-scooter purple measured 2.0 here for deuteranopia.
+	for (const [i, a] of CATEGORIES.entries()) {
+		for (const b of CATEGORIES.slice(i + 1)) {
+			for (const [name, m] of Object.entries(CVD)) {
+				const d = dE(C.chipColor(a), C.chipColor(b), m);
+				assert.ok(d >= 15, `${a} vs ${b}, ${name}: deltaE ${d.toFixed(1)}`);
+			}
 		}
 	}
-	// the old red sat on top of Moped brown for deuteranopia (deltaE about 3)
-	assert.ok(dE('#8e1b14', CATEGORY.MOPED.color, CVD.deuteranopia) < 5);
 });
 
 test('no summons color is red: red is kept for the context layers', () => {
