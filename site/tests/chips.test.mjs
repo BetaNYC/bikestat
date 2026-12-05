@@ -155,6 +155,18 @@ test('flat chips: every chip reaches 3:1 on every basemap fill, by its fill or b
 	}
 });
 
+test('markTile: a tile of the fill with one dot of the mark color in the middle', () => {
+	const t = C.markTile('#50e8f8', '#1b1b1b', 12);
+	assert.equal(t.data.length, 12 * 12 * 4);
+	const px = (x, y) => Array.from(t.data.slice((y * 12 + x) * 4, (y * 12 + x) * 4 + 4));
+	assert.deepEqual(px(0, 0), [0x50, 0xe8, 0xf8, 255]);
+	assert.deepEqual(px(6, 6), [0x1b, 0x1b, 0x1b, 255]);
+	// marks only on sets that list them, and only real vehicle types
+	for (const p of PALETTES) for (const m of p.marks ?? []) assert.ok(CATEGORIES.includes(m), `set ${p.id}: ${m}`);
+	assert.deepEqual(palette(6).marks, ['MOPED']);
+	assert.deepEqual(C.MARKED, palette(DEFAULT_PALETTE).marks ?? []);
+});
+
 test('palettes: numbered, the default exists, and a link picks one', () => {
 	assert.deepEqual(PALETTES.map((p) => p.id), PALETTES.map((_, i) => i + 1));
 	assert.equal(palette(DEFAULT_PALETTE).id, DEFAULT_PALETTE);

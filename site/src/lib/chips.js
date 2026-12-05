@@ -57,6 +57,28 @@ export const GRID_OPACITY = 0.55;
  * the dark sets, dark for the bright ones, where it carries the contrast (palettes.js). */
 export const CHIP_EDGE = ACTIVE.edge;
 export const CHIP_EDGE_WIDTH = ACTIVE.edgeWidth;
+/** Vehicle types whose chips carry dark dots (palettes.js `marks`), the dot color, and sizes. */
+export const MARKED = ACTIVE.marks ?? [];
+export const MARK_COLOR = ACTIVE.edge;
+export const MARK_RADIUS = 1.3;
+export const MARK_IMAGE = 'chip-dots';
+
+/**
+ * The 3D columns' dotted pattern: a square tile of `fill` with one dot of `dot` in the middle, as
+ * MapLibre's addImage takes it ({ width, height, data }, RGBA). Drawn at pixelRatio 2, so a 12 px
+ * tile repeats every 6 screen pixels.
+ */
+export function markTile(fill, dot, size = 12, r = 2.6) {
+	const rgb = (h) => h.match(/\w\w/g).map((x) => parseInt(x, 16));
+	const [f, d] = [rgb(fill), rgb(dot)];
+	const data = new Uint8Array(size * size * 4);
+	const c = (size - 1) / 2;
+	for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+		const px = Math.hypot(x - c, y - c) <= r ? d : f;
+		data.set([...px, 255], (y * size + x) * 4);
+	}
+	return { width: size, height: size, data };
+}
 /** The totals above full stacks. */
 export const LABEL_COLOR = '#1f1f1f';
 

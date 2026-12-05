@@ -22,6 +22,7 @@ deuteranopia and protanopia; and no color is red, which is kept for the context 
 | 3 | 2026-12-04 | commit b67a66f (#4) | `#1a4380` dark blue | `#005461` dark teal | `#5e2a85` purple | `#6e3e00` brown | `#222222` near-black | white | Red kept for the context layers (cyclist deaths, ghost bikes) |
 | 4 | 2026-12-05 | PR #15 | `#2b5fd9` blue | `#a04800` orange | `#a0208f` magenta | `#400078` deep purple | `#151515` near-black | white | In set 3, Bicycle and E-scooter looked the same for red-green color-blind readers (deltaE 2.0), and blue, teal and black ran together on a phone. Set 4 keeps every pair apart, but the colors are still dark and hard to tell apart on a phone |
 | 5 | 2026-12-05 | experiment | `#2f80ed` blue | `#f08c00` orange | `#e80098` hot pink | `#50e8f8` light cyan | `#1b1b1b` black | dark `#1b1b1b`, 1 px | A dark outline carries the 3:1 contrast, so the fills can be bright. Easier to tell apart for everyone, including blue-yellow color-blind readers (set 4's weak spot) |
+| 6 | 2026-12-05 | experiment | `#2f80ed` blue | `#f08c00` orange | `#e80098` hot pink | `#50e8f8` light cyan **with dark dots** | `#1b1b1b` black | dark `#1b1b1b`, 1 px | Set 5 plus dark dots on the Moped chips: a dot in the middle of each flat chip and a dotted pattern on each 3D column (which has no outline). The light cyan stands out from the map, and Moped is told by more than its color |
 
 ## Checks, closest pair in each set
 
@@ -32,10 +33,11 @@ target for color-blind separation, 15 the floor for normal vision).
 |---|---|---|---|
 | 4 | 11.1 | 4.7 | 20.6 |
 | 5 | 15.8 | 13.1 | 28.5 |
+| 6 | 15.8 | 13.1 | 28.5 (same colors as 5; the dots add a second cue) |
 
-## Open for set 5
+## Open for sets 5 and 6
 
 - 3D columns cannot have outlines (MapLibre's fill-extrusion layer draws none), so a light cyan
   or orange column stands out less from the light map than its flat chip does. Seen on the map
   2026-12-05: readable, but cyan is the faintest. The 3D contrast test still covers the default
-  set only.
+  set only. Set 6's dotted pattern is meant to fix the faint cyan columns.

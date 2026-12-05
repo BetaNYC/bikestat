@@ -8,9 +8,13 @@
 // `edge` is the outline drawn around each flat chip and `edgeWidth` its width in pixels. A light
 // edge means the fill carries the 3:1 contrast against the map; a dark edge carries it itself, so
 // the fills can be bright (WCAG 2.2 SC 1.4.11 lets the boundary supply the contrast).
+//
+// `marks` lists the vehicle types whose chips also carry dark dots, in the outline color: a dot in
+// the middle of each flat chip, and a dotted pattern on each 3D column. For a light fill that
+// would otherwise fade into the map, and so the type is told by more than its color.
 
 /** @typedef {{ id: number, date: string, source: string, note: string, edge: string, edgeWidth: number,
- *   colors: Record<'BIKE'|'EBIKE'|'ESCOOTER'|'MOPED'|'DBIKE', string> }} Palette */
+ *   colors: Record<'BIKE'|'EBIKE'|'ESCOOTER'|'MOPED'|'DBIKE', string>, marks?: string[] }} Palette */
 
 /** @type {Palette[]} */
 export const PALETTES = [
@@ -28,6 +32,9 @@ export const PALETTES = [
 		colors: { BIKE: '#2b5fd9', EBIKE: '#a04800', ESCOOTER: '#a0208f', MOPED: '#400078', DBIKE: '#151515' } },
 	{ id: 5, date: '2026-12-05', source: 'experiment', edge: '#1b1b1b', edgeWidth: 1,
 		note: 'Experiment: bright fills with a dark outline that carries the contrast. Blue, orange, hot pink, light cyan, black.',
+		colors: { BIKE: '#2f80ed', EBIKE: '#f08c00', ESCOOTER: '#e80098', MOPED: '#50e8f8', DBIKE: '#1b1b1b' } },
+	{ id: 6, date: '2026-12-05', source: 'experiment', edge: '#1b1b1b', edgeWidth: 1, marks: ['MOPED'],
+		note: 'Set 5 with dark dots on the light cyan Moped chips (a dot in each flat chip, a dotted pattern on 3D columns), so they stand out from the map.',
 		colors: { BIKE: '#2f80ed', EBIKE: '#f08c00', ESCOOTER: '#e80098', MOPED: '#50e8f8', DBIKE: '#1b1b1b' } }
 ];
 
