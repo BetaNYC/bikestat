@@ -326,6 +326,11 @@ Link previews use `site/static/img/social-card.png` (1200×630), named in the Op
 the card and `map.png` is a 3D shot of the live map (Midtown, all years, 2026-12-04). To redo it,
 replace `map.png`, open `index.html` at 1200×630 in a browser, and screenshot the page.
 
+Visits are counted with [GoatCounter](https://www.goatcounter.com) (open source, no cookies), on
+BetaNYC's account at <https://betanyc.goatcounter.com>. The tag is in `site/src/app.html`. It sends
+the path without the `#`, so the map view and filters are never sent, and it skips `localhost`. What
+it collects is on the About page, under "What we count about visits".
+
 ## Credits and license
 
 A BetaNYC prototype. Built on patterns from BetaNYC's Crash Mapper (boundaries pipeline, app and

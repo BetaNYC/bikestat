@@ -184,6 +184,16 @@
 		<p>BikeStat was prompted by a <a href="https://x.com/sharpie_eraser/status/2128869449331826940">post on X by Tom Flaschen
 			(@sharpie_eraser)</a> on December 4, 2026, about NYPD's enforcement of the e-bike speed limit under NYC Traffic Rule 4-06(b)(1).</p>
 
+		<h2 id="visits">What we count about visits</h2>
+		<p>BikeStat counts visits with <a href="https://www.goatcounter.com">GoatCounter</a>, an open-source visit counter that uses
+			no cookies. For each page you open, your browser sends GoatCounter the page's address (only the part before the #), the
+			page title, the site you came from, your screen width, and your browser's name and version. GoatCounter works out your
+			country from your IP address. It keeps only totals by hour and by day, and does not store your IP address. To tell a
+			new visit from a repeat one, it holds your IP address and browser in memory for up to 8 hours. The map's view and filters
+			live in the part of the address after the #, so they are never sent.
+			<a href="https://www.goatcounter.com/help/privacy">GoatCounter's privacy notes</a> ·
+			<a href="https://beta.nyc/privacy-policy">BetaNYC's privacy policy</a>.</p>
+
 		<h2>How we used AI tools</h2>
 		<p>We are telling you this under <a href="https://beta.nyc/about/ai-policy">BetaNYC's AI policy</a>.</p>
 		<p>BetaNYC staff built BikeStat with the help of Claude, an AI coding assistant made by Anthropic. BetaNYC staff set the
