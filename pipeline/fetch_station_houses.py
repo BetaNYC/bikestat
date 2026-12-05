@@ -38,6 +38,11 @@ servers, say), the old copy is kept, or, with none, the committed copy in
 data/reference/nypd_station_houses.json is used; the record says so (`fallback`) and the run goes
 on. --reference also writes the result to that committed copy.
 
+PAD release (#10): BetaNYC's Data SOP says one build uses one NYC Planning release. PAD is read
+from Planning Labs' folder for the release the district lines are on (data/reference/
+boundaries_wkb/boundaries.json, written by fetch_boundaries.py), never from "latest", and the run
+stops if the file's own version differs. A cached copy placed with another release is refreshed.
+
 PAD: --pad DIR uses a local copy (pad.parquet and places.parquet, as SLAM's padmatch.ensure_pad
 writes them). Without it the CSV (about 709 MB) is downloaded to a temporary folder, read, and
 deleted: once a quarter at most.
@@ -68,8 +73,9 @@ REFERENCE = ROOT / "data/reference/nypd_station_houses.json"
 FOLDER = "nypd-station-houses"
 PAGE_URL = "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page"
 SITE_ROOT = "https://www.nyc.gov"
-PAD_URL = ("https://planninglabs.nyc3.digitaloceanspaces.com/geosearch-data/latest/"
+PAD_URL = ("https://planninglabs.nyc3.digitaloceanspaces.com/geosearch-data/{release}/"
            "labs-geosearch-pad-normalized.csv")
+BOUNDARIES = ROOT / "data/reference/boundaries_wkb/boundaries.json"
 BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
               "Chrome/131.0.0.0 Safari/537.36")
 PAD_UA = "BetaNYC BikeStat (https://github.com/BetaNYC/bikestat)"
@@ -274,15 +280,33 @@ def geocode(houses: list[dict], pad: Pad) -> tuple[list[dict], list[dict]]:
     return placed, unplaced
 
 
-def open_pad(con, pad_dir: pathlib.Path | None, tmp: pathlib.Path, run=subprocess.run) -> Pad:
-    """PAD from a local folder (pad.parquet, places.parquet, pad.json), or downloaded now."""
+def district_release(path: pathlib.Path = BOUNDARIES) -> str:
+    """The NYC Planning release the district lines are on (fetch_boundaries.py records it)."""
+    return json.loads(path.read_text())["release"].lower()
+
+
+def pad_url(release: str) -> str:
+    return PAD_URL.format(release=release.lower())
+
+
+def check_release(version: str | None, release: str) -> None:
+    if (version or "").lower() != release.lower():
+        raise RuntimeError(f"PAD is release {version!r}, but the district lines are {release!r}; "
+                           "one build uses one Planning release (#10)")
+
+
+def open_pad(con, pad_dir: pathlib.Path | None, tmp: pathlib.Path, run=subprocess.run, release: str | None = None) -> Pad:
+    """PAD from a local folder (pad.parquet, places.parquet, pad.json), or downloaded now, for
+    `release` (default: the district lines' release). Stops if PAD's version is another."""
+    release = release or district_release()
     if pad_dir:
         meta = json.loads((pad_dir / "pad.json").read_text()) if (pad_dir / "pad.json").exists() else {}
         version = con.execute(f"SELECT max(version) FROM read_parquet('{pad_dir / 'pad.parquet'}')").fetchone()[0]
         log("pad_local", folder=str(pad_dir), version=version, last_modified=meta.get("last_modified"))
+        check_release(version, release)
         return Pad(con, str(pad_dir / "pad.parquet"), str(pad_dir / "places.parquet"), version)
     csv = tmp / "pad.csv"
-    r = run(["curl", "-sS", "-f", "--max-time", "1800", "-H", f"User-Agent: {PAD_UA}", "-o", str(csv), PAD_URL],
+    r = run(["curl", "-sS", "-f", "--max-time", "1800", "-H", f"User-Agent: {PAD_UA}", "-o", str(csv), pad_url(release)],
             capture_output=True, text=True, check=False)
     if r.returncode != 0:
         raise RuntimeError(f"PAD download failed: curl exit {r.returncode}: {(r.stderr or '').strip()[:200]}")
@@ -296,7 +320,8 @@ def open_pad(con, pad_dir: pathlib.Path | None, tmp: pathlib.Path, run=subproces
                   TO '{tmp / "places.parquet"}' (FORMAT parquet)""")
     csv.unlink()
     version = con.execute(f"SELECT max(version) FROM read_parquet('{tmp / 'pad.parquet'}')").fetchone()[0]
-    log("pad_downloaded", version=version)
+    log("pad_downloaded", version=version, url=pad_url(release))
+    check_release(version, release)
     return Pad(con, str(tmp / "pad.parquet"), str(tmp / "places.parquet"), version)
 
 
@@ -309,7 +334,7 @@ def build_record(page: bytes, pad: Pad, now: dt.datetime) -> dict:
         h["checked"] = checked
     return {"source": "NYPD, Precincts page on nyc.gov", "source_url": PAGE_URL, "checked": checked,
             "fetched_at": now.isoformat(timespec="seconds"), "geocoder": "BetaNYC, with NYC Planning's PAD in DuckDB",
-            "pad_url": PAD_URL, "pad_version": pad.version, "listed": len(houses), "placed": len(placed),
+            "pad_url": pad_url(pad.version), "pad_version": pad.version, "listed": len(houses), "placed": len(placed),
             "unplaced": unplaced, "houses": sorted(placed, key=lambda h: h["precinct"])}
 
 
@@ -323,10 +348,15 @@ def write(folder: pathlib.Path, rec: dict) -> None:
 
 
 def fetch(force: bool = False, raw: pathlib.Path = RAW, reference: pathlib.Path = REFERENCE, pad_dir: pathlib.Path | None = None,
-          run=subprocess.run, sleep=time.sleep, now=lambda: dt.datetime.now(dt.UTC), open_pad=open_pad) -> dict:
+          run=subprocess.run, sleep=time.sleep, now=lambda: dt.datetime.now(dt.UTC), open_pad=open_pad,
+          release: str | None = None) -> dict:
+    release = (release or district_release()).lower()
     folder = raw / FOLDER
     path = folder / "station_houses.json"
     old = json.loads(path.read_text()) if path.exists() else None
+    if old and (old.get("pad_version") or "").lower() != release:
+        log("stale_release", pad_version=old.get("pad_version"), districts=release)
+        force = True
     if old and not force and not old.get("fallback"):
         age = now() - dt.datetime.fromisoformat(old["fetched_at"])
         if age < dt.timedelta(days=MAX_AGE_DAYS):
@@ -337,7 +367,7 @@ def fetch(force: bool = False, raw: pathlib.Path = RAW, reference: pathlib.Path 
         parse_page(page.decode("utf-8", errors="replace"))  # stop before the PAD download if the page is wrong
         with tempfile.TemporaryDirectory() as tmp:
             con = duckdb.connect()
-            rec = build_record(page, open_pad(con, pad_dir, pathlib.Path(tmp), run=run), now())
+            rec = build_record(page, open_pad(con, pad_dir, pathlib.Path(tmp), run=run, release=release), now())
             con.close()
     except (RuntimeError, SystemExit, duckdb.Error) as e:
         keep = old or (json.loads(reference.read_text()) if reference.exists() else None)
@@ -354,9 +384,10 @@ def fetch(force: bool = False, raw: pathlib.Path = RAW, reference: pathlib.Path 
 
 # ---- the map layer (build.py) ---------------------------------------------------------------
 
-def layer(raw: pathlib.Path, site: pathlib.Path, reference: pathlib.Path = REFERENCE) -> dict:
+def layer(raw: pathlib.Path, site: pathlib.Path, reference: pathlib.Path = REFERENCE, release: str | None = None) -> dict:
     """Write context/station_houses.geojson from the cached pull (or the committed copy) and
-    return meta.json's `station_houses`."""
+    return meta.json's `station_houses`, with the PAD and district releases side by side."""
+    release = (release or district_release()).lower()
     path = raw / FOLDER / "station_houses.json"
     rec = json.loads(path.read_text()) if path.exists() else None
     if rec is None:
@@ -373,7 +404,11 @@ def layer(raw: pathlib.Path, site: pathlib.Path, reference: pathlib.Path = REFER
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":")) + "\n")
     print(f"wrote {out} ({len(feats)} station houses)")
-    return {"source": rec["source"], "source_url": rec["source_url"], "checked": rec["checked"], "pad_version": rec.get("pad_version"),
+    pad_version = (rec.get("pad_version") or "").lower() or None
+    if pad_version != release:
+        print(f"WARNING: station houses placed with PAD {pad_version}, district lines are {release} (#10)")
+    return {"source": rec["source"], "source_url": rec["source_url"], "checked": rec["checked"], "pad_version": pad_version,
+            "district_release": release, "same_release": pad_version == release,
             "listed": rec["listed"], "placed": rec["placed"], "unplaced": [{"precinct": h["precinct"], "address": h["address"]} for h in rec["unplaced"]],
             "fallback": rec.get("fallback")}
 

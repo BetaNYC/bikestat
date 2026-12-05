@@ -647,8 +647,37 @@ class StationHousesTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             fetch_station_houses.get_page(run=FakeCurl([(403, b"Access Denied", "HTTP/1.1 403\r\n\r\n")]), sleep=lambda s: None)
 
-    def fake_open_pad(self, con, pad_dir, tmp, run=None):
+    def fake_open_pad(self, con, pad_dir, tmp, run=None, release=None):
         return self.pad(con)
+
+    def test_pad_release_matches_the_district_lines(self):
+        # #10: PAD comes from the district release's own folder, never "latest", and a PAD of
+        # another release stops the run.
+        rel = fetch_station_houses.district_release()
+        self.assertEqual(rel, json.loads(fetch_station_houses.BOUNDARIES.read_text())["release"].lower())
+        self.assertIn(f"/geosearch-data/{rel}/", fetch_station_houses.pad_url(rel))
+        self.assertNotIn("latest", fetch_station_houses.pad_url("26C"))
+        fetch_station_houses.check_release("26c", "26C")
+        with self.assertRaises(RuntimeError):
+            fetch_station_houses.check_release("26d", "26c")
+
+    def test_cached_copy_from_another_release_is_refreshed(self):
+        import datetime as dt
+        raw, ref = self.tmp / "raw", self.tmp / "ref.json"
+        t0 = dt.datetime(2026, 12, 4, tzinfo=dt.UTC)
+        kw = dict(raw=raw, reference=ref, open_pad=self.fake_open_pad, release="26c")
+        rec = fetch_station_houses.fetch(run=FakeCurl([(200, self.page, "HTTP/1.1 200\r\n\r\n")]), now=lambda: t0, **kw)
+        path = raw / fetch_station_houses.FOLDER / "station_houses.json"
+        path.write_text(json.dumps({**rec, "pad_version": "26d"}))
+        curl = FakeCurl([(200, self.page, "HTTP/1.1 200\r\n\r\n")])
+        rec = fetch_station_houses.fetch(run=curl, now=lambda: t0 + dt.timedelta(days=1), **kw)
+        self.assertEqual(len(curl.calls), 1)  # refreshed though only a day old
+        self.assertEqual(rec["pad_version"], "26c")
+        info = fetch_station_houses.layer(raw, self.tmp / "site", reference=ref, release="26c")
+        self.assertTrue(info["same_release"])
+        self.assertEqual((info["pad_version"], info["district_release"]), ("26c", "26c"))
+        path.write_text(json.dumps({**rec, "pad_version": "26d"}))
+        self.assertFalse(fetch_station_houses.layer(raw, self.tmp / "site", reference=ref, release="26c")["same_release"])
 
     def test_cache_quarterly_force_and_fallback(self):
         import datetime as dt
