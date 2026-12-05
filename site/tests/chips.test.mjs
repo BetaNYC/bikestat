@@ -6,6 +6,10 @@ import * as C from '../src/lib/chips.js';
 import { CATEGORIES } from '../src/lib/sql.js';
 import { CATEGORY, FACILITY } from '../src/lib/labels.js';
 import { lighten, LIGHTEN_FILL } from '../src/lib/basemap.js';
+import { PALETTES, palette, DEFAULT_PALETTE, readPaletteId } from '../src/lib/palettes.js';
+
+// The sets in play: the default and any later experiment. Older numbers are kept as a record only.
+const LIVE_SETS = PALETTES.filter((p) => p.id >= DEFAULT_PALETTE);
 
 test('mode: grid zoomed out, chips zoomed in while they fit, grid again (dense) when they do not', () => {
 	assert.equal(C.chooseMode({ zoom: 12, areaPicked: false, chips: null }), 'grid');
@@ -133,25 +137,64 @@ const light = (xs) => xs.map((x) => lighten(x, LIGHTEN_FILL));
 const STREET = [...light(CITY_STREET), '#f2f3f0', '#eaeae6'];
 const PARK_WATER = [...light(CITY_PARK_WATER), '#c2c8ca'];
 
-test('flat chips: each category color reaches 3:1 on every basemap fill, and the white edge sets it off the routes', () => {
-	for (const c of CATEGORIES) {
-		for (const bg of [...STREET, ...PARK_WATER]) {
-			const k = contrast(C.chipColor(c), bg);
-			assert.ok(k >= 3, `${c} chip on ${bg}: ${k.toFixed(2)}`);
+test('flat chips: every chip reaches 3:1 on every basemap fill, by its fill or by its edge', () => {
+	for (const p of LIVE_SETS) {
+		const fills = [...STREET, ...PARK_WATER];
+		const edgeCarries = fills.every((bg) => contrast(p.edge, bg) >= 3);
+		for (const [c, col] of Object.entries(p.colors)) {
+			for (const bg of fills) {
+				const k = Math.max(contrast(col, bg), edgeCarries ? 3 : 0);
+				assert.ok(k >= 3, `set ${p.id}: ${c} chip on ${bg}: ${contrast(col, bg).toFixed(2)}`);
+			}
+			// a dark edge must also stand apart from the fill it rings, so piled chips stay separate
+			if (edgeCarries && col !== p.edge) assert.ok(contrast(col, p.edge) >= 3, `set ${p.id}: ${c} fill vs its edge`);
 		}
-		// against the darkest route line the chip color alone is close; its white edge is what reads
-		for (const r of Object.values(FACILITY).map((x) => x.color)) assert.ok(contrast(C.CHIP_EDGE, r) >= 3, `edge vs route ${r}`);
+		// the edge sets the chips off the route lines
+		const lines = Object.values(FACILITY).map((x) => x.color);
+		if (!edgeCarries) for (const r of lines) assert.ok(contrast(p.edge, r) >= 3, `set ${p.id}: edge vs route ${r}`);
 	}
 });
 
-test('3D discs: every lit face reaches 3:1 on the street fills NYPD points sit on', () => {
+test('markTile: a tile of the fill with one dot of the mark color in the middle', () => {
+	const t = C.markTile('#50e8f8', '#1b1b1b', 12);
+	assert.equal(t.data.length, 12 * 12 * 4);
+	const px = (x, y) => Array.from(t.data.slice((y * 12 + x) * 4, (y * 12 + x) * 4 + 4));
+	assert.deepEqual(px(0, 0), [0x50, 0xe8, 0xf8, 255]);
+	assert.deepEqual(px(6, 6), [0x1b, 0x1b, 0x1b, 255]);
+	// marks only on sets that list them, and only real vehicle types
+	for (const p of PALETTES) for (const m of p.marks ?? []) assert.ok(CATEGORIES.includes(m), `set ${p.id}: ${m}`);
+	assert.deepEqual(palette(6).marks, ['MOPED']);
+	// set 7's deeper 3D cyan: its lit column sides reach 3:1 on the street fills, and it stays
+	// apart from every other type (CIE76 deltaE >= 15 in normal vision, deuteranopia, protanopia)
+	const m = palette(7).mark3d;
+	for (const bg of STREET) assert.ok(contrast(C.shade(m.fill, 0.3), bg) >= 3, `set 7 3D side on ${bg}`);
+	for (const c of CATEGORIES.filter((x) => x !== 'MOPED'))
+		for (const [name, mx] of Object.entries(CVD)) assert.ok(dE(m.fill, palette(7).colors[c], mx) >= 15, `set 7 3D cyan vs ${c}, ${name}`);
+	assert.deepEqual(C.MARKED, palette(DEFAULT_PALETTE).marks ?? []);
+});
+
+test('palettes: numbered, the default exists, and a link picks one', () => {
+	assert.deepEqual(PALETTES.map((p) => p.id), PALETTES.map((_, i) => i + 1));
+	assert.equal(palette(DEFAULT_PALETTE).id, DEFAULT_PALETTE);
+	assert.equal(palette(999).id, DEFAULT_PALETTE);
+	assert.equal(readPaletteId('#/?start=2026-01&pal=5'), 5);
+	assert.equal(readPaletteId('#/?pal=99'), DEFAULT_PALETTE);
+	assert.equal(readPaletteId(''), DEFAULT_PALETTE);
+	assert.equal(C.chipColor('BIKE'), palette(DEFAULT_PALETTE).colors.BIKE); // tests run with the default
+});
+
+test('3D discs: every lit face reaches 3:1 on the street fills NYPD points sit on, by itself or by the dark rim', () => {
+	// a 3D column has no outline; a set with rim3d draws a dark ring on each disc's top edge
+	// (WCAG 1.4.11 lets the boundary carry the contrast), so a face passes on its own or by the rim
+	const rim = C.RIM_3D ? C.shade(C.CHIP_EDGE, 0.996) : null;
 	for (const c of CATEGORIES) {
-		const top = C.shade(C.chipColor(c), 0.996);
+		const fill = C.MARK_3D && C.MARKED.includes(c) ? C.MARK_3D.fill : C.chipColor(c);
 		for (const bg of STREET) {
-			assert.ok(contrast(top, bg) >= 3, `${c} disc top ${top} on ${bg}: ${contrast(top, bg).toFixed(2)}`);
-			for (const dot of [0, 0.3, 0.575]) {
-				const side = C.shade(C.chipColor(c), dot);
-				assert.ok(contrast(side, bg) >= 3, `${c} disc side ${side} on ${bg}`);
+			if (rim) assert.ok(contrast(rim, bg) >= 3, `rim ${rim} on ${bg}`);
+			for (const dot of [0.996, 0, 0.3, 0.575]) {
+				const face = C.shade(fill, dot);
+				const ok = contrast(face, bg) >= 3 || (rim && contrast(face, rim) >= 3);
+				assert.ok(ok, `${c} disc face ${face} (light ${dot}) on ${bg}: ${contrast(face, bg).toFixed(2)}`);
 			}
 		}
 	}
@@ -185,22 +228,26 @@ const hue = (hex) => {
 };
 
 test('every pair of categories stays apart in normal vision, deuteranopia and protanopia', () => {
-	// Chips of every category pile together, so all pairs count, not only neighbors. The first
-	// palette's Bicycle blue and E-scooter purple measured 2.0 here for deuteranopia.
-	for (const [i, a] of CATEGORIES.entries()) {
-		for (const b of CATEGORIES.slice(i + 1)) {
-			for (const [name, m] of Object.entries(CVD)) {
-				const d = dE(C.chipColor(a), C.chipColor(b), m);
-				assert.ok(d >= 15, `${a} vs ${b}, ${name}: deltaE ${d.toFixed(1)}`);
+	// Chips of every category pile together, so all pairs count, not only neighbors. Set 3's
+	// Bicycle blue and E-scooter purple measured 2.0 here for deuteranopia.
+	for (const p of LIVE_SETS) {
+		for (const [i, a] of CATEGORIES.entries()) {
+			for (const b of CATEGORIES.slice(i + 1)) {
+				for (const [name, m] of Object.entries(CVD)) {
+					const d = dE(p.colors[a], p.colors[b], m);
+					assert.ok(d >= 15, `set ${p.id}: ${a} vs ${b}, ${name}: deltaE ${d.toFixed(1)}`);
+				}
 			}
 		}
 	}
 });
 
 test('no summons color is red: red is kept for the context layers', () => {
-	for (const c of CATEGORIES) {
-		const { h, s } = hue(C.chipColor(c));
-		assert.ok(s < 0.2 || (h >= 20 && h <= 330), `${c} ${C.chipColor(c)} is red (hue ${h.toFixed(0)})`);
+	for (const p of LIVE_SETS) {
+		for (const [c, col] of Object.entries(p.colors)) {
+			const { h, s } = hue(col);
+			assert.ok(s < 0.2 || (h >= 20 && h <= 330), `set ${p.id}: ${c} ${col} is red (hue ${h.toFixed(0)})`);
+		}
 	}
 });
 
@@ -232,14 +279,14 @@ test('stackColumns: height in proportion to the count, one segment per vehicle t
 	const big = { lon: -73.95, lat: 40.71, n: 400, BIKE: 100, EBIKE: 250, ESCOOTER: 0, MOPED: 50, DBIKE: 0 };
 	const small = { lon: -73.96, lat: 40.72, n: 3, BIKE: 1, EBIKE: 2, ESCOOTER: 0, MOPED: 0, DBIKE: 0 };
 	const { fc, unit, tops } = C.stackColumns([big, small], 16);
-	const segs = fc.features.filter((x) => x.properties.k === 0);
+	const segs = fc.features.filter((x) => x.properties.k === 0 && !x.properties.rim);
 	assert.deepEqual(segs.map((x) => x.properties.c), ['BIKE', 'EBIKE', 'MOPED']); // CATEGORIES order, empty types skipped
 	assert.equal(segs[0].properties.b, 0);
 	for (let i = 1; i < segs.length; i++) assert.equal(segs[i].properties.b, segs[i - 1].properties.h); // stacked, no gaps
 	assert.ok(Math.abs(segs.at(-1).properties.h - 400 * unit) < 0.05); // the top is n units, not the cap
 	assert.ok(Math.abs(segs[1].properties.h - segs[1].properties.b - 250 * unit) < 0.05);
 	// a small pile is one disc per summons, with the same unit, so columns compare
-	const discs = fc.features.filter((x) => x.properties.k === 1);
+	const discs = fc.features.filter((x) => x.properties.k === 1 && !x.properties.rim);
 	assert.equal(discs.length, 3);
 	assert.ok(discs[2].properties.b > discs[1].properties.h);
 	assert.ok(tops[0] > segs.at(-1).properties.h && tops[1] < tops[0]);
@@ -247,6 +294,21 @@ test('stackColumns: height in proportion to the count, one segment per vehicle t
 	assert.ok(400 * unit <= C.MAX_COLUMN_PX * C.metersPerPixel(16) + 1e-9);
 	// a short view keeps the flat chips' step, so a small pile looks the same as before
 	assert.equal(C.unitHeight(16, 10), C.discSize(16).step);
+});
+
+test('stackColumns: a rim on the top edge of every disc and segment, when the set has one', () => {
+	const row = { lon: -73.96, lat: 40.72, n: 3, BIKE: 1, EBIKE: 2, ESCOOTER: 0, MOPED: 0, DBIKE: 0 };
+	const rim = { out: 1, thick: 0.75 };
+	const { fc } = C.stackColumns([row], 16, C.STACK_CAP, rim);
+	const discs = fc.features.filter((x) => !x.properties.rim), rims = fc.features.filter((x) => x.properties.rim);
+	assert.equal(rims.length, discs.length);
+	const m = C.metersPerPixel(16);
+	rims.forEach((r, i) => {
+		assert.equal(r.properties.h, discs[i].properties.h); // flush with the disc's top
+		assert.ok(r.properties.b >= discs[i].properties.b && r.properties.h - r.properties.b <= 0.75 * m + 0.01);
+		assert.equal(r.geometry.coordinates.length, 2); // a ring with the disc as its hole
+	});
+	assert.equal(C.stackColumns([row], 16, C.STACK_CAP, null).fc.features.some((x) => x.properties.rim), false);
 });
 
 test('pointFeatures: biggest total placed first, label height carried', () => {

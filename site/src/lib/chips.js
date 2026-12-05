@@ -29,6 +29,7 @@
 // data-driven layout property, "the height above the anchor, in meters, at which the symbol is placed".
 import { CATEGORIES, T, where, bboxWhere } from './sql.js';
 import { CATEGORY } from './labels.js';
+import { ACTIVE } from './palettes.js';
 
 /** Chips, in screen pixels, so a stack keeps its height at every zoom (SLAM's sizes). */
 export const STACK_CAP = 12;
@@ -52,8 +53,37 @@ export const COLUMN_POINT_LIMIT = 12000;
 export const GRID_COLOR = '#455a64';
 export const GRID_EDGE = '#263238';
 export const GRID_OPACITY = 0.55;
-/** The white edge keeps stacked chips apart (SLAM), and sets them off the green route lines. */
-export const CHIP_EDGE = '#ffffff';
+/** The edge keeps stacked chips apart (SLAM) and sets them off the green route lines: white for
+ * the dark sets, dark for the bright ones, where it carries the contrast (palettes.js). */
+export const CHIP_EDGE = ACTIVE.edge;
+export const CHIP_EDGE_WIDTH = ACTIVE.edgeWidth;
+/** Vehicle types whose chips carry dark dots (palettes.js `marks`), the dot color, and sizes. */
+export const MARKED = ACTIVE.marks ?? [];
+export const MARK_COLOR = ACTIVE.edge;
+export const MARK_RADIUS = 1.3;
+export const MARK_IMAGE = 'chip-dots';
+/** The 3D columns' pattern for the marked types: a deeper fill and denser dots when the set says. */
+export const MARK_3D = ACTIVE.mark3d ?? null;
+/** 3D only: a thin dark ring around the top edge of every disc and segment, since a
+ * fill-extrusion cannot have an outline ({ out, thick } in screen pixels), or null. */
+export const RIM_3D = ACTIVE.rim3d ?? null;
+
+/**
+ * The 3D columns' dotted pattern: a square tile of `fill` with one dot of `dot` in the middle, as
+ * MapLibre's addImage takes it ({ width, height, data }, RGBA). Drawn at pixelRatio 2, so a 12 px
+ * tile repeats every 6 screen pixels.
+ */
+export function markTile(fill, dot, size = 12, r = 2.6) {
+	const rgb = (h) => h.match(/\w\w/g).map((x) => parseInt(x, 16));
+	const [f, d] = [rgb(fill), rgb(dot)];
+	const data = new Uint8Array(size * size * 4);
+	const c = (size - 1) / 2;
+	for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+		const px = Math.hypot(x - c, y - c) <= r ? d : f;
+		data.set([...px, 255], (y * size + x) * 4);
+	}
+	return { width: size, height: size, data };
+}
 /** The totals above full stacks. */
 export const LABEL_COLOR = '#1f1f1f';
 
@@ -255,16 +285,24 @@ export function unitHeight(zoom, maxN) {
  * column is a few polygons however many summonses it holds. Returns the features, the meters per
  * summons, and each row's label height (`tops`, meters).
  */
-export function stackColumns(rows, zoom, cap = STACK_CAP) {
+export function stackColumns(rows, zoom, cap = STACK_CAP, rim = RIM_3D) {
 	const maxN = rows.reduce((m, r) => Math.max(m, r.n), 0);
 	const unit = unitHeight(zoom, maxN);
 	const { r: radius } = discSize(zoom);
 	const thick = unit * (DISC_HEIGHT_PX / (DISC_HEIGHT_PX + DISC_GAP_PX));
-	const label = 8 * metersPerPixel(zoom);
+	const mpp = metersPerPixel(zoom);
+	const label = 8 * mpp;
 	const features = [], tops = [];
 	rows.forEach((row, k) => {
 		const ring = discRing(row.lon, row.lat, radius);
-		const poly = (props) => features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { n: row.n, k, ...props } });
+		const hole = rim ? [...ring].reverse() : null;
+		const outer = rim ? discRing(row.lon, row.lat, radius + rim.out * mpp) : null;
+		const poly = (props) => {
+			features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { n: row.n, k, ...props } });
+			// the rim: a ring just outside the disc, over its top edge
+			if (rim) features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [outer, hole] },
+				properties: { n: row.n, k, rim: 1, i: props.i, b: round2(Math.max(props.b, props.h - rim.thick * mpp)), h: props.h } });
+		};
 		if (row.n <= cap) {
 			mixChips(row, cap).forEach((c, i) => poly({ i, c, b: round2(i * unit), h: round2(i * unit + thick) }));
 		} else {

@@ -112,8 +112,11 @@
 	let retiredLoaded = false;
 	// Chips (src/lib/chips.js): grid zoomed out, flat stacks zoomed in, 3D discs when tilted.
 	const STACKS = Array.from({ length: C.STACK_CAP }, (_, i) => `chip-${i}`);
-	const FLAT = [...STACKS, 'chip-label'];
-	const DISCS = ['discs', 'disc-label'];
+	// dots on the marked types' chips (palettes.js `marks`), one layer per level, drawn just above it
+	const STACK_DOTS = C.MARKED.length ? STACKS.map((id) => `${id}-dot`) : [];
+	const FLAT = [...STACKS, ...STACK_DOTS, 'chip-label'];
+	const DISC_LAYERS = [...(C.MARKED.length ? ['discs', 'discs-marked'] : ['discs']), ...(C.RIM_3D ? ['disc-rims'] : [])];
+	const DISCS = [...DISC_LAYERS, 'disc-label'];
 	const GRID = ['summons'];
 	const LABELS = ['chip-label', 'disc-label'];
 	let mode = 'grid'; // 'grid', 'stacks' or 'dense' (drawn as the grid)
@@ -582,10 +585,17 @@
 				'circle-stroke-color': C.GRID_EDGE, 'circle-stroke-width': 1 } });
 		// Flat stacks (SLAM's): one circle layer per level, each nudged up a fixed number of screen
 		// pixels, so a stack keeps its height at every zoom.
-		STACKS.forEach((id, i) => map.addLayer({ id, type: 'circle', source: 'chips', filter: ['==', ['get', 'i'], i],
-			layout: { visibility: 'none' },
-			paint: { 'circle-radius': C.CHIP_RADIUS, 'circle-color': C.colorExpr(), 'circle-stroke-color': C.CHIP_EDGE,
-				'circle-stroke-width': 0.75, 'circle-translate': [0, -i * C.STACK_STEP_PX], 'circle-translate-anchor': 'viewport' } }));
+		const marked = ['in', ['get', 'c'], ['literal', C.MARKED]];
+		STACKS.forEach((id, i) => {
+			map.addLayer({ id, type: 'circle', source: 'chips', filter: ['==', ['get', 'i'], i],
+				layout: { visibility: 'none' },
+				paint: { 'circle-radius': C.CHIP_RADIUS, 'circle-color': C.colorExpr(), 'circle-stroke-color': C.CHIP_EDGE,
+					'circle-stroke-width': C.CHIP_EDGE_WIDTH, 'circle-translate': [0, -i * C.STACK_STEP_PX], 'circle-translate-anchor': 'viewport' } });
+			if (C.MARKED.length) map.addLayer({ id: `${id}-dot`, type: 'circle', source: 'chips', filter: ['all', ['==', ['get', 'i'], i], marked],
+				layout: { visibility: 'none' },
+				paint: { 'circle-radius': C.MARK_RADIUS, 'circle-color': C.MARK_COLOR,
+					'circle-translate': [0, -i * C.STACK_STEP_PX], 'circle-translate-anchor': 'viewport' } });
+		});
 		map.addLayer({ id: 'chip-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
 			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
 				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'] },
@@ -595,8 +605,21 @@
 		// per feature).
 		// A little see-through, so a bike route behind a column still shows.
 		map.addLayer({ id: 'discs', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' },
+			filter: ['all', ['!', ['has', 'rim']], ...(C.MARKED.length ? [['!', marked]] : [])],
 			paint: { 'fill-extrusion-color': C.colorExpr(), 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'],
 				'fill-extrusion-opacity': 0.92 } });
+		// the marked types' columns: the same discs, painted with the dotted pattern instead of a color
+		if (C.MARKED.length) {
+			const m = C.MARK_3D;
+			const tile = m ? C.markTile(m.fill, C.MARK_COLOR, m.size, m.r) : C.markTile(CATEGORY[C.MARKED[0]].color, C.MARK_COLOR);
+			if (!map.hasImage(C.MARK_IMAGE)) map.addImage(C.MARK_IMAGE, tile, { pixelRatio: 2 });
+			map.addLayer({ id: 'discs-marked', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' }, filter: ['all', ['!', ['has', 'rim']], marked],
+				paint: { 'fill-extrusion-pattern': C.MARK_IMAGE, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'],
+					'fill-extrusion-opacity': 0.92 } });
+		}
+		// 3D has no outlines, so a set with rim3d draws a dark ring over each disc's top edge
+		if (C.RIM_3D) map.addLayer({ id: 'disc-rims', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' }, filter: ['has', 'rim'],
+			paint: { 'fill-extrusion-color': C.CHIP_EDGE, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } });
 		map.addLayer({ id: 'disc-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
 			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
 				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'], 'symbol-height-offset': ['get', 'top'] },
@@ -699,7 +722,7 @@
 					const id = area ? String(area.properties.identifier) : '';
 					if (area && id !== f.identifier) { popup?.remove(); setArea(f.geo, id); return; }
 					// A grid circle zooms in toward the chips; a chip or disc opens its point's popup.
-					const layers = mode !== 'stacks' ? GRID : view === '3d' ? ['discs'] : STACKS;
+					const layers = mode !== 'stacks' ? GRID : view === '3d' ? DISC_LAYERS : STACKS;
 					const hit = map.queryRenderedFeatures(box, { layers })[0];
 					if (hit) {
 						if (mode !== 'stacks') {
@@ -713,7 +736,7 @@
 					const route = map.queryRenderedFeatures(box, { layers: [...Object.keys(FACILITY).map((k) => `routes-${k}`), 'routes-retired'] })[0];
 					if (route) routePopup(route.properties, e.lngLat);
 				});
-				for (const l of ['summons', ...STACKS, 'discs', 'area-fill', ...CTX_LAYERS, 'sh-houses']) {
+				for (const l of ['summons', ...STACKS, ...DISC_LAYERS, 'area-fill', ...CTX_LAYERS, 'sh-houses']) {
 					map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 					map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
 				}
@@ -765,7 +788,7 @@
 							<p class="row"><i class="dot grid" style:background={C.GRID_COLOR} style:border-color={C.GRID_EDGE} aria-hidden="true"></i>Zoomed out: summonses nearby (size = count)</p>
 							<p class="sub">Zoomed in: one chip per summons, piled at its point</p>
 							{#each S.CATEGORIES as c}
-								<p class="row"><i class="chip" style:background={CATEGORY[c].color} aria-hidden="true"></i>{categoryLabel(c)}</p>
+								<p class="row"><i class="chip" style:background={C.MARKED.includes(c) ? `radial-gradient(circle, ${C.MARK_COLOR} 0 1.6px, ${CATEGORY[c].color} 1.8px)` : CATEGORY[c].color} style:box-shadow={`0 0 0 1px ${C.CHIP_EDGE}, 0 0 0 2px rgba(0, 0, 0, .25)`} aria-hidden="true"></i>{categoryLabel(c)}</p>
 							{/each}
 							<p class="sub">Flat: a pile stops at {C.STACK_CAP} chips, its total written above.</p>
 							<p class="sub">3D button (or tilt): each pile is a column, height = number of summonses (scaled to the tallest in view), total on top.</p>

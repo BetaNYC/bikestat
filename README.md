@@ -102,9 +102,12 @@ spot. How the map draws them:
 Click a chip or a column for that point's summonses by vehicle type and code. The method is
 Crash Mapper's illegal parking layer, which takes its stacked chips from SLAM.
 
-Colors by vehicle type: Bicycle blue, E-bike orange, E-scooter magenta, Moped deep purple, DBIKE
-near-black. Each reaches 3:1 contrast on every basemap fill, and every pair stays apart in normal
-vision and in simulated deuteranopia and protanopia (`site/tests/chips.test.mjs`).
+Colors by vehicle type: Bicycle blue, E-bike orange, E-scooter hot pink, Moped light cyan with dark
+dots, DBIKE black, each chip with a dark outline (in 3D, a dark rim on every disc, since 3D columns
+cannot have an outline). Each chip reaches 3:1 contrast on every basemap fill by its fill or its
+outline, and every pair stays apart in normal vision and in simulated deuteranopia and protanopia (`site/tests/chips.test.mjs`). Every set of chip colors we
+have used or tried is numbered in `docs/chip-colors.md` (code: `site/src/lib/palettes.js`); add
+`pal=<number>` to a link to try one.
 No summons color is red: red is kept for the context layer (cyclist deaths and ghost bikes).
 E-bike was red until 2026-12-04.
 

@@ -1,5 +1,6 @@
 // Words shown for codes. Only what a source says, or the code itself.
 import { lawGroup } from './sql.js';
+import { ACTIVE } from './palettes.js';
 
 /**
  * veh_category values on this map. NYPD's data dictionary (NYPD_B-Summons_DataDictionary.xlsx,
@@ -9,20 +10,13 @@ import { lawGroup } from './sql.js';
  * support, so it is shown as the code alone.
  */
 export const CATEGORY = {
-	// Dark enough to reach 3:1 against the street map's land, roads, sidewalks and parks, as chips
-	// and as lit 3D disc tops (tests/chips.test.mjs). Also the chips' and the totals' bar colors.
-	// No red: red is kept for the context layers, cyclist deaths and ghost bikes (Noel, 2026-12-04,
-	// #4). No green: green is the bike routes. Every pair of categories is kept apart in normal
-	// vision and in simulated deuteranopia and protanopia (tests/chips.test.mjs, Machado et al.
-	// 2009), because chips of every category pile together. The first set (blue, dark teal, purple,
-	// brown, near-black) was all dark and cool: blue and purple were almost the same color for
-	// deuteranopia, and on a phone blue, teal and black ran together (Noel, 2026-12-05). DBIKE, the
-	// code with no reading, is the one neutral.
-	BIKE: { name: 'Bicycle', color: '#2b5fd9' },
-	EBIKE: { name: 'E-bike', color: '#a04800' },
-	ESCOOTER: { name: 'E-scooter', color: '#a0208f' },
-	MOPED: { name: 'Moped', color: '#400078' },
-	DBIKE: { name: '', color: '#151515' }
+	// Colors come from the numbered sets in palettes.js (the default, or `pal=<n>` in the link).
+	// The chips', the legend's and the totals' bars all read them from here.
+	BIKE: { name: 'Bicycle', color: ACTIVE.colors.BIKE },
+	EBIKE: { name: 'E-bike', color: ACTIVE.colors.EBIKE },
+	ESCOOTER: { name: 'E-scooter', color: ACTIVE.colors.ESCOOTER },
+	MOPED: { name: 'Moped', color: ACTIVE.colors.MOPED },
+	DBIKE: { name: '', color: ACTIVE.colors.DBIKE }
 };
 
 /** "Bicycle (BIKE)", or "DBIKE" when there is no name. */
