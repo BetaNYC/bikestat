@@ -321,6 +321,11 @@ GitHub Pages, published from Actions at the plain `github.io` address under `/bi
 `<meta name="robots" content="noindex">`. Anyone with the link can open it. Add the repository
 secret `SOCRATA_APP_TOKEN` for the City's higher rate limit. Built data is never committed.
 
+Link previews use `site/static/img/social-card.png` (1200×630), named in the Open Graph and
+`twitter:` tags in `site/src/app.html`. Its source is `design/social-card/`: `index.html` lays out
+the card and `map.png` is a 3D shot of the live map (Midtown, all years, 2026-12-04). To redo it,
+replace `map.png`, open `index.html` at 1200×630 in a browser, and screenshot the page.
+
 ## Credits and license
 
 A BetaNYC prototype. Built on patterns from BetaNYC's Crash Mapper (boundaries pipeline, app and
