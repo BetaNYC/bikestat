@@ -12,13 +12,17 @@ export const CATEGORY = {
 	// Dark enough to reach 3:1 against the street map's land, roads, sidewalks and parks, as chips
 	// and as lit 3D disc tops (tests/chips.test.mjs). Also the chips' and the totals' bar colors.
 	// No red: red is kept for the context layers, cyclist deaths and ghost bikes (Noel, 2026-12-04,
-	// #4). E-bike was #8e1b14 (red); dark teal keeps every pair of categories apart in normal vision
-	// and in simulated deuteranopia and protanopia (tests/chips.test.mjs, Machado et al. 2009).
-	BIKE: { name: 'Bicycle', color: '#1a4380' },
-	EBIKE: { name: 'E-bike', color: '#005461' },
-	ESCOOTER: { name: 'E-scooter', color: '#5e2a85' },
-	MOPED: { name: 'Moped', color: '#6e3e00' },
-	DBIKE: { name: '', color: '#222222' }
+	// #4). No green: green is the bike routes. Every pair of categories is kept apart in normal
+	// vision and in simulated deuteranopia and protanopia (tests/chips.test.mjs, Machado et al.
+	// 2009), because chips of every category pile together. The first set (blue, dark teal, purple,
+	// brown, near-black) was all dark and cool: blue and purple were almost the same color for
+	// deuteranopia, and on a phone blue, teal and black ran together (Noel, 2026-12-05). DBIKE, the
+	// code with no reading, is the one neutral.
+	BIKE: { name: 'Bicycle', color: '#2b5fd9' },
+	EBIKE: { name: 'E-bike', color: '#a04800' },
+	ESCOOTER: { name: 'E-scooter', color: '#a0208f' },
+	MOPED: { name: 'Moped', color: '#400078' },
+	DBIKE: { name: '', color: '#151515' }
 };
 
 /** "Bicycle (BIKE)", or "DBIKE" when there is no name. */

@@ -38,7 +38,7 @@
 		<p>The totals list the NYPD command that wrote each summons. That is NYPD's <code>rpt_owning_cmd</code> field; NYPD says the
 			400s are Highway Units. The issuing command can differ from the precinct the point is in: the "Police Precinct" area filter
 			uses NYC Planning's precinct lines, the precinct the point falls in, not the command that wrote the summons.</p>
-		<p>The vehicle types are dark blue (Bicycle), dark teal (E-bike), purple (E-scooter), brown (Moped) and near-black (DBIKE),
+		<p>The vehicle types are blue (Bicycle), orange (E-bike), magenta (E-scooter), deep purple (Moped) and near-black (DBIKE),
 			chosen to stay apart for people with red-green color blindness too. No summons color is red: red is kept for the
 			context layer.</p>
 
