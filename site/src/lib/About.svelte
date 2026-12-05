@@ -186,7 +186,7 @@
 
 		<h2 id="visits">What we count about visits</h2>
 		<p>BikeStat counts visits with <a href="https://www.goatcounter.com">GoatCounter</a>, an open-source visit counter that uses
-			no cookies. For each page you open, your browser sends GoatCounter the page's address (only the part before the #), the
+			no cookies. For each page you open, your browser sends GoatCounter the page's address (without anything after a ? or #), the
 			page title, the site you came from, your screen width, and your browser's name and version. GoatCounter works out your
 			country from your IP address. It keeps only totals by hour and by day, and does not store your IP address. To tell a
 			new visit from a repeat one, it holds your IP address and browser in memory for up to 8 hours. The map's view and filters

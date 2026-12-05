@@ -327,8 +327,10 @@ the card and `map.png` is a 3D shot of the live map (Midtown, all years, 2026-12
 replace `map.png`, open `index.html` at 1200×630 in a browser, and screenshot the page.
 
 Visits are counted with [GoatCounter](https://www.goatcounter.com) (open source, no cookies), on
-BetaNYC's account at <https://betanyc.goatcounter.com>. The tag is in `site/src/app.html`. It sends
-the path without the `#`, so the map view and filters are never sent, and it skips `localhost`. What
+BetaNYC's shared account at <https://betanyc.goatcounter.com>, through `site/static/js/betanyc-count.js`,
+a copy of the canonical file in BetaNYC/betanyc-ai-workspace (`team/engineering/goatcounter/`). It
+sends host + path only, never the `?` query or the `#`, so the map view and filters are never sent,
+and it skips `localhost`. Not GoatCounter's own `count.js`, which always sends the query. What
 it collects is on the About page, under "What we count about visits".
 
 ## Credits and license
