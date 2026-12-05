@@ -164,6 +164,12 @@ test('markTile: a tile of the fill with one dot of the mark color in the middle'
 	// marks only on sets that list them, and only real vehicle types
 	for (const p of PALETTES) for (const m of p.marks ?? []) assert.ok(CATEGORIES.includes(m), `set ${p.id}: ${m}`);
 	assert.deepEqual(palette(6).marks, ['MOPED']);
+	// set 7's deeper 3D cyan: its lit column sides reach 3:1 on the street fills, and it stays
+	// apart from every other type (CIE76 deltaE >= 15 in normal vision, deuteranopia, protanopia)
+	const m = palette(7).mark3d;
+	for (const bg of STREET) assert.ok(contrast(C.shade(m.fill, 0.3), bg) >= 3, `set 7 3D side on ${bg}`);
+	for (const c of CATEGORIES.filter((x) => x !== 'MOPED'))
+		for (const [name, mx] of Object.entries(CVD)) assert.ok(dE(m.fill, palette(7).colors[c], mx) >= 15, `set 7 3D cyan vs ${c}, ${name}`);
 	assert.deepEqual(C.MARKED, palette(DEFAULT_PALETTE).marks ?? []);
 });
 

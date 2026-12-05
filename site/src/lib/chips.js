@@ -62,6 +62,8 @@ export const MARKED = ACTIVE.marks ?? [];
 export const MARK_COLOR = ACTIVE.edge;
 export const MARK_RADIUS = 1.3;
 export const MARK_IMAGE = 'chip-dots';
+/** The 3D columns' pattern for the marked types: a deeper fill and denser dots when the set says. */
+export const MARK_3D = ACTIVE.mark3d ?? null;
 
 /**
  * The 3D columns' dotted pattern: a square tile of `fill` with one dot of `dot` in the middle, as

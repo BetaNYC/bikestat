@@ -610,7 +610,8 @@
 				'fill-extrusion-opacity': 0.92 } });
 		// the marked types' columns: the same discs, painted with the dotted pattern instead of a color
 		if (C.MARKED.length) {
-			const tile = C.markTile(CATEGORY[C.MARKED[0]].color, C.MARK_COLOR);
+			const m = C.MARK_3D;
+			const tile = m ? C.markTile(m.fill, C.MARK_COLOR, m.size, m.r) : C.markTile(CATEGORY[C.MARKED[0]].color, C.MARK_COLOR);
 			if (!map.hasImage(C.MARK_IMAGE)) map.addImage(C.MARK_IMAGE, tile, { pixelRatio: 2 });
 			map.addLayer({ id: 'discs-marked', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' }, filter: marked,
 				paint: { 'fill-extrusion-pattern': C.MARK_IMAGE, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'],

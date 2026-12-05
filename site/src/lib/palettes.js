@@ -12,9 +12,13 @@
 // `marks` lists the vehicle types whose chips also carry dark dots, in the outline color: a dot in
 // the middle of each flat chip, and a dotted pattern on each 3D column. For a light fill that
 // would otherwise fade into the map, and so the type is told by more than its color.
+// `mark3d` (optional) sets the 3D columns' pattern apart from the flat chips: a deeper `fill`, and
+// a `size` px tile with a dot of radius `r`. The map's light makes column tops paler than the
+// flat chips, so a light fill needs a deeper shade there.
 
 /** @typedef {{ id: number, date: string, source: string, note: string, edge: string, edgeWidth: number,
- *   colors: Record<'BIKE'|'EBIKE'|'ESCOOTER'|'MOPED'|'DBIKE', string>, marks?: string[] }} Palette */
+ *   colors: Record<'BIKE'|'EBIKE'|'ESCOOTER'|'MOPED'|'DBIKE', string>, marks?: string[],
+ *   mark3d?: { fill: string, size: number, r: number } }} Palette */
 
 /** @type {Palette[]} */
 export const PALETTES = [
@@ -35,6 +39,10 @@ export const PALETTES = [
 		colors: { BIKE: '#2f80ed', EBIKE: '#f08c00', ESCOOTER: '#e80098', MOPED: '#50e8f8', DBIKE: '#1b1b1b' } },
 	{ id: 6, date: '2026-12-05', source: 'experiment', edge: '#1b1b1b', edgeWidth: 1, marks: ['MOPED'],
 		note: 'Set 5 with dark dots on the light cyan Moped chips (a dot in each flat chip, a dotted pattern on 3D columns), so they stand out from the map.',
+		colors: { BIKE: '#2f80ed', EBIKE: '#f08c00', ESCOOTER: '#e80098', MOPED: '#50e8f8', DBIKE: '#1b1b1b' } },
+	{ id: 7, date: '2026-12-05', source: 'experiment', edge: '#1b1b1b', edgeWidth: 1, marks: ['MOPED'],
+		mark3d: { fill: '#14b8d0', size: 10, r: 2.6 },
+		note: 'Set 6 with deeper cyan and denser dots on the 3D Moped columns, which washed out on a phone (Noel, 2026-12-05). Flat chips and the legend keep the light cyan.',
 		colors: { BIKE: '#2f80ed', EBIKE: '#f08c00', ESCOOTER: '#e80098', MOPED: '#50e8f8', DBIKE: '#1b1b1b' } }
 ];
 
