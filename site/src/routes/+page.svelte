@@ -585,7 +585,7 @@
 		STACKS.forEach((id, i) => map.addLayer({ id, type: 'circle', source: 'chips', filter: ['==', ['get', 'i'], i],
 			layout: { visibility: 'none' },
 			paint: { 'circle-radius': C.CHIP_RADIUS, 'circle-color': C.colorExpr(), 'circle-stroke-color': C.CHIP_EDGE,
-				'circle-stroke-width': 0.75, 'circle-translate': [0, -i * C.STACK_STEP_PX], 'circle-translate-anchor': 'viewport' } }));
+				'circle-stroke-width': C.CHIP_EDGE_WIDTH, 'circle-translate': [0, -i * C.STACK_STEP_PX], 'circle-translate-anchor': 'viewport' } }));
 		map.addLayer({ id: 'chip-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
 			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
 				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'] },
@@ -765,7 +765,7 @@
 							<p class="row"><i class="dot grid" style:background={C.GRID_COLOR} style:border-color={C.GRID_EDGE} aria-hidden="true"></i>Zoomed out: summonses nearby (size = count)</p>
 							<p class="sub">Zoomed in: one chip per summons, piled at its point</p>
 							{#each S.CATEGORIES as c}
-								<p class="row"><i class="chip" style:background={CATEGORY[c].color} aria-hidden="true"></i>{categoryLabel(c)}</p>
+								<p class="row"><i class="chip" style:background={CATEGORY[c].color} style:box-shadow={`0 0 0 1px ${C.CHIP_EDGE}, 0 0 0 2px rgba(0, 0, 0, .25)`} aria-hidden="true"></i>{categoryLabel(c)}</p>
 							{/each}
 							<p class="sub">Flat: a pile stops at {C.STACK_CAP} chips, its total written above.</p>
 							<p class="sub">3D button (or tilt): each pile is a column, height = number of summonses (scaled to the tallest in view), total on top.</p>

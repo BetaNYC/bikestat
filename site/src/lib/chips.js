@@ -29,6 +29,7 @@
 // data-driven layout property, "the height above the anchor, in meters, at which the symbol is placed".
 import { CATEGORIES, T, where, bboxWhere } from './sql.js';
 import { CATEGORY } from './labels.js';
+import { ACTIVE } from './palettes.js';
 
 /** Chips, in screen pixels, so a stack keeps its height at every zoom (SLAM's sizes). */
 export const STACK_CAP = 12;
@@ -52,8 +53,10 @@ export const COLUMN_POINT_LIMIT = 12000;
 export const GRID_COLOR = '#455a64';
 export const GRID_EDGE = '#263238';
 export const GRID_OPACITY = 0.55;
-/** The white edge keeps stacked chips apart (SLAM), and sets them off the green route lines. */
-export const CHIP_EDGE = '#ffffff';
+/** The edge keeps stacked chips apart (SLAM) and sets them off the green route lines: white for
+ * the dark sets, dark for the bright ones, where it carries the contrast (palettes.js). */
+export const CHIP_EDGE = ACTIVE.edge;
+export const CHIP_EDGE_WIDTH = ACTIVE.edgeWidth;
 /** The totals above full stacks. */
 export const LABEL_COLOR = '#1f1f1f';
 

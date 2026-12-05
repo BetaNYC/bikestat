@@ -6,6 +6,10 @@ import * as C from '../src/lib/chips.js';
 import { CATEGORIES } from '../src/lib/sql.js';
 import { CATEGORY, FACILITY } from '../src/lib/labels.js';
 import { lighten, LIGHTEN_FILL } from '../src/lib/basemap.js';
+import { PALETTES, palette, DEFAULT_PALETTE, readPaletteId } from '../src/lib/palettes.js';
+
+// The sets in play: the default and any later experiment. Older numbers are kept as a record only.
+const LIVE_SETS = PALETTES.filter((p) => p.id >= DEFAULT_PALETTE);
 
 test('mode: grid zoomed out, chips zoomed in while they fit, grid again (dense) when they do not', () => {
 	assert.equal(C.chooseMode({ zoom: 12, areaPicked: false, chips: null }), 'grid');
@@ -133,15 +137,32 @@ const light = (xs) => xs.map((x) => lighten(x, LIGHTEN_FILL));
 const STREET = [...light(CITY_STREET), '#f2f3f0', '#eaeae6'];
 const PARK_WATER = [...light(CITY_PARK_WATER), '#c2c8ca'];
 
-test('flat chips: each category color reaches 3:1 on every basemap fill, and the white edge sets it off the routes', () => {
-	for (const c of CATEGORIES) {
-		for (const bg of [...STREET, ...PARK_WATER]) {
-			const k = contrast(C.chipColor(c), bg);
-			assert.ok(k >= 3, `${c} chip on ${bg}: ${k.toFixed(2)}`);
+test('flat chips: every chip reaches 3:1 on every basemap fill, by its fill or by its edge', () => {
+	for (const p of LIVE_SETS) {
+		const fills = [...STREET, ...PARK_WATER];
+		const edgeCarries = fills.every((bg) => contrast(p.edge, bg) >= 3);
+		for (const [c, col] of Object.entries(p.colors)) {
+			for (const bg of fills) {
+				const k = Math.max(contrast(col, bg), edgeCarries ? 3 : 0);
+				assert.ok(k >= 3, `set ${p.id}: ${c} chip on ${bg}: ${contrast(col, bg).toFixed(2)}`);
+			}
+			// a dark edge must also stand apart from the fill it rings, so piled chips stay separate
+			if (edgeCarries && col !== p.edge) assert.ok(contrast(col, p.edge) >= 3, `set ${p.id}: ${c} fill vs its edge`);
 		}
-		// against the darkest route line the chip color alone is close; its white edge is what reads
-		for (const r of Object.values(FACILITY).map((x) => x.color)) assert.ok(contrast(C.CHIP_EDGE, r) >= 3, `edge vs route ${r}`);
+		// the edge sets the chips off the route lines
+		const lines = Object.values(FACILITY).map((x) => x.color);
+		if (!edgeCarries) for (const r of lines) assert.ok(contrast(p.edge, r) >= 3, `set ${p.id}: edge vs route ${r}`);
 	}
+});
+
+test('palettes: numbered, the default exists, and a link picks one', () => {
+	assert.deepEqual(PALETTES.map((p) => p.id), PALETTES.map((_, i) => i + 1));
+	assert.equal(palette(DEFAULT_PALETTE).id, DEFAULT_PALETTE);
+	assert.equal(palette(999).id, DEFAULT_PALETTE);
+	assert.equal(readPaletteId('#/?start=2026-01&pal=5'), 5);
+	assert.equal(readPaletteId('#/?pal=99'), DEFAULT_PALETTE);
+	assert.equal(readPaletteId(''), DEFAULT_PALETTE);
+	assert.equal(C.chipColor('BIKE'), palette(DEFAULT_PALETTE).colors.BIKE); // tests run with the default
 });
 
 test('3D discs: every lit face reaches 3:1 on the street fills NYPD points sit on', () => {
@@ -185,22 +206,26 @@ const hue = (hex) => {
 };
 
 test('every pair of categories stays apart in normal vision, deuteranopia and protanopia', () => {
-	// Chips of every category pile together, so all pairs count, not only neighbors. The first
-	// palette's Bicycle blue and E-scooter purple measured 2.0 here for deuteranopia.
-	for (const [i, a] of CATEGORIES.entries()) {
-		for (const b of CATEGORIES.slice(i + 1)) {
-			for (const [name, m] of Object.entries(CVD)) {
-				const d = dE(C.chipColor(a), C.chipColor(b), m);
-				assert.ok(d >= 15, `${a} vs ${b}, ${name}: deltaE ${d.toFixed(1)}`);
+	// Chips of every category pile together, so all pairs count, not only neighbors. Set 3's
+	// Bicycle blue and E-scooter purple measured 2.0 here for deuteranopia.
+	for (const p of LIVE_SETS) {
+		for (const [i, a] of CATEGORIES.entries()) {
+			for (const b of CATEGORIES.slice(i + 1)) {
+				for (const [name, m] of Object.entries(CVD)) {
+					const d = dE(p.colors[a], p.colors[b], m);
+					assert.ok(d >= 15, `set ${p.id}: ${a} vs ${b}, ${name}: deltaE ${d.toFixed(1)}`);
+				}
 			}
 		}
 	}
 });
 
 test('no summons color is red: red is kept for the context layers', () => {
-	for (const c of CATEGORIES) {
-		const { h, s } = hue(C.chipColor(c));
-		assert.ok(s < 0.2 || (h >= 20 && h <= 330), `${c} ${C.chipColor(c)} is red (hue ${h.toFixed(0)})`);
+	for (const p of LIVE_SETS) {
+		for (const [c, col] of Object.entries(p.colors)) {
+			const { h, s } = hue(col);
+			assert.ok(s < 0.2 || (h >= 20 && h <= 330), `set ${p.id}: ${c} ${col} is red (hue ${h.toFixed(0)})`);
+		}
 	}
 });
 

@@ -4,6 +4,7 @@
 import { CATEGORIES, GEOS, codeKey } from './sql.js';
 import { readLayer, writeLayer } from './context.js';
 import * as SH from './stations.js';
+import { ACTIVE, DEFAULT_PALETTE } from './palettes.js';
 
 const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -59,7 +60,7 @@ export function readHash(hash, meta) {
 }
 
 /** Write a filter (and the map's view) as a hash. */
-export function writeHash(f, view) {
+export function writeHash(f, view, pal = ACTIVE.id) {
 	const q = new URLSearchParams({ start: f.startDate, end: f.endDate, geo: f.geo });
 	if (f.geo !== 'citywide' && f.identifier) q.set('id', f.identifier);
 	const on = CATEGORIES.filter((c) => f.vehicles[c]);
@@ -68,6 +69,8 @@ export function writeHash(f, view) {
 	if (f.retired) q.set('retired', '1');
 	if (f.ctx) q.set('ctx', writeLayer(true));
 	if (f.sh) q.set('sh', SH.writeLayer(true));
+	// a color set tried from a link (pal=<n>) stays in the link (palettes.js)
+	if (pal !== DEFAULT_PALETTE) q.set('pal', String(pal));
 	if (view) {
 		q.set('lat', view.center[1].toFixed(5));
 		q.set('lng', view.center[0].toFixed(5));

@@ -64,3 +64,10 @@ test('context layer: off by default, ctx=1 in the link, older ctx= links still t
 	assert.equal(readHash('#/?ctx=ghosts', meta).f.ctx, true);
 	assert.equal(readHash('#/?ctx=bogus', meta).f.ctx, false);
 });
+
+test('a color set tried from a link stays in the link; the default adds nothing', () => {
+	const meta = { min_month: '2023-01', max_month: '2026-09' };
+	const f = defaults(meta);
+	assert.ok(!writeHash(f, null).includes('pal='));
+	assert.match(writeHash(f, null, 5), /[?&]pal=5(&|$)/);
+});
