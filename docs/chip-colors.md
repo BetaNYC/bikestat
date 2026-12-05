@@ -4,7 +4,7 @@ The colors of the five vehicle-type chips, every set we have used or tried, numb
 back to any of them. The code is `site/src/lib/palettes.js`; this page is the record of why each
 set changed. **Never renumber or delete a set. Add the next number.**
 
-- **Everyone sees:** set **4** (`DEFAULT_PALETTE` in `palettes.js`).
+- **Everyone sees:** set **8** (since 2026-12-05) (`DEFAULT_PALETTE` in `palettes.js`).
 - **Try any set on the live site:** add `pal=<number>` to the link, for example
   <https://betanyc.github.io/bikestat/#/?pal=5>. The link keeps it while you move around.
 - **Switch the default:** change `DEFAULT_PALETTE`, run `npm test` in `site/`, open a PR.
@@ -24,6 +24,7 @@ deuteranopia and protanopia; and no color is red, which is kept for the context 
 | 5 | 2026-12-05 | experiment | `#2f80ed` blue | `#f08c00` orange | `#e80098` hot pink | `#50e8f8` light cyan | `#1b1b1b` black | dark `#1b1b1b`, 1 px | A dark outline carries the 3:1 contrast, so the fills can be bright. Easier to tell apart for everyone, including blue-yellow color-blind readers (set 4's weak spot) |
 | 6 | 2026-12-05 | experiment | `#2f80ed` blue | `#f08c00` orange | `#e80098` hot pink | `#50e8f8` light cyan **with dark dots** | `#1b1b1b` black | dark `#1b1b1b`, 1 px | Set 5 plus dark dots on the Moped chips: a dot in the middle of each flat chip and a dotted pattern on each 3D column (which has no outline). The light cyan stands out from the map, and Moped is told by more than its color |
 | 7 | 2026-12-05 | experiment | `#2f80ed` blue | `#f08c00` orange | `#e80098` hot pink | `#50e8f8` light cyan with dark dots; **3D columns `#14b8d0` deeper cyan, denser dots** | `#1b1b1b` black | dark `#1b1b1b`, 1 px | On a phone the 3D Moped columns washed out: the map's light makes column tops paler than flat chips. The 3D pattern alone gets a deeper cyan (lit sides 3.7:1 on the street fills) and a dot every 5 px. Any deeper and it starts to read as the Bicycle blue |
+| 8 | 2026-12-05 | experiment | `#2f80ed` blue | `#f08c00` orange | `#e80098` hot pink | `#50e8f8` light cyan with dark dots; 3D columns `#14b8d0` | `#1b1b1b` black | dark `#1b1b1b`, 1 px; **3D: a dark rim on every disc** | 3D columns cannot have an outline, so a thin dark ring (1 px wider than the disc, 0.75 px tall) sits over the top edge of every disc and every solid segment. Chips in a pile read apart, and every color gets an edge against the map |
 
 ## Checks, closest pair in each set
 
@@ -35,10 +36,11 @@ target for color-blind separation, 15 the floor for normal vision).
 | 4 | 11.1 | 4.7 | 20.6 |
 | 5 | 15.8 | 13.1 | 28.5 |
 | 6 | 15.8 | 13.1 | 28.5 (same colors as 5; the dots add a second cue) |
+| 7, 8 | 15.8 | 13.1 | 28.5 (same flat colors as 5; 3D cyan deeper, and set 8 adds the 3D rims) |
 
-## Open for sets 5 and 6
+## History of the 3D problem (sets 5 to 8)
 
 - 3D columns cannot have outlines (MapLibre's fill-extrusion layer draws none), so a light cyan
   or orange column stands out less from the light map than its flat chip does. Seen on the map
   2026-12-05: readable, but cyan is the faintest. The 3D contrast test still covers the default
-  set only. Set 6's dotted pattern was meant to fix the faint cyan columns; on a phone they still washed out, so set 7 deepens the 3D cyan.
+  set only. Set 6's dotted pattern was meant to fix the faint cyan columns; on a phone they still washed out, so set 7 deepens the 3D cyan. Set 8 adds a dark rim on every 3D disc and became the default on 2026-12-05.

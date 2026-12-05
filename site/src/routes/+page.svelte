@@ -115,7 +115,7 @@
 	// dots on the marked types' chips (palettes.js `marks`), one layer per level, drawn just above it
 	const STACK_DOTS = C.MARKED.length ? STACKS.map((id) => `${id}-dot`) : [];
 	const FLAT = [...STACKS, ...STACK_DOTS, 'chip-label'];
-	const DISC_LAYERS = C.MARKED.length ? ['discs', 'discs-marked'] : ['discs'];
+	const DISC_LAYERS = [...(C.MARKED.length ? ['discs', 'discs-marked'] : ['discs']), ...(C.RIM_3D ? ['disc-rims'] : [])];
 	const DISCS = [...DISC_LAYERS, 'disc-label'];
 	const GRID = ['summons'];
 	const LABELS = ['chip-label', 'disc-label'];
@@ -605,7 +605,7 @@
 		// per feature).
 		// A little see-through, so a bike route behind a column still shows.
 		map.addLayer({ id: 'discs', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' },
-			...(C.MARKED.length ? { filter: ['!', marked] } : {}),
+			filter: ['all', ['!', ['has', 'rim']], ...(C.MARKED.length ? [['!', marked]] : [])],
 			paint: { 'fill-extrusion-color': C.colorExpr(), 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'],
 				'fill-extrusion-opacity': 0.92 } });
 		// the marked types' columns: the same discs, painted with the dotted pattern instead of a color
@@ -613,10 +613,13 @@
 			const m = C.MARK_3D;
 			const tile = m ? C.markTile(m.fill, C.MARK_COLOR, m.size, m.r) : C.markTile(CATEGORY[C.MARKED[0]].color, C.MARK_COLOR);
 			if (!map.hasImage(C.MARK_IMAGE)) map.addImage(C.MARK_IMAGE, tile, { pixelRatio: 2 });
-			map.addLayer({ id: 'discs-marked', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' }, filter: marked,
+			map.addLayer({ id: 'discs-marked', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' }, filter: ['all', ['!', ['has', 'rim']], marked],
 				paint: { 'fill-extrusion-pattern': C.MARK_IMAGE, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'],
 					'fill-extrusion-opacity': 0.92 } });
 		}
+		// 3D has no outlines, so a set with rim3d draws a dark ring over each disc's top edge
+		if (C.RIM_3D) map.addLayer({ id: 'disc-rims', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' }, filter: ['has', 'rim'],
+			paint: { 'fill-extrusion-color': C.CHIP_EDGE, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } });
 		map.addLayer({ id: 'disc-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
 			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
 				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'], 'symbol-height-offset': ['get', 'top'] },

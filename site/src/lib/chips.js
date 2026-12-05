@@ -64,6 +64,9 @@ export const MARK_RADIUS = 1.3;
 export const MARK_IMAGE = 'chip-dots';
 /** The 3D columns' pattern for the marked types: a deeper fill and denser dots when the set says. */
 export const MARK_3D = ACTIVE.mark3d ?? null;
+/** 3D only: a thin dark ring around the top edge of every disc and segment, since a
+ * fill-extrusion cannot have an outline ({ out, thick } in screen pixels), or null. */
+export const RIM_3D = ACTIVE.rim3d ?? null;
 
 /**
  * The 3D columns' dotted pattern: a square tile of `fill` with one dot of `dot` in the middle, as
@@ -282,16 +285,24 @@ export function unitHeight(zoom, maxN) {
  * column is a few polygons however many summonses it holds. Returns the features, the meters per
  * summons, and each row's label height (`tops`, meters).
  */
-export function stackColumns(rows, zoom, cap = STACK_CAP) {
+export function stackColumns(rows, zoom, cap = STACK_CAP, rim = RIM_3D) {
 	const maxN = rows.reduce((m, r) => Math.max(m, r.n), 0);
 	const unit = unitHeight(zoom, maxN);
 	const { r: radius } = discSize(zoom);
 	const thick = unit * (DISC_HEIGHT_PX / (DISC_HEIGHT_PX + DISC_GAP_PX));
-	const label = 8 * metersPerPixel(zoom);
+	const mpp = metersPerPixel(zoom);
+	const label = 8 * mpp;
 	const features = [], tops = [];
 	rows.forEach((row, k) => {
 		const ring = discRing(row.lon, row.lat, radius);
-		const poly = (props) => features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { n: row.n, k, ...props } });
+		const hole = rim ? [...ring].reverse() : null;
+		const outer = rim ? discRing(row.lon, row.lat, radius + rim.out * mpp) : null;
+		const poly = (props) => {
+			features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { n: row.n, k, ...props } });
+			// the rim: a ring just outside the disc, over its top edge
+			if (rim) features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [outer, hole] },
+				properties: { n: row.n, k, rim: 1, i: props.i, b: round2(Math.max(props.b, props.h - rim.thick * mpp)), h: props.h } });
+		};
 		if (row.n <= cap) {
 			mixChips(row, cap).forEach((c, i) => poly({ i, c, b: round2(i * unit), h: round2(i * unit + thick) }));
 		} else {

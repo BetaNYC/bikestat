@@ -43,11 +43,15 @@ export const PALETTES = [
 	{ id: 7, date: '2026-12-05', source: 'experiment', edge: '#1b1b1b', edgeWidth: 1, marks: ['MOPED'],
 		mark3d: { fill: '#14b8d0', size: 10, r: 2.6 },
 		note: 'Set 6 with deeper cyan and denser dots on the 3D Moped columns, which washed out on a phone (Noel, 2026-12-05). Flat chips and the legend keep the light cyan.',
+		colors: { BIKE: '#2f80ed', EBIKE: '#f08c00', ESCOOTER: '#e80098', MOPED: '#50e8f8', DBIKE: '#1b1b1b' } },
+	{ id: 8, date: '2026-12-05', source: 'experiment', edge: '#1b1b1b', edgeWidth: 1, marks: ['MOPED'],
+		mark3d: { fill: '#14b8d0', size: 10, r: 2.6 }, rim3d: { out: 1, thick: 0.75 },
+		note: 'Set 7 plus a thin dark rim around the top edge of every 3D disc and segment, so chips read apart in a pile (Noel, 2026-12-05).',
 		colors: { BIKE: '#2f80ed', EBIKE: '#f08c00', ESCOOTER: '#e80098', MOPED: '#50e8f8', DBIKE: '#1b1b1b' } }
 ];
 
 /** The set everyone sees. */
-export const DEFAULT_PALETTE = 4;
+export const DEFAULT_PALETTE = 8;
 
 /** A set by number; an unknown number gives the default. */
 export const palette = (id) => PALETTES.find((p) => p.id === id) ?? PALETTES.find((p) => p.id === DEFAULT_PALETTE);

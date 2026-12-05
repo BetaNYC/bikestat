@@ -183,14 +183,18 @@ test('palettes: numbered, the default exists, and a link picks one', () => {
 	assert.equal(C.chipColor('BIKE'), palette(DEFAULT_PALETTE).colors.BIKE); // tests run with the default
 });
 
-test('3D discs: every lit face reaches 3:1 on the street fills NYPD points sit on', () => {
+test('3D discs: every lit face reaches 3:1 on the street fills NYPD points sit on, by itself or by the dark rim', () => {
+	// a 3D column has no outline; a set with rim3d draws a dark ring on each disc's top edge
+	// (WCAG 1.4.11 lets the boundary carry the contrast), so a face passes on its own or by the rim
+	const rim = C.RIM_3D ? C.shade(C.CHIP_EDGE, 0.996) : null;
 	for (const c of CATEGORIES) {
-		const top = C.shade(C.chipColor(c), 0.996);
+		const fill = C.MARK_3D && C.MARKED.includes(c) ? C.MARK_3D.fill : C.chipColor(c);
 		for (const bg of STREET) {
-			assert.ok(contrast(top, bg) >= 3, `${c} disc top ${top} on ${bg}: ${contrast(top, bg).toFixed(2)}`);
-			for (const dot of [0, 0.3, 0.575]) {
-				const side = C.shade(C.chipColor(c), dot);
-				assert.ok(contrast(side, bg) >= 3, `${c} disc side ${side} on ${bg}`);
+			if (rim) assert.ok(contrast(rim, bg) >= 3, `rim ${rim} on ${bg}`);
+			for (const dot of [0.996, 0, 0.3, 0.575]) {
+				const face = C.shade(fill, dot);
+				const ok = contrast(face, bg) >= 3 || (rim && contrast(face, rim) >= 3);
+				assert.ok(ok, `${c} disc face ${face} (light ${dot}) on ${bg}: ${contrast(face, bg).toFixed(2)}`);
 			}
 		}
 	}
@@ -275,14 +279,14 @@ test('stackColumns: height in proportion to the count, one segment per vehicle t
 	const big = { lon: -73.95, lat: 40.71, n: 400, BIKE: 100, EBIKE: 250, ESCOOTER: 0, MOPED: 50, DBIKE: 0 };
 	const small = { lon: -73.96, lat: 40.72, n: 3, BIKE: 1, EBIKE: 2, ESCOOTER: 0, MOPED: 0, DBIKE: 0 };
 	const { fc, unit, tops } = C.stackColumns([big, small], 16);
-	const segs = fc.features.filter((x) => x.properties.k === 0);
+	const segs = fc.features.filter((x) => x.properties.k === 0 && !x.properties.rim);
 	assert.deepEqual(segs.map((x) => x.properties.c), ['BIKE', 'EBIKE', 'MOPED']); // CATEGORIES order, empty types skipped
 	assert.equal(segs[0].properties.b, 0);
 	for (let i = 1; i < segs.length; i++) assert.equal(segs[i].properties.b, segs[i - 1].properties.h); // stacked, no gaps
 	assert.ok(Math.abs(segs.at(-1).properties.h - 400 * unit) < 0.05); // the top is n units, not the cap
 	assert.ok(Math.abs(segs[1].properties.h - segs[1].properties.b - 250 * unit) < 0.05);
 	// a small pile is one disc per summons, with the same unit, so columns compare
-	const discs = fc.features.filter((x) => x.properties.k === 1);
+	const discs = fc.features.filter((x) => x.properties.k === 1 && !x.properties.rim);
 	assert.equal(discs.length, 3);
 	assert.ok(discs[2].properties.b > discs[1].properties.h);
 	assert.ok(tops[0] > segs.at(-1).properties.h && tops[1] < tops[0]);
@@ -290,6 +294,21 @@ test('stackColumns: height in proportion to the count, one segment per vehicle t
 	assert.ok(400 * unit <= C.MAX_COLUMN_PX * C.metersPerPixel(16) + 1e-9);
 	// a short view keeps the flat chips' step, so a small pile looks the same as before
 	assert.equal(C.unitHeight(16, 10), C.discSize(16).step);
+});
+
+test('stackColumns: a rim on the top edge of every disc and segment, when the set has one', () => {
+	const row = { lon: -73.96, lat: 40.72, n: 3, BIKE: 1, EBIKE: 2, ESCOOTER: 0, MOPED: 0, DBIKE: 0 };
+	const rim = { out: 1, thick: 0.75 };
+	const { fc } = C.stackColumns([row], 16, C.STACK_CAP, rim);
+	const discs = fc.features.filter((x) => !x.properties.rim), rims = fc.features.filter((x) => x.properties.rim);
+	assert.equal(rims.length, discs.length);
+	const m = C.metersPerPixel(16);
+	rims.forEach((r, i) => {
+		assert.equal(r.properties.h, discs[i].properties.h); // flush with the disc's top
+		assert.ok(r.properties.b >= discs[i].properties.b && r.properties.h - r.properties.b <= 0.75 * m + 0.01);
+		assert.equal(r.geometry.coordinates.length, 2); // a ring with the disc as its hole
+	});
+	assert.equal(C.stackColumns([row], 16, C.STACK_CAP, null).fc.features.some((x) => x.properties.rim), false);
 });
 
 test('pointFeatures: biggest total placed first, label height carried', () => {
