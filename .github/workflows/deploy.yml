@@ -103,6 +103,8 @@ jobs:
           echo "Data through $(jq -r .max_date site/static/data/meta.json), $(jq -r .rows site/static/data/meta.json) summonses." >> "$GITHUB_STEP_SUMMARY"
           echo "Context: $(jq -r .context.cyclist_deaths.crashes site/static/data/meta.json) crashes with a cyclist killed, $(jq -r .context.ghost_bikes.ghost_bikes site/static/data/meta.json) ghost bikes, $(jq -r .context.links.links site/static/data/meta.json) linked." >> "$GITHUB_STEP_SUMMARY"
           echo "Station houses: $(jq -r .station_houses.placed site/static/data/meta.json) placed, checked $(jq -r .station_houses.checked site/static/data/meta.json). $(jq -r '.station_houses.fallback // ""' site/static/data/meta.json)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Planning releases: PAD $(jq -r .station_houses.pad_version site/static/data/meta.json), district lines $(jq -r .station_houses.district_release site/static/data/meta.json)." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(jq -r .station_houses.same_release site/static/data/meta.json)" != "true" ]; then echo "::warning::Station houses were placed with a different PAD release than the district lines (#10)"; fi
 
       - name: Build site
         working-directory: site

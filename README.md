@@ -139,7 +139,7 @@ Highway Units.
 | State Assembly districts | [5yfv-9hkp](https://data.cityofnewyork.us/d/5yfv-9hkp) | NYC Department of City Planning, release 26c |
 | Motor Vehicle Collisions - Crashes (cyclist deaths layer) | [h9gi-nx95](https://data.cityofnewyork.us/d/h9gi-nx95) | NYPD, on NYC Open Data (updated daily; terms: NYC Open Data's terms of use, no license stated on the dataset) |
 | Ghost bikes (`memorial=ghost_bike`) | [OpenStreetMap](https://www.openstreetmap.org/copyright), read through the [Overpass API](https://overpass-api.de/) | © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) |
-| NYPD station houses (addresses) | [NYPD, Precincts](https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page) on nyc.gov, read 2026-12-04; geocoded by BetaNYC with NYC Planning's Property Address Directory (PAD 26c) | NYPD; BetaNYC placed the points |
+| NYPD station houses (addresses) | [NYPD, Precincts](https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page) on nyc.gov, read 2026-12-04; geocoded by BetaNYC with NYC Planning's Property Address Directory (PAD 26c, always the same release as the district lines) | NYPD; BetaNYC placed the points |
 | Street map | NYC OTI basemap, powered by Esri; [OpenFreeMap](https://openfreemap.org) positron if it does not load | NYC Office of Technology and Innovation |
 
 NYPD's data dictionary (`NYPD_B-Summons_DataDictionary.xlsx`, attached to both summons datasets)
