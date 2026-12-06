@@ -24,8 +24,11 @@
 			as about what people do.</p>
 
 		<h2>Where each point is</h2>
-		<p>NYPD gives each summons the midblock point of the street segment where it was issued, not the exact spot.
-			Many summonses on the same block share one point. Zoomed out, the map adds up nearby summonses in a grid of circles.
+		<p>NYPD gives each summons one point for the block or corner where it was issued, not the exact spot.
+			NYPD's notes call it the midblock of the street segment, but most points sit on a street corner: checked against
+			NYC Planning's LION street map (release 26D) on 2026-12-06, 85% of bike-type summonses from 2018 to 2026 are within
+			25 feet of a corner and 7% near the middle of a block. Where on the block or corner the stop happened is
+			not in the data. Many summonses on the same block share one point. Zoomed out, the map adds up nearby summonses in a grid of circles.
 			Zoomed in, it draws one chip per summons, piled at its point and colored by vehicle type. A pile stops at 12 chips
 			with the total written above; past 12, the chips show the point's mix of vehicle types in proportion.</p>
 		<p>Press <strong>3D</strong> (or tilt the map) and each pile stands up as a column you can turn and look across. Its
@@ -85,7 +88,7 @@
 				districts, and neighborhoods (NTAs). A borough here is the borough of that community district. A neighborhood is shown
 				with its borough, from NYC Planning's own borough field for that NTA.</li>
 			<li>Summonses with no usable location ({fmt(meta.rows - meta.mapped)} of {fmt(meta.rows)}) are counted but not mapped.</li>
-			<li>Joined map points a few meters apart. NYPD gives the same midblock slightly different coordinates in different
+			<li>Joined map points a few meters apart. NYPD gives the same block or corner slightly different coordinates in different
 				years, which drew two piles side by side, so points within about 3 meters of each other are drawn at the busiest one
 				({fmt(meta.points_merged ?? 0)} points moved, none more than 7 meters). The latitude and longitude in the CSV keep
 				NYPD's values.</li>

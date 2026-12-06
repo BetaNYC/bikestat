@@ -6,7 +6,7 @@
 //
 // - Zoomed out: GRID. Summonses added up in square cells CELL_PX wide (sql.js gridSQL), one
 //   circle per cell, area by count.
-// - Zoomed in: STACKS. One chip per summons, piled straight up at its NYPD midblock point,
+// - Zoomed in: STACKS. One chip per summons, piled straight up at its NYPD point,
 //   STACK_STEP_PX screen pixels apart, stopping at STACK_CAP with the total written above. From
 //   CHIP_ZOOM on (AREA_CHIP_ZOOM with an area picked), while the chips in and around the view stay
 //   at or under CHIP_LIMIT.
@@ -37,7 +37,7 @@ export const STACK_STEP_PX = 3;
 export const CHIP_RADIUS = 3.5;
 
 /** Zoom from which chips are drawn (Noel, 2026-12-04: chips, not grid circles, around zoom 13).
- * At 13 a pixel is about 7 m in NYC, so midblock points a block apart sit 10 to 20 px apart. */
+ * At 13 a pixel is about 7 m in NYC, so NYPD points a block apart sit 10 to 20 px apart. */
 export const CHIP_ZOOM = 13;
 /** With an area picked, chips from this zoom on. */
 export const AREA_CHIP_ZOOM = 12.5;
@@ -327,7 +327,7 @@ export const labelFont = (kind) => (kind === 'city' ? ['Source Sans Pro Bold'] :
 export function drawNote(mode, view, shown = 0) {
 	if (mode === 'grid') return 'Circles add up the summonses nearby. Zoom in to see one chip per summons.';
 	if (mode === 'dense') return `Too many summonses to pile up here (${shown.toLocaleString('en-US')} NYPD points in view), so circles add them up. Zoom in more, or pick fewer months.`;
-	const base = `Each chip is one summons, piled at its NYPD midblock point and colored by vehicle type; a pile stops at ${STACK_CAP} with the total above, its colors in proportion.`;
-	if (view === '3d') return `Each column is one NYPD midblock point; its height is its number of summonses (scaled to the tallest in view), colored by vehicle type, with the total on top. Turn and tilt with a right-click drag (or Ctrl and drag), Shift and the arrow keys, or two fingers; press 2D to lay the piles flat.`;
+	const base = `Each chip is one summons, piled at its NYPD point (a block or corner, not the exact spot) and colored by vehicle type; a pile stops at ${STACK_CAP} with the total above, its colors in proportion.`;
+	if (view === '3d') return `Each column is one NYPD point; its height is its number of summonses (scaled to the tallest in view), colored by vehicle type, with the total on top. Turn and tilt with a right-click drag (or Ctrl and drag), Shift and the arrow keys, or two fingers; press 2D to lay the piles flat.`;
 	return `${base} Press 3D, or tilt the map, to stand them up.`;
 }

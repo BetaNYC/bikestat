@@ -76,14 +76,19 @@ enforcement happens as about what people do.
   blue shield (the site's NYS Design System theme blue, never red) at each of NYPD's 78 precinct
   station houses, the 77 numbered precincts and the Central Park Precinct. It ignores every filter
   and draws above the chips and columns, flat or in 3D. A card gives "NYPD 19th Precinct station
-  house", the address and one source line. Why: NYPD puts each summons at the midblock point of its
-  street segment, and some of the tallest piles sit on a station house's block (the 19th's house is
+  house", the address and one source line. Why: NYPD puts each summons at one point for its block or
+  corner (see below), and some of the tallest piles sit on a station house's block (the 19th's house is
   18 m from a pile of 1,357), so they may show where summonses were written up, not where riders
   were stopped. The data does not say which. BikeStat shows the houses to compare by eye and
   publishes no numbers about them.
 
-Each summons point is the midblock point of the street segment where it was issued, not the exact
-spot. How the map draws them:
+Each summons point is NYPD's point for the block or corner where it was issued, not the exact spot.
+NYPD's column notes call it "the midblock of the street segment where the violation was issued",
+but most points sit on a street corner: checked against NYC Planning's LION street map, release 26D,
+on 2026-12-06, 85% of the 240,458 bike-type summonses (2018 to 2026) are within 25 feet of a
+corner and 7% within 25 feet of the middle of a block. The split is about the same for 2018 to 2021
+and for 2022 on. Where on the block or corner the stop happened is not in the data. Method and
+script: [`docs/summons-point-position.md`](docs/summons-point-position.md). How the map draws them:
 
 - **Zoomed out:** a grid. Nearby summonses are added up in one circle, sized by count.
 - **Zoomed in (zoom 13, or 12.5 with an area picked):** one chip per summons, piled at its point
@@ -222,7 +227,7 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
 - Placed each point in the release 26c districts: inside a district first, then on its line; on a
   tie, the lowest `cartodb_id`. A borough is the borough of that community district.
 - Summonses with no usable location are counted but not mapped.
-- Joined map points a few meters apart. NYPD gives the same midblock slightly different
+- Joined map points a few meters apart. NYPD gives the same block or corner slightly different
   coordinates in different years (2018 to 2021 against 2022 on), which drew two piles side by
   side. Points within about 3.4 meters of each other (3 units of the fifth decimal north-south, 4
   east-west), and points chained that way, are drawn at the busiest one: 5,175 points move, at
