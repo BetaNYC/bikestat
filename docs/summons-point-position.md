@@ -5,11 +5,12 @@
 
 ## The question
 
-NYPD's column notes for both summons datasets
-([57p3-pdcj](https://data.cityofnewyork.us/d/57p3-pdcj), year to date, and
-[bme5-7ty4](https://data.cityofnewyork.us/d/bme5-7ty4), historic) say `latitude`, `longitude`,
-`x_coord_cd` and `y_coord_cd` are "the midblock of the street segment where the violation was
-issued." BikeStat's map and About page used to repeat that. We checked it.
+NYPD describes `latitude`, `longitude`, `x_coord_cd` and `y_coord_cd` as "the midblock of the
+street segment where the violation was issued": in the column descriptions of
+[57p3-pdcj](https://data.cityofnewyork.us/d/57p3-pdcj) (year to date), and in the data dictionary
+attached to [bme5-7ty4](https://data.cityofnewyork.us/d/bme5-7ty4) (historic), whose column
+descriptions on the portal are blank. BikeStat's map and About page used to repeat that. We
+checked it.
 
 ## What we found
 
@@ -23,7 +24,8 @@ All 240,458 bike-type summonses BikeStat maps (BIKE, EBIKE, ESCOOTER, DBIKE, MOP
 
 Counted by map point, the median distance from a corner point to its corner is half a foot, so
 these sit on the corner itself. The split is about the same for 2018 to 2021 (87% corner, 9%
-mid-block) and for 2022 on (84% corner, 6% mid-block).
+mid-block) and for 2022 on (84% corner, 6% mid-block). By dataset: 2018 to 2025 (`bme5-7ty4`)
+83% corner, 8% mid-block; 2026 (`57p3-pdcj`) 93% corner, 4% mid-block.
 
 So most points are a corner, not a midblock. The data does not say which kind a given point is,
 or why NYPD places them this way. Where on the block or corner the stop happened is not in the data.
