@@ -138,7 +138,7 @@ def clean_sql() -> str:
 
 
 # Map points this close (lat5/lon5 units, 1e-5 degrees: about 3.3 m north-south, 3.4 m east-west)
-# are one NYPD point. For the same midblock, NYPD's latitude/longitude for 2018-2021 and for 2022 on
+# are one NYPD point. For the same block or corner, NYPD's latitude/longitude for 2018-2021 and for 2022 on
 # often differ by one in the fifth decimal (about a meter), and its x/y feet by a foot or two, which
 # drew two piles with two totals on top of each other (Noel's Williamsburg screenshot, 2026-12-04).
 # x/y alone can't join them: some x/y points carry latitudes hundreds of meters apart in NYPD's data.

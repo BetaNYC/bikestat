@@ -1,6 +1,6 @@
 // NYPD station houses (#8, epic #5): one small blue shield per precinct house, on its own switch.
 // Noel, 2026-12-04: the tallest summons piles may sit at station houses (NYPD puts each summons at
-// the midblock point of its street segment), so the map shows where the houses are, to compare by
+// one point for its block or corner, not the exact spot), so the map shows where the houses are, to compare by
 // eye. No correlation numbers on the site. The layer ignores every filter (dates, vehicle types,
 // codes and areas) and always shows every house.
 // Pure functions, tested in tests/stations.test.mjs; the page (+page.svelte) draws what they return.

@@ -414,7 +414,7 @@
 		const [cats, cds, span] = await Promise.all([query(d.cats), query(d.codes), query(d.span)]);
 		const s = span[0];
 		const html = `<div class="pop"><h4>${fmt(s.n)} summons${s.n === 1 ? '' : 'es'} at this NYPD point</h4>
-			<p class="muted">${esc(s.first)}${s.first !== s.last ? ` to ${esc(s.last)}` : ''} · midblock of the street segment, not the exact spot</p>
+			<p class="muted">${esc(s.first)}${s.first !== s.last ? ` to ${esc(s.last)}` : ''} · NYPD's point for the block or corner, not the exact spot</p>
 			<h5>Vehicle type</h5><ul>${cats.map((r) => `<li>${esc(categoryLabel(r.k))}: ${fmt(r.n)}</li>`).join('')}</ul>
 			<h5>Violation code</h5><ul>${cds.map((r) => `<li>${esc(codeLabel(r.law, r.code))}: ${fmt(r.n)}</li>`).join('')}</ul>
 			<p class="muted">${[s.neighborhood && areaLabel('neighborhood', s.neighborhood, meta.boundaries),
