@@ -6,7 +6,7 @@ set changed. **Never renumber or delete a set. Add the next number.**
 
 - **Everyone sees:** set **8** (since 2026-12-05) (`DEFAULT_PALETTE` in `palettes.js`).
 - **Try any set on the live site:** add `pal=<number>` to the link, for example
-  <https://betanyc.github.io/bikestat/#/?pal=5>. The link keeps it while you move around.
+  <https://bikestat.beta.nyc/#/?pal=5>. The link keeps it while you move around.
 - **Switch the default:** change `DEFAULT_PALETTE`, run `npm test` in `site/`, open a PR.
 
 The tests (`site/tests/chips.test.mjs`) check the default and every later set: each chip reaches

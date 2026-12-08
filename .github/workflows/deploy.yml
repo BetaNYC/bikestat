@@ -108,8 +108,7 @@ jobs:
 
       - name: Build site
         working-directory: site
-        env:
-          BASE_PATH: /${{ github.event.repository.name }}
+        # Served from the root of the custom domain bikestat.beta.nyc, so no BASE_PATH.
         run: |
           npm ci
           npm run build
