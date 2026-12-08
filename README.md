@@ -15,7 +15,7 @@ A BetaNYC prototype. BikeStat maps the moving-violation summonses (B summonses) 
 City Police Department (NYPD) issued to bicycles, e-bikes, e-scooters and mopeds, drawn over the
 City's bike route network.
 
-**Live prototype:** https://betanyc.github.io/bikestat/
+**Live prototype:** https://bikestat.beta.nyc/
 
 - **Report generated:** 2026-12-04 (context layer added the same day)
 - **Data current as of:** summonses 2018-01-01 to 2026-09-30 (NYPD's year-to-date dataset last
@@ -57,7 +57,7 @@ enforcement happens as about what people do.
 - Download the summonses in view as CSV. It keeps NYPD's fields and the `neighborhood` NTA name,
   and adds `neighborhood_label` ("Name (Borough)") next to it.
 - The view is kept in the URL, so a link opens the same filters.
-- **About the data** is its own page, `/bikestat/about/`, with a link back to the map (to the
+- **About the data** is its own page, `/about/`, with a link back to the map (to the
   same view). It holds the sources, what BetaNYC changed, the data dates, the context layer's
   method, what an issuing command is, and how AI tools were used. The panel keeps one line,
   "Sources and what BetaNYC changed", linking there.

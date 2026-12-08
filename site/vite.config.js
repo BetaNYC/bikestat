@@ -14,7 +14,7 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 			adapter: adapter(),
-			// GitHub Pages serves the site from /bikestat; set BASE_PATH there. Local runs use ''.
+			// The site is served from the root of bikestat.beta.nyc, so BASE_PATH is unset (''). Set it only to serve from a subpath.
 			paths: { base: process.env.BASE_PATH ?? '' }
 		})
 	]
