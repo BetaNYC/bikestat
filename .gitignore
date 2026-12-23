@@ -5,6 +5,7 @@ site/static/data/
 site/node_modules/
 site/build/
 site/.svelte-kit/
+site/test-results/
 node_modules/
 # Python
 __pycache__/

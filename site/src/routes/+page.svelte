@@ -64,6 +64,13 @@
 		tick().then(() => /** @type {HTMLElement | null} */ (document.querySelector(open ? '.note-close' : '.note-pill'))?.focus());
 	}
 
+	/** Escape closes the phone's panel and puts focus back on its button. In the search box, Escape clears the typed words first. */
+	function onEscape(e) {
+		if (e.key !== 'Escape' || !phone || !sheet || (e.target.type === 'search' && e.target.value)) return;
+		sheet = false;
+		/** @type {HTMLElement | null} */ (document.querySelector('.phonebar'))?.focus();
+	}
+
 	/** Hide or show the filters panel (desktop), remembered on this device; the link is not changed. */
 	function setFilters(open) {
 		filtersOpen = open;
@@ -341,8 +348,8 @@
 	/** Room the area leaves for what sits over the map: the legend (top left), the zoom and 3D
 	 * buttons (top right), the note (bottom). The filters panel is beside the map, not over it. */
 	function areaPadding() {
-		const noteH = /** @type {HTMLElement | null} */ (document.querySelector('.mapwrap .note, .mapwrap .note-min'))?.offsetHeight ?? 0;
-		const bottom = Math.max(40, noteH + 36);
+		const note = /** @type {HTMLElement | null} */ (document.querySelector('.mapwrap .note, .mapwrap .note-min'));
+		const bottom = note ? mapEl.clientHeight - note.offsetTop + 8 : 40;
 		if (phone) return { top: 64, left: 16, right: 56, bottom };
 		const lg = /** @type {HTMLElement | null} */ (document.querySelector('section.legend'));
 		return { top: 56, left: lg ? lg.offsetLeft + lg.offsetWidth + 24 : 40, right: 64, bottom };
@@ -758,6 +765,7 @@
 	});
 </script>
 
+<svelte:window onkeydown={onEscape} />
 <svelte:head><title>BikeStat - a prototype visualizing moving violations &amp; maybe other things</title></svelte:head>
 
 <a class="skip" href="#panel">Skip to filters and totals</a>
@@ -1000,6 +1008,7 @@
 	.pb-btn { flex: 0 0 auto; min-height: 44px; display: grid; place-items: center; padding: 0 12px; border-radius: var(--nys-radius-md, 4px);
 		background: var(--nys-color-theme); color: #fff; font-weight: 600; }
 	.phone .legend { font-size: 12px; max-width: 190px; padding: 6px 8px; }
-	.phone .note { bottom: 40px; font-size: 12px; }
-	.phone .note-min { bottom: 40px; }
+	.phone .note { font-size: 12px; }
+	/* phones and small tablets: the map credit wraps to two lines (10px up, 44px tall), so the tips sit above it */
+	@media (max-width: 820px) { .note, .note-min { bottom: 62px; } }
 </style>
