@@ -264,8 +264,8 @@ test('labels: a font each basemap serves, and plain notes for each mode', () => 
 	assert.match(C.drawNote('stacks', '3d'), /press 2D/);
 });
 
-test('chip zoom: chips from 13 (12.5 with an area), and 3D columns limited by points', () => {
-	assert.equal(C.CHIP_ZOOM, 13);
+test('chip zoom: chips from 12.6 (12.5 with an area), and 3D columns limited by points', () => {
+	assert.equal(C.CHIP_ZOOM, 12.6);
 	assert.equal(C.AREA_CHIP_ZOOM, 12.5);
 	// the busiest views measured 2026-12-04 fit: zoom 13 all years, 31,078 chips at 5,456 points
 	assert.equal(C.chooseMode({ zoom: 13, areaPicked: false, chips: 31078, points: 5456 }), 'stacks');

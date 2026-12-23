@@ -91,7 +91,7 @@ and for 2022 on. Where on the block or corner the stop happened is not in the da
 script: [`docs/summons-point-position.md`](docs/summons-point-position.md). How the map draws them:
 
 - **Zoomed out:** a grid. Nearby summonses are added up in one circle, sized by count.
-- **Zoomed in (zoom 13, or 12.5 with an area picked):** one chip per summons, piled at its point
+- **Zoomed in (zoom 12.6, or 12.5 with an area picked):** one chip per summons, piled at its point
   and colored by vehicle type. A pile stops at 12 chips with the total written above; past 12, the
   chips show the point's mix of vehicle types in proportion. Where two totals would overlap, the
   bigger one is shown.

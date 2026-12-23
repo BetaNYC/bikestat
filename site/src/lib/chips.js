@@ -36,13 +36,15 @@ export const STACK_CAP = 12;
 export const STACK_STEP_PX = 3;
 export const CHIP_RADIUS = 3.5;
 
-/** Zoom from which chips are drawn (Noel, 2026-12-04: chips, not grid circles, around zoom 13).
- * At 13 a pixel is about 7 m in NYC, so NYPD points a block apart sit 10 to 20 px apart. */
-export const CHIP_ZOOM = 13;
+/** Zoom from which chips are drawn (Noel, 2026-12-23: 12.6; it was 13 from 2026-12-04).
+ * At 12.6 a pixel is about 9.5 m in NYC, so NYPD points a block apart sit 8 to 15 px apart. */
+export const CHIP_ZOOM = 12.6;
 /** With an area picked, chips from this zoom on. */
 export const AREA_CHIP_ZOOM = 12.5;
 /** Most flat chips drawn at once. Measured 2026-12-04: the busiest padded zoom-13 desktop view
- * holds 11,787 chips for 2026 and 31,078 for every year; 40,000 circles held 60 fps (journal). */
+ * holds 11,787 chips for 2026 and 31,078 for every year; 40,000 circles held 60 fps (journal).
+ * At 12.6 (2026-12-23) 2026 always fits (at most 15,987 in four busy spots); every year at once is
+ * over the limit in Midtown, the Lower East Side and Williamsburg, so those keep the grid until closer in. */
 export const CHIP_LIMIT = 40000;
 /** Most points drawn as 3D columns at once (each a few polygons). Measured 2026-12-04: a desktop
  * view tilted to 60 at zoom 13 holds 3,656 points in East Harlem for 2026 and 9,397 in
