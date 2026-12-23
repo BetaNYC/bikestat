@@ -313,8 +313,9 @@ npm run test:a11y                    # needs the data (step 1) and a fresh build
 
 `npm run test:a11y` opens the built site in a browser and runs [axe](https://github.com/dequelabs/axe-core)
 (WCAG 2.0, 2.1 and 2.2, A and AA) on the map, with the panel open and hidden, and on the About
-page, at 1440x900 and 390x844. It also checks that the map tip does not cover the map credit, and that
-Escape closes the phone panel and puts focus back on its button. Every pull request runs it, and any
+page, at 1440x900 and 390x844. It also checks that the map tip does not cover the map credit, and that the
+panel works from the keyboard: Escape closes it on a phone, the skip link lands in it without changing
+the filters, and Tab never reaches what it covers. Every pull request runs it, and any
 serious or critical problem fails it. An automated scan finds only some problems; it does not replace
 testing with people who use assistive technology.
 

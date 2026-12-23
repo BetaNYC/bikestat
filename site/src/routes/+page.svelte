@@ -81,6 +81,15 @@
 		});
 	}
 
+	/** The skip link: open the panel if it is closed and move focus into it. Following the link itself
+	 * would put #panel where the filters are kept in the URL, and the page would reload without them. */
+	function skipToPanel(e) {
+		e.preventDefault();
+		if (phone) sheet = true;
+		else if (!filtersOpen) setFilters(true);
+		tick().then(() => document.getElementById('panel')?.focus());
+	}
+
 	/** Clear one applied filter (or 'all'), from the totals or the floating summary. */
 	function clearChip(k) {
 		D.clearApplied(f, meta, k);
@@ -768,7 +777,7 @@
 <svelte:window onkeydown={onEscape} />
 <svelte:head><title>BikeStat - a prototype visualizing moving violations &amp; maybe other things</title></svelte:head>
 
-<a class="skip" href="#panel">Skip to filters and totals</a>
+<a class="skip" href="#panel" onclick={skipToPanel}>Skip to filters and totals</a>
 <div class="app" class:phone>
 	<header class="top">
 		<a class="brand" href="https://beta.nyc" aria-label="BetaNYC"><img src={LOGO} alt="BetaNYC" width="88" height="30" /></a>
@@ -780,7 +789,8 @@
 	</header>
 
 	<main class="body">
-		<div class="mapwrap">
+		<!-- the open phone panel covers the map, so the keyboard skips the map until it closes -->
+		<div class="mapwrap" inert={phone && sheet}>
 			<div class="map" bind:this={mapEl} role="region" aria-label="Map of summonses and bike routes"></div>
 			{#if f}
 				{#if legendOpen}
