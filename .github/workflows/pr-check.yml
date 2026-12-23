@@ -1,6 +1,8 @@
 # Checks every pull request: site unit tests, the site build, the pipeline unit tests (small
 # real samples in pipeline/tests/fixtures, no network), and a syntax check of the pipeline.
-# No data download, no deploy. Adapted from Crash Mapper's pr-check.yml.
+# A second job runs the accessibility checks (#22) in a browser, on three data files from the
+# published site. Nothing is asked of the City's servers. No deploy. Adapted from Crash Mapper's
+# pr-check.yml and SLAM's v2-site-a11y.yml.
 name: PR check
 
 on:
@@ -39,3 +41,37 @@ jobs:
       - name: Pipeline syntax
         working-directory: .
         run: uv run --no-project --python ${{ matrix.python }} python -m py_compile pipeline/*.py
+
+  a11y:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      # What the map loads when it opens: the notes, the newest year's summonses, the bike routes.
+      - name: Data from the published site
+        run: |
+          get() { curl -fsS --compressed --retry 3 --create-dirs -o "static/data/$1" "https://bikestat.beta.nyc/data/$1"; }
+          get meta.json
+          get "summons/$(jq -r '.max_month[:4]' static/data/meta.json).parquet"
+          get routes/current.geojson
+      - name: Build the site
+        run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Accessibility checks (axe, map credit, keyboard)
+        run: npm run test:a11y
+      - name: Keep the screenshots when a check fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: site/test-results/
+          retention-days: 7

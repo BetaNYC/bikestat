@@ -50,7 +50,7 @@ enforcement happens as about what people do.
 - On a desktop, **Hide filters** at the top of the panel gives the map the full width. A **Show
   filters** button at the top right of the map brings it back, next to the total and the applied
   filters, which can still be cleared there. The device remembers the choice; the link does not
-  change. On a phone the panel stays the "Filters and totals" sheet.
+  change. On a phone the panel stays the "Filters and totals" sheet, which Escape also closes.
 - The map tips at the bottom left (what the circles, chips or columns mean) close with their ×
   button ("Hide map tips"); a **Map tips** button in the same corner brings them back. The device
   remembers the choice. A notice that the backup street map is in use stays visible either way.
@@ -91,7 +91,7 @@ and for 2022 on. Where on the block or corner the stop happened is not in the da
 script: [`docs/summons-point-position.md`](docs/summons-point-position.md). How the map draws them:
 
 - **Zoomed out:** a grid. Nearby summonses are added up in one circle, sized by count.
-- **Zoomed in (zoom 13, or 12.5 with an area picked):** one chip per summons, piled at its point
+- **Zoomed in (zoom 12.6, or 12.5 with an area picked):** one chip per summons, piled at its point
   and colored by vehicle type. A pile stops at 12 chips with the total written above; past 12, the
   chips show the point's mix of vehicle types in proportion. Where two totals would overlap, the
   bigger one is shown.
@@ -307,7 +307,17 @@ Tests:
 ```sh
 uv run --no-project --with "duckdb>=1.1,<3" python -m unittest discover -s pipeline/tests -v
 cd site && npm test && npm run build
+npx playwright install chromium      # once
+npm run test:a11y                    # needs the data (step 1) and a fresh build
 ```
+
+`npm run test:a11y` opens the built site in a browser and runs [axe](https://github.com/dequelabs/axe-core)
+(WCAG 2.0, 2.1 and 2.2, A and AA) on the map, with the panel open and hidden, and on the About
+page, at 1440x900 and 390x844. It also checks that the map tip does not cover the map credit, and that the
+panel works from the keyboard: Escape closes it on a phone, the skip link lands in it without changing
+the filters, and Tab never reaches what it covers. Every pull request runs it, and any
+serious or critical problem fails it. An automated scan finds only some problems; it does not replace
+testing with people who use assistive technology.
 
 ## Quarterly refresh
 
