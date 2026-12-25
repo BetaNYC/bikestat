@@ -1,7 +1,7 @@
 // The page's state in the URL hash, so a link opens the same view:
 // #/?start=2026-01&end=2026-09&geo=city_council&id=9&veh=BIKE,EBIKE&code=NYC%20406B1&retired=1&ctx=1&lat=&lng=&zoom=
 // Pure functions, tested in tests/state.test.mjs.
-import { CATEGORIES, GEOS, codeKey } from './sql.js';
+import { CATEGORIES, GEOS, codeKey } from './filters.js';
 import { readLayer, writeLayer } from './context.js';
 import * as SH from './stations.js';
 import { ACTIVE, DEFAULT_PALETTE } from './palettes.js';

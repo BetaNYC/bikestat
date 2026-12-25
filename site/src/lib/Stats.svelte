@@ -4,13 +4,13 @@
 	// A vehicle type, code, year or month is a button that sets the filter to it (drill.js); a second
 	// click puts back what was there. The Applied chips show what is set.
 	import { categoryLabel, codeLabel, CATEGORY, fmt, monthSpan, MONTH_NAMES } from './labels.js';
-	import { codeKey } from './sql.js';
+	import { codeKey } from './filters.js';
 	import { onlyVehicle, yearRange } from './drill.js';
 
-	/** @type {{ s: any, f: any, meta: any, place: string, chips: { key: string, label: string }[],
+	/** @type {{ s: any, loading: string, f: any, meta: any, place: string, chips: { key: string, label: string }[],
 	 *   onveh: (k: string) => void, oncode: (key: string) => void, onyear: (y: number) => void,
 	 *   onmonth: (y: number, m: number) => void, onclear: (key: string) => void, about: string, onabout: () => void }} */
-	let { s, f, meta, place, chips, onveh, oncode, onyear, onmonth, onclear, about, onabout } = $props();
+	let { s, loading, f, meta, place, chips, onveh, oncode, onyear, onmonth, onclear, about, onabout } = $props();
 	const isYear = (y) => { const [a, b] = yearRange(y, meta); return f.startDate === a && f.endDate === b; };
 	const isMonth = (r) => f.startDate === f.endDate && f.startDate === `${r.y}-${String(r.m).padStart(2, '0')}`;
 	/** Enter or Space on an SVG bar acts as a click. */
@@ -38,7 +38,8 @@
 </script>
 
 <div class="stats">
-	<p class="lede" tabindex="-1"><strong class="big">{fmt(s.totals.n)}</strong> summonses
+	<p class="lede" tabindex="-1"><!-- never the old total next to the new place and dates -->
+		{#if loading}<strong class="wait">{loading}</strong>{:else}<strong class="big">{fmt(s.totals.n)}</strong> summonses{/if}
 		<span class="sub">{place} · {monthSpan(f.startDate, f.endDate)}</span></p>
 	{#if chips.length}
 		<div class="applied" role="group" aria-label="Filters applied">
@@ -126,6 +127,7 @@
 	.stats { display: flex; flex-direction: column; gap: var(--nys-space-100); }
 	.lede { margin: 0; display: flex; flex-direction: column; }
 	.big { font: 700 2rem/1.1 var(--nys-font-family-display); color: var(--nys-color-theme-strong); }
+	.wait { font: 700 1.25rem/1.76 var(--nys-font-family-display); color: var(--nys-color-theme-strong); }
 	.sub { font-size: var(--nys-font-size-sm, .875rem); color: var(--nys-color-text-weak, #4a4d4f); }
 	h3 { margin: var(--nys-space-150) 0 0; font: 700 15px/1.3 var(--nys-font-family-heading); }
 	.hint { margin: 0; font-size: var(--nys-font-size-sm, .875rem); color: var(--nys-color-text-weak, #4a4d4f); line-height: 1.45; }

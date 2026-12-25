@@ -5,8 +5,11 @@
 	// MapLibre 6 runs its worker as a separate module (same fix as Crash Mapper and SLAM v2).
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 	import { asset, resolve } from '$app/paths';
-	import * as ST from '#lib/store.js';
-	import * as S from '#lib/sql.js';
+	import * as N from '#lib/data/summons.js';
+	import { dataFiles, latest } from '#lib/data/files.js';
+	import { makeCSV } from '#lib/data/csv.js';
+	import { CATEGORIES } from '#lib/filters.js';
+	import * as G from '#lib/grid.js';
 	import * as C from '#lib/chips.js';
 	import { readHash, writeHash, MAP_HASH_KEY } from '#lib/state.js';
 	import * as D from '#lib/drill.js';
@@ -19,7 +22,7 @@
 
 	maplibregl.setWorkerUrl(workerUrl);
 
-	const DATA = asset('/data/');
+	const files = dataFiles(asset('/data/'));
 	const LOGO = asset('/img/betanyc-logo.svg');
 	const ABOUT = resolve('/about/');
 	/** Save the map's view for this tab, so the About page's "Back to the map" returns to it. */
@@ -36,14 +39,26 @@
 	let mapNote = $state('');
 	let phone = $state(false);
 	let sheet = $state(false);
-	let failed = $state('');
+	/** What did not load, by kind: the words, and what "Try again" does. @type {Record<string, { text: string, again: () => any }>} */
+	let failed = $state.raw({});
+	let failures = $derived(Object.entries(failed));
+	/** @param {string} kind @param {string} what @param {any} e @param {() => any} again */
+	const fail = (kind, what, e, again) => { failed = { ...failed, [kind]: { text: `${what} could not load (${e?.status ? `HTTP ${e.status}` : 'no answer'}).`, again } }; };
+	const works = (kind) => {
+		if (!failed[kind]) return;
+		const { [kind]: _, ...rest } = failed;
+		failed = rest;
+		keepFocus(phone ? (sheet ? '#panel' : '.phonebar') : filtersOpen ? '#panel' : '.panel-show'); // "Try again" is gone
+	};
+	let loading = $state(''); // said in place of the total while a new one waits for data
+	const wait = ({ done, total }) => (total ? `Loading… ${Math.floor((100 * done) / total)}%` : 'Loading…');
+	let saving = $state(''); // said on the download button while the file is made
 	let legendOpen = $state(true);
 	let datePrev = /** @type {[string, string] | null} */ (null); // the months before a year or month was clicked
 	const LEGEND_KEY = 'bikestat.legend';
 	let filtersOpen = $state(true); // desktop only; the phone has its own sheet
 	const FILTERS_KEY = 'bikestat.filters';
 	// Context layers (#4): loaded the first time one is switched on; counts for the legend
-	const CTX_FILE = { deaths: 'context/cyclist_deaths.geojson', ghosts: 'context/ghost_bikes.geojson' };
 	const CTX_IMAGE = { deaths: 'ctx-death', ghosts: 'ctx-ghost' };
 	const CTX_LAYERS = ['ctx-deaths', 'ctx-ghosts', 'ctx-places'];
 	/** @type {{ deaths: any, ghosts: any }} */
@@ -122,8 +137,7 @@
 	let mapEl;
 	let ready = false;
 	let areaFC = /** @type {any} */ (null);
-	let seq = 0; // refresh() calls; a newer one wins
-	let drawSeq = 0; // draw() calls, counted apart so a map move never cancels the totals
+	const totalsTurn = latest(), drawTurn = latest(); // apart, so a map move never cancels the totals
 	let maxCache = { key: '', grid: /** @type {Record<number, number>} */ ({}), points: 0 };
 	let last = { key: '', mode: '', zb: -1, box: /** @type {any} */ (null), near: false };
 	let popup = /** @type {maplibregl.Popup | null} */ (null);
@@ -137,7 +151,6 @@
 		popup = p.addTo(map);
 		cardOpen = true;
 	}
-	let retiredLoaded = false;
 	// Chips (src/lib/chips.js): grid zoomed out, flat stacks zoomed in, 3D discs when tilted.
 	const STACKS = Array.from({ length: C.STACK_CAP }, (_, i) => `chip-${i}`);
 	// dots on the marked types' chips (palettes.js `marks`), one layer per level, drawn just above it
@@ -167,26 +180,34 @@
 		history.replaceState(null, '', writeHash(params(), { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }));
 	}
 
+	/** The years the filter covers: at once when they are here, else from the server. */
+	const summons = (p, onProgress) => files.summons(p, meta.years, onProgress);
+
 	/** Filters changed: load years, recount, redraw. */
 	async function refresh() {
 		if (!ready) return;
-		const my = ++seq;
+		const turn = totalsTurn.next();
 		const p = params();
-		status = 'Loading…';
+		const slow = setTimeout(() => { if (totalsTurn.isLatest(turn)) status = loading = 'Loading…'; }, 100); // years already here never flash
+		let years;
 		try {
-			await ST.loadYears(DATA, ST.yearsBetween(p.startDate, p.endDate, meta.years));
-			const s = ST.queryStats(p);
-			if (my !== seq) return;
-			stats = s;
-			status = `${fmt(s.totals.n)} summonses`;
-			said = `${status}, ${place}, ${monthSpan(f.startDate, f.endDate)}`;
-			await draw(true);
-			await drawContext();
-			await drawStations();
-			hash();
+			years = await summons(p, (at) => { if (loading && totalsTurn.isLatest(turn)) status = loading = wait(at); });
 		} catch (e) {
-			failed = `The data could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
-		}
+			if (!totalsTurn.isLatest(turn)) return;
+			loading = status = 'No total: the data could not load';
+			fail('summons', 'The data', e, refresh);
+			return;
+		} finally { clearTimeout(slow); }
+		if (!totalsTurn.isLatest(turn)) return;
+		works('summons');
+		loading = '';
+		stats = N.stats(years, p);
+		status = `${fmt(stats.totals.n)} summonses`;
+		said = `${status}, ${place}, ${monthSpan(f.startDate, f.endDate)}`;
+		await draw(true);
+		drawContext();
+		drawStations();
+		hash();
 	}
 
 	const setData = (id, fc) => /** @type {maplibregl.GeoJSONSource} */ (map.getSource(id)).setData(/** @type {any} */ (fc));
@@ -195,43 +216,39 @@
 	async function draw(force = false) {
 		if (!ready || !f) return;
 		const p = params();
-		// a move can end before refresh() has loaded the years (the camera flies to a picked area
-		// while they load); loadYears deduplicates inflight fetches and is free once loaded
-		await ST.loadYears(DATA, ST.yearsBetween(p.startDate, p.endDate, meta.years));
+		// a move can end before the years are here (the camera flies to a picked area while they load)
+		const years = await summons(p).catch(() => null);
+		if (!years) return; // refresh() says so
 		const zoom = map.getZoom();
 		const areaPicked = p.geo !== 'citywide' && !!p.identifier;
 		const viewBox = queryBox();
 		const zb = Math.floor(zoom);
-		const key = S.where(p);
+		const key = JSON.stringify(p);
 		const near = C.needsChipCount(zoom, areaPicked);
 		// A pan inside what is already drawn needs nothing new.
-		if (!force && key === last.key && near === last.near && (near || zb === last.zb) && last.box && S.boxInside(viewBox, last.box)) return;
-		const box = S.padBox(viewBox);
-		const my = ++drawSeq;
+		if (!force && key === last.key && near === last.near && (near || zb === last.zb) && last.box && G.boxInside(viewBox, last.box)) return;
+		const box = G.padBox(viewBox);
+		const turn = drawTurn.next();
 		const t1 = performance.now();
 		if (maxCache.key !== key) maxCache = { key, grid: {}, points: 0 };
-		let chips = null, shown = 0;
-		if (near) {
-			const c = ST.queryChipCount(p, box);
-			chips = c.chips; shown = c.points;
-		}
+		const found = near ? N.points(years, p, box) : [];
+		const shown = found.length;
+		const chips = near ? found.reduce((n, r) => n + Math.min(r.n, C.STACK_CAP), 0) : null;
 		const tiltView = C.chipView(map.getPitch(), view);
 		const m = C.chooseMode({ zoom, areaPicked, chips, points: near ? shown : null, view: tiltView });
 		counted = { chips, points: near ? shown : null, areaPicked };
-		let fc = null, pts = null;
-		if (m === 'stacks') {
-			pts = ST.queryStackPoints(p, box);
-		} else {
-			const size = S.cellSize(zoom);
-			if (maxCache.grid[zb] == null) maxCache.grid[zb] = ST.queryGridMax(p, size);
-			fc = S.circleFeatures(ST.queryGrid(p, size, box), maxCache.grid[zb]);
+		let fc = null;
+		if (m !== 'stacks') {
+			const size = G.cellSize(zoom);
+			if (maxCache.grid[zb] == null) maxCache.grid[zb] = N.gridMax(years, p, size);
+			fc = G.circleFeatures(N.grid(years, p, size, box), maxCache.grid[zb]);
 		}
-		if (my !== drawSeq && !force) return;
+		if (!drawTurn.isLatest(turn) && !force) return;
 		drawStats.query_ms = Math.round(performance.now() - t1);
 		const t2 = performance.now();
 		mode = m;
 		if (m === 'stacks') {
-			rows = pts;
+			rows = found;
 			setData('summons', EMPTY);
 			drawStats.drawn = drawStacks();
 		} else {
@@ -344,7 +361,18 @@
 				areas = []; areaFC = null;
 				src.setData(/** @type {any} */ (EMPTY));
 			} else {
-				const fc = await (await fetch(`${DATA}boundaries/${geo}.geojson`)).json();
+				let fc;
+				try { fc = await files.areas(geo); } catch (e) {
+					if (f.geo !== geo) return; // another kind was picked meanwhile
+					areas = []; areaFC = null;
+					src.setData(/** @type {any} */ (EMPTY));
+					f.identifier = id; // the totals do not need the lines
+					fail('areas', 'The district lines', e, () => setArea(geo, f.identifier));
+					refresh();
+					return;
+				}
+				if (f.geo !== geo) return;
+				works('areas');
 				areas = fc.features.map((x) => ({ id: String(x.properties.identifier), label: areaLabel(geo, x.properties.identifier, meta.boundaries) }))
 					.sort((a, b) => (isNaN(+a.id) || isNaN(+b.id) ? a.label.localeCompare(b.label) : +a.id - +b.id));
 				src.setData(fc);
@@ -436,20 +464,24 @@
 		return /** @type {[[number, number], [number, number]]} */ ([[w, so], [e, no]]);
 	}
 
-	async function pointPopup(props, lngLat) {
-		const { cats, codes: cds, span } = ST.queryPointDetail(params(), props.lat5, props.lon5);
-		const s = span[0];
+	async function pointPopup(point, lngLat) {
+		const p = params();
+		const s = N.pointDetail(await summons(p), p, point.lat5, point.lon5);
 		const html = `<div class="pop"><h4>${fmt(s.n)} summons${s.n === 1 ? '' : 'es'} at this NYPD point</h4>
 			<p class="muted">${esc(s.first)}${s.first !== s.last ? ` to ${esc(s.last)}` : ''} · NYPD's point for the block or corner, not the exact spot</p>
-			<h5>Vehicle type</h5><ul>${cats.map((r) => `<li>${esc(categoryLabel(r.k))}: ${fmt(r.n)}</li>`).join('')}</ul>
-			<h5>Violation code</h5><ul>${cds.map((r) => `<li>${esc(codeLabel(r.law, r.code))}: ${fmt(r.n)}</li>`).join('')}</ul>
+			<h5>Vehicle type</h5><ul>${s.cats.map((r) => `<li>${esc(categoryLabel(r.k))}: ${fmt(r.n)}</li>`).join('')}</ul>
+			<h5>Violation code</h5><ul>${s.codes.map((r) => `<li>${esc(codeLabel(r.law, r.code))}: ${fmt(r.n)}</li>`).join('')}</ul>
 			<p class="muted">${[s.neighborhood && areaLabel('neighborhood', s.neighborhood, meta.boundaries),
 				s.community_board && areaLabel('community_board', s.community_board, meta.boundaries),
 				s.city_council && `Council District ${s.city_council}`, s.nypd_precinct && `Precinct ${s.nypd_precinct}`].filter(Boolean).map(esc).join(' · ')}</p></div>`;
 		showPopup(html, lngLat, '280px');
 	}
 
-	function routePopup(p, lngLat) {
+	/** @param {'current' | 'retired'} kind @param {any} hit the line that was tapped */
+	async function routePopup(kind, hit, lngLat) {
+		let p;
+		try { p = { ...hit, ...(await files.routeWords(kind))(hit.i) }; } catch (e) { fail('routeWords', 'The words about this bike route', e, () => routePopup(kind, hit, lngLat)); return; }
+		works('routeWords');
 		const cls = FACILITY[p.facilitycl]?.name ?? p.facilitycl ?? '';
 		const dirs = [p.ft_facilit, p.tf_facilit].filter(Boolean);
 		const html = `<div class="pop"><h4>${esc(p.street ?? 'Bike route')}</h4>
@@ -462,15 +494,9 @@
 		showPopup(html, lngLat, '260px');
 	}
 
-	/** Load both context files once (a death's popup names its ghost bike, and the other way). */
+	/** Both context files (a death's popup names its ghost bike, and the other way). */
 	async function loadContext() {
-		if (ctxData.deaths && ctxData.ghosts) return;
-		const [d, g] = await Promise.all(Object.values(CTX_FILE).map(async (path) => {
-			const res = await fetch(`${DATA}${path}`);
-			if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-			return res.json();
-		}));
-		ctxData.deaths = d; ctxData.ghosts = g;
+		[ctxData.deaths, ctxData.ghosts] = await Promise.all([files.deaths(), files.ghosts()]);
 	}
 
 	/** Draw the context layer when it is on: every located death and every ghost bike, whatever
@@ -484,9 +510,11 @@
 			return;
 		}
 		try { await loadContext(); } catch (e) {
-			failed = `The context layer could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
+			fail('context', 'The context layer', e, drawContext);
 			return;
 		}
+		works('context');
+		if (!f.ctx) return; // switched off while it loaded
 		const d = X.visible(ctxData.deaths, 'deaths');
 		const g = X.visible(ctxData.ghosts, 'ghosts');
 		const { lines, places } = X.linkedPlaces(ctxData.deaths, ctxData.ghosts, d, g);
@@ -504,16 +532,9 @@
 	async function drawStations() {
 		if (!ready || !f) return;
 		if (!f.sh) { setData('sh-houses', EMPTY); shShown = 0; return; }
-		try {
-			if (!shData) {
-				const res = await fetch(`${DATA}context/station_houses.geojson`);
-				if (!res.ok) throw new Error(`station_houses.geojson: HTTP ${res.status}`);
-				shData = await res.json();
-			}
-		} catch (e) {
-			failed = `The station houses could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`;
-			return;
-		}
+		try { shData = await files.stations(); } catch (e) { fail('stations', 'The station houses', e, drawStations); return; }
+		works('stations');
+		if (!f.sh) return; // switched off while it loaded
 		const v = SH.visible(shData);
 		setData('sh-houses', v);
 		shShown = v.features.length;
@@ -555,30 +576,33 @@
 		}));
 	}
 
+	/** Draw the bike routes, or the retired ones the first time they are switched on. @param {'current' | 'retired'} kind */
+	async function drawRoutes(kind) {
+		try { setData(kind === 'current' ? 'routes' : 'routes-retired-data', await files.routeLines(kind)); } catch (e) {
+			fail(`routes-${kind}`, kind === 'current' ? 'The bike routes' : 'The retired bike routes', e, () => drawRoutes(kind));
+			return;
+		}
+		works(`routes-${kind}`);
+		files.routeWords(kind).catch(() => {}); // for a tap later; a tap asks again if this fails
+	}
+
 	function toggleRetired() {
 		f.retired = !f.retired;
-		if (f.retired && !retiredLoaded) {
-			retiredLoaded = true; // loaded only when first switched on
-			/** @type {maplibregl.GeoJSONSource} */ (map.getSource('routes-retired-data')).setData(`${DATA}routes/retired.geojson`);
-		}
+		if (f.retired) drawRoutes('retired');
 		map.setLayoutProperty('routes-retired', 'visibility', f.retired ? 'visible' : 'none');
 		hash();
 	}
 
 	async function download() {
-		// a readable "Name (Borough)" next to NYPD-placed neighborhood, which stays the NTA name
-		const rows = (await ST.downloadRows(DATA, params(), meta.years)).map((r) => {
-			const o = {};
-			for (const [k, v] of Object.entries(r)) {
-				o[k] = v;
-				if (k === 'neighborhood') o.neighborhood_label = v ? areaLabel('neighborhood', v, meta.boundaries) : '';
-			}
-			return o;
-		});
-		if (!rows.length) return;
-		const cols = Object.keys(rows[0]);
-		const cell = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v);
-		const csv = [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\n');
+		if (saving) return;
+		saving = 'Loading…';
+		let csv;
+		try { csv = await makeCSV(files.csv(params(), meta.years), params(), (nta) => areaLabel('neighborhood', nta, meta.boundaries), (at) => { saving = wait(at); }); } catch (e) {
+			fail('csv', 'The CSV file', e, download);
+			return;
+		} finally { saving = ''; }
+		works('csv');
+		if (!csv) return;
 		const a = document.createElement('a');
 		a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
 		a.download = `bikestat_${f.startDate}_${f.endDate}.csv`;
@@ -589,7 +613,7 @@
 		// A light dim outside the picked area, over the basemap and under everything of ours
 		map.addSource('area-dim', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
 		map.addLayer({ id: 'area-dim', type: 'fill', source: 'area-dim', paint: { 'fill-color': '#1b1b1b', 'fill-opacity': 0.12 } });
-		map.addSource('routes', { type: 'geojson', data: `${DATA}routes/current.geojson` });
+		map.addSource('routes', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
 		map.addSource('routes-retired-data', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
 		map.addLayer({ id: 'routes-retired', type: 'line', source: 'routes-retired-data', layout: { visibility: f.retired ? 'visible' : 'none' },
 			paint: { 'line-color': '#8a8a8a', 'line-width': 1.4, 'line-dasharray': [1, 1.5] } });
@@ -693,18 +717,17 @@
 		try { tipsOpen = localStorage.getItem(TIPS_KEY) !== 'closed'; } catch { /* storage blocked */ }
 		mq.addEventListener('change', (e) => (phone = e.matches));
 		addEventListener('hashchange', () => location.reload());
-		(async () => {
-			try {
-				meta = await (await fetch(`${DATA}meta.json`)).json();
-			} catch {
-				failed = 'The data could not load. Try reloading the page.';
-				return;
-			}
+		start();
+	});
+
+	/** Open the page: the notes about the data, then the numbers and the map. */
+	async function start() {
+			try { meta = await files.meta(); } catch (e) { fail('meta', 'The data', e, start); return; }
+			works('meta');
 			const h = readHash(location.hash, meta);
 			f = h.f;
 			// Start fetching the active years immediately in parallel with basemap probing and map init
-			const initialYears = ST.loadYears(DATA, ST.yearsBetween(h.f.startDate, h.f.endDate, meta.years));
-			initialYears.catch(() => {});
+			const first = summons(params()).catch(() => {}); // refresh() asks again and says what went wrong
 			const base = await chooseBasemap();
 			baseKind = base.kind;
 			mapNote = base.kind === 'city' ? '' : 'The City street map did not load, so a backup map is shown.';
@@ -736,6 +759,7 @@
 				map.on('styleimagemissing', (e) => { if (ctxImages[e.id] && !map.hasImage(e.id)) map.addImage(e.id, ctxImages[e.id], { pixelRatio: 2 }); });
 				await loadMarkers();
 				addOverlays();
+				first.then(() => drawRoutes('current')); // the numbers come first on a slow line
 				map.on('click', (e) => {
 					const pad = phone ? 10 : 4;
 					const box = /** @type {any} */ ([[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]]);
@@ -763,7 +787,7 @@
 						if (r) { pointPopup(r, [r.lon, r.lat]); return; }
 					}
 					const route = map.queryRenderedFeatures(box, { layers: [...Object.keys(FACILITY).map((k) => `routes-${k}`), 'routes-retired'] })[0];
-					if (route) routePopup(route.properties, e.lngLat);
+					if (route) routePopup(route.layer.id === 'routes-retired' ? 'retired' : 'current', route.properties, e.lngLat);
 				});
 				for (const l of ['summons', ...STACKS, ...DISC_LAYERS, 'area-fill', ...CTX_LAYERS, 'sh-houses']) {
 					map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
@@ -783,11 +807,16 @@
 					await setArea(f.geo, id);
 				} else refresh();
 			});
-		})();
-	});
+	}
 </script>
 
 <svelte:window onkeydown={onEscape} />
+
+{#snippet problems()}
+	{#each failures as [kind, { text, again }] (kind)}
+		<p class="error" role="alert">{text} <button type="button" onclick={again}>Try again</button></p>
+	{/each}
+{/snippet}
 <svelte:head><title>BikeStat - a prototype visualizing moving violations &amp; maybe other things</title></svelte:head>
 
 <a class="skip" href="#panel" onclick={skipToPanel}>Skip to filters and totals</a>
@@ -819,7 +848,7 @@
 							<p class="lh">Summonses</p>
 							<p class="row"><i class="dot grid" style:background={C.GRID_COLOR} style:border-color={C.GRID_EDGE} aria-hidden="true"></i>Zoomed out: summonses nearby (size = count)</p>
 							<p class="sub">Zoomed in: one chip per summons, piled at its point</p>
-							{#each S.CATEGORIES as c}
+							{#each CATEGORIES as c}
 								<p class="row"><i class="chip" style:background={C.MARKED.includes(c) ? `radial-gradient(circle, ${C.MARK_COLOR} 0 1.6px, ${CATEGORY[c].color} 1.8px)` : CATEGORY[c].color} style:box-shadow={`0 0 0 1px ${C.CHIP_EDGE}, 0 0 0 2px rgba(0, 0, 0, .25)`} aria-hidden="true"></i>{categoryLabel(c)}</p>
 							{/each}
 							<p class="sub">Flat: a pile stops at {C.STACK_CAP} chips, its total written above.</p>
@@ -849,6 +878,8 @@
 					</button>
 				{/if}
 			{/if}
+			<!-- with the panel closed, a problem is said on the map -->
+			{#if failures.length && (phone ? !sheet : !filtersOpen)}<div class="fail">{@render problems()}</div>{/if}
 			{#if !phone && !filtersOpen && f}
 				<div class="fsum">
 					<button type="button" class="panel-show" aria-expanded="false" aria-controls="panel" onclick={() => setFilters(true)}>
@@ -903,11 +934,11 @@
 					Hide filters <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
 				</button>
 			{/if}
-			{#if failed}<p class="error" role="alert">{failed}</p>{/if}
+			{#if !phone || sheet}{@render problems()}{/if}
 			{#if f && meta}
-				<Filters {f} {meta} {areas} onlayer={toggleLayer} onstations={toggleStations} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} />
+				<Filters {f} {meta} {areas} onlayer={toggleLayer} onstations={toggleStations} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} {saving} />
 				<hr />
-				{#if stats}<Stats s={stats} {f} {meta} {place} chips={D.applied(f, meta)} about={ABOUT} onabout={saveView}
+				{#if stats}<Stats s={stats} {loading} {f} {meta} {place} chips={D.applied(f, meta)} about={ABOUT} onabout={saveView}
 					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
 					oncode={(k) => { D.pickCode(f, k); refresh(); }}
 					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
@@ -916,7 +947,7 @@
 				<hr />
 				<!-- The long sources note moved to the About page (Noel, 2026-12-04). -->
 				<p class="src"><a href={`${ABOUT}#sources`} data-sveltekit-reload onclick={saveView}>Sources and what BetaNYC changed</a></p>
-			{:else if !failed}
+			{:else if !failures.length}
 				<p>Loading…</p>
 			{/if}
 		</aside>
@@ -960,6 +991,11 @@
 	.src { font-size: 13px; line-height: 1.5; color: var(--nys-color-text-weak); }
 	.src a { color: var(--nys-color-link); }
 	.error { color: #9b1c2c; font-weight: 600; }
+	.error button { min-height: 32px; margin-left: 4px; padding: 0 12px; border: 1px solid currentColor; border-radius: 16px; background: #fff; color: inherit;
+		font: 600 14px var(--nys-font-family-ui); cursor: pointer; }
+	.error button:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
+	.fail { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 4; width: max-content; max-width: min(340px, calc(100% - 32px)); padding: 4px 16px;
+		background: #fff; border-radius: 4px; box-shadow: 0 1px 6px rgba(0, 0, 0, .35); }
 	.legend { position: absolute; left: 10px; top: 10px; z-index: 2; background: rgba(255, 255, 255, .95); border-radius: var(--nys-radius-md, 4px);
 		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: 13px; max-width: 240px;
 		max-height: calc(100% - 70px); overflow-y: auto; }

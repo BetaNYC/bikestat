@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../src/lib/chips.js';
-import { CATEGORIES } from '../src/lib/sql.js';
+import { CATEGORIES } from '../src/lib/filters.js';
+import { chipCountSQL, stackPointsSQL } from './old/sql.js';
 import { CATEGORY, FACILITY } from '../src/lib/labels.js';
 import { lighten, LIGHTEN_FILL } from '../src/lib/basemap.js';
 import { PALETTES, palette, DEFAULT_PALETTE, readPaletteId } from '../src/lib/palettes.js';
@@ -105,9 +106,9 @@ test('SQL: chip count caps each point, the stack query counts each category', ()
 	const p = { startDate: '2026-08', endDate: '2026-09', geo: 'citywide', identifier: '', code: 'NYCTRR 406B1',
 		vehicles: Object.fromEntries(CATEGORIES.map((c) => [c, true])) };
 	const box = [[-73.95, 40.79], [-73.92, 40.80]];
-	assert.match(C.chipCountSQL(p, box), /LEAST\(t, 12\)/);
-	assert.match(C.chipCountSQL(p, box), /has_geom AND lon5 BETWEEN/);
-	const s = C.stackPointsSQL(p, box);
+	assert.match(chipCountSQL(p, box), /LEAST\(t, 12\)/);
+	assert.match(chipCountSQL(p, box), /has_geom AND lon5 BETWEEN/);
+	const s = stackPointsSQL(p, box);
 	for (const c of CATEGORIES) assert.match(s, new RegExp(`veh_category = '${c}'\\) AS DOUBLE\\) AS "${c}"`));
 	assert.match(s, /406B1/);
 	assert.doesNotMatch(s, /plate/);

@@ -2,7 +2,7 @@
 // code, a year or a month sets the filter to it, a second click puts back what was there, and the
 // "Applied" chips show what is set with a way to clear each. Pure functions on the filter `f`
 // (state.js's shape), tested in tests/drill.test.mjs. Each changes `f` in place.
-import { CATEGORIES } from './sql.js';
+import { CATEGORIES } from './filters.js';
 import { defaults } from './state.js';
 import { categoryLabel, codeLabel, monthSpan } from './labels.js';
 

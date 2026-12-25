@@ -12,8 +12,11 @@ Inputs
   data/reference/boundaries_wkb/     NYC Planning district lines, release 26c (fetch_boundaries.py)
 
 Output (site/static/data/, published with the site, never committed)
+  packed/*.bin             what the map loads: summonses by year (pack_summons.py) and bike routes
+                           (pack_routes.py), the same facts as the files below in far fewer bytes
   summons/<year>.parquet   one row per summons; every field NYPD publishes except the plate number
                            and plate state, plus the districts each point falls in
+  summons/<year>.csv       the fields of the CSV download, read only when someone presses the button
   meta.json                dates, counts, codes, sources, what BetaNYC changed
   boundaries/<type>.geojson district outlines for the map (simplified for drawing only)
   routes/current.geojson, routes/retired.geojson   bike routes, fewer fields and lighter lines
@@ -38,6 +41,7 @@ import duckdb
 
 import context
 import fetch_station_houses
+import pack_routes
 import pack_summons
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -218,13 +222,13 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     print(f"summonses {n:,}  dates {dmin} .. {dmax}  mapped {mapped:,}")
     out = SITE / "summons"
     out.mkdir(parents=True, exist_ok=True)
-    for old in list(out.glob("*.parquet")) + list(out.glob("*.bin")) + list(out.glob("*.csv")):
+    for old in [*out.glob("*.parquet"), *out.glob("*.csv"), *(SITE / "packed").glob("summons-*.bin")]:
         old.unlink()
     years = [r[0] for r in con.execute("SELECT DISTINCT year FROM summons ORDER BY 1").fetchall()]
     for y in years:
         con.execute(f"""COPY (SELECT * FROM summons WHERE year = {y} ORDER BY violation_date, evnt_key)
           TO '{out / f'{y}.parquet'}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)""")
-        pack_summons.write_year_files(con, f"SELECT * FROM summons WHERE year = {y}", y, out)
+        pack_summons.write_year_files(con, f"SELECT * FROM summons WHERE year = {y}", y, SITE)
     sizes = {y: round((out / f"{y}.parquet").stat().st_size / 1e6, 2) for y in years}
     print(f"wrote {out}/<year>.parquet: {sizes} MB")
     counts = {}
@@ -245,7 +249,8 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
 
 
 def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
-    """Outlines for the map, dissolved by identifier, simplified for drawing (as Crash Mapper)."""
+    """Outlines for the map, dissolved by identifier, simplified for drawing (as Crash Mapper) to about
+    10 m, with coordinates rounded to 5 decimals (about 1 m), so the files stay small."""
     bdir = SITE / "boundaries"
     bdir.mkdir(parents=True, exist_ok=True)
     for key, (tbl, _) in BOUNDARIES.items():
@@ -253,16 +258,16 @@ def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
           WITH u AS (SELECT CAST(identifier AS VARCHAR) AS id, ST_Union_Agg(geom) AS g FROM {tbl} GROUP BY 1)
           SELECT id, ST_AsGeoJSON(ST_SimplifyPreserveTopology(g, 0.0001)) FROM u ORDER BY 1""").fetchall()
         fc = {"type": "FeatureCollection", "features": [
-            {"type": "Feature", "properties": {"identifier": i}, "geometry": json.loads(g)} for i, g in rows]}
+            {"type": "Feature", "properties": {"identifier": i}, "geometry": round_geom(json.loads(g))} for i, g in rows]}
         (bdir / f"{key}.geojson").write_text(json.dumps(fc, separators=(",", ":")))
     # Boroughs: the community districts by their first digit (101 -> 1, Manhattan), so a borough on
-    # this map is exactly the community districts in it (sql.js areaWhere).
+    # this map is exactly the community districts in it (data/summons.js).
     rows = con.execute("""
       WITH u AS (SELECT CAST(CAST(identifier AS INTEGER) // 100 AS VARCHAR) AS id, ST_Union_Agg(geom) AS g
                  FROM nyc_community_board GROUP BY 1)
       SELECT id, ST_AsGeoJSON(ST_SimplifyPreserveTopology(g, 0.0001)) FROM u ORDER BY 1""").fetchall()
     fc = {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "properties": {"identifier": i}, "geometry": json.loads(g)} for i, g in rows]}
+        {"type": "Feature", "properties": {"identifier": i}, "geometry": round_geom(json.loads(g))} for i, g in rows]}
     (bdir / "borough.geojson").write_text(json.dumps(fc, separators=(",", ":")))
     print(f"wrote boundaries to {bdir}")
 
@@ -299,6 +304,7 @@ def build_routes(con: duckdb.DuckDBPyConnection) -> dict:
                for f, (_, g) in zip(feats, geoms)]
         path = rdir / f"{st}.geojson"
         path.write_text(json.dumps({"type": "FeatureCollection", "features": out}, separators=(",", ":")))
+        pack_routes.write_routes(SITE, st, out, ROUTE_PROPS)
         info[st] = {"features": len(out), "fields": ROUTE_PROPS, "dropped_no_geometry": len(doc["features"]) - len(feats),
                     "mb": round(path.stat().st_size / 1e6, 2)}
     rec = json.loads((RAW / ROUTES / "fetch.json").read_text())
@@ -313,6 +319,13 @@ def round_geom(g: dict, nd: int = 5) -> dict:
             return c
         return [round(c[0], nd), round(c[1], nd)] if isinstance(c[0], (int, float)) else [r(x) for x in c]
     return {"type": g["type"], "coordinates": r(g["coordinates"])}
+
+
+def file_sizes(site: pathlib.Path) -> dict[str, int]:
+    """The size of each file the site loads, before gzip. A browser does not tell a page how big a gzipped
+    file will be, so the site needs these to show true progress."""
+    files = [f for f in sorted(site.rglob("*")) if f.suffix in (".bin", ".csv", ".geojson")]
+    return {f.relative_to(site).as_posix(): f.stat().st_size for f in files}
 
 
 def main() -> None:
@@ -335,6 +348,7 @@ def main() -> None:
     # NYPD station houses (#8): their own layer, apart from the context layer. From the cached
     # pull, or the committed copy in data/reference when there is none.
     meta["station_houses"] = fetch_station_houses.layer(RAW, SITE)
+    meta["bytes"] = file_sizes(SITE)
     (SITE / "meta.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
     print(f"wrote {SITE / 'meta.json'}")
 

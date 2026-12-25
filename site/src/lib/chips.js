@@ -4,7 +4,7 @@
 // SLAM v2 (site/src/lib/c311Display.js). What changed here: chips are colored by vehicle category,
 // and each row is one summons (no `n` column to add up).
 //
-// - Zoomed out: GRID. Summonses added up in square cells CELL_PX wide (sql.js gridSQL), one
+// - Zoomed out: GRID. Summonses added up in square cells CELL_PX wide (data/summons.js grid), one
 //   circle per cell, area by count.
 // - Zoomed in: STACKS. One chip per summons, piled straight up at its NYPD point,
 //   STACK_STEP_PX screen pixels apart, stopping at STACK_CAP with the total written above. From
@@ -27,7 +27,7 @@
 // (node_modules/@maplibre/maplibre-gl-style-spec/dist/latest.json): fill-extrusion-color, -base,
 // -height and -opacity are data-driven (meters for base and height); symbol-height-offset is a
 // data-driven layout property, "the height above the anchor, in meters, at which the symbol is placed".
-import { CATEGORIES, T, where, bboxWhere } from './sql.js';
+import { CATEGORIES } from './filters.js';
 import { CATEGORY } from './labels.js';
 import { ACTIVE } from './palettes.js';
 
@@ -183,21 +183,6 @@ export function chooseMode({ zoom, areaPicked, chips, points = null, view = 'fla
 }
 
 export const needsChipCount = (zoom, areaPicked) => zoom >= (areaPicked ? AREA_CHIP_ZOOM : CHIP_ZOOM);
-
-// ---- SQL
-
-/** How many points, and how many chips they would make, in a box. */
-export function chipCountSQL(p, box, cap = STACK_CAP) {
-	return `SELECT CAST(COUNT(*) AS DOUBLE) AS points, CAST(COALESCE(sum(LEAST(t, ${cap})), 0) AS DOUBLE) AS chips
-    FROM (SELECT COUNT(*) AS t FROM ${T} WHERE ${where(p)} AND has_geom ${bboxWhere(box)} GROUP BY lat5, lon5)`;
-}
-
-/** One row per point in a box: its total `n` and its count for each category (columns named by code). */
-export function stackPointsSQL(p, box) {
-	const per = CATEGORIES.map((c) => `CAST(COUNT(*) FILTER (WHERE veh_category = '${c}') AS DOUBLE) AS "${c}"`).join(', ');
-	return `SELECT lat5, lon5, lat5 / 1e5 AS lat, lon5 / 1e5 AS lon, CAST(COUNT(*) AS DOUBLE) AS n, ${per}
-    FROM ${T} WHERE ${where(p)} AND has_geom ${bboxWhere(box)} GROUP BY lat5, lon5`;
-}
 
 // ---- chips
 
