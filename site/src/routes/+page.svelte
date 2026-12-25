@@ -341,6 +341,7 @@
 	async function setArea(geo, id = '') {
 		const src = /** @type {maplibregl.GeoJSONSource} */ (map.getSource('area'));
 		if (geo !== f.geo || !areas.length) {
+			if (geo !== f.geo) f.identifier = ''; // the old area is not one of the new kind; a filter can be pressed while the lines load
 			f.geo = geo;
 			if (geo === 'citywide') {
 				areas = []; areaFC = null;

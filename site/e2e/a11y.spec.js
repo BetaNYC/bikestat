@@ -124,7 +124,28 @@ test('phone: picking an area closes the panel, focus goes back to its button, an
 	await expect(page.locator('#panel')).toBeHidden();
 	await expect(bar).toBeFocused();
 	await expect(bar).toContainText(/\d summonses.*Staten Island/);
-	expect(await bar.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+	// the longest names wrap to four lines or more: the bar grows, and none of the words stick out of it
+	const out = await bar.evaluate((el) => {
+		el.querySelector('small').textContent = 'The Battery-Governors Island-Ellis Island-Liberty Island (Manhattan) · January 2026 to September 2026';
+		const b = el.getBoundingClientRect(), t = el.querySelector('span').getBoundingClientRect();
+		return Math.max(b.top - t.top, t.bottom - b.bottom);
+	});
+	expect(out).toBeLessThanOrEqual(0);
+});
+
+test('a filter pressed while a new kind of area loads never gives a total for the old area', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	await stubBorough(page);
+	let go;
+	const held = new Promise((r) => { go = r; });
+	await page.route('**/data/boundaries/community_board.geojson', async (route) => { await held; await route.fulfill({ json: { type: 'FeatureCollection', features: [] } }); });
+	await openMap(page, '/#/?geo=borough&id=5');
+	const said = page.locator('main > [role=status]');
+	await expect(said).toContainText('Staten Island');
+	await page.getByRole('button', { name: 'Community Board', exact: true }).click();
+	await page.getByRole('checkbox', { name: /MOPED/ }).uncheck();
+	await expect(said).toHaveText(/^[1-9][\d,]* summonses, All Community Boards, /);
+	go();
 });
 
 test('keyboard: every stop on the map page shows where focus is', async ({ page, isMobile }) => {
