@@ -56,7 +56,7 @@ test('areaWhere: districts are numbers, boroughs come from the community distric
 	assert.equal(S.areaWhere('city_council', ''), '');
 	assert.equal(S.areaWhere('city_council', '9'), 'AND city_council = 9');
 	assert.equal(S.areaWhere('nypd_precinct', '23'), 'AND nypd_precinct = 23');
-	assert.equal(S.areaWhere('borough', '3'), 'AND CAST(community_board / 100 AS INTEGER) = 3');
+	assert.equal(S.areaWhere('borough', '3'), 'AND community_board // 100 = 3');
 	assert.equal(S.areaWhere('senate', '1; DROP TABLE x'), 'AND senate = -1');
 	assert.equal(S.areaWhere('neighborhood', "Hell's Kitchen"), "AND neighborhood = 'Hell''s Kitchen'");
 	assert.equal(S.areaWhere('not_a_geo', '1'), '');
