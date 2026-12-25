@@ -50,6 +50,7 @@ jobs:
         working-directory: site
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -63,6 +64,7 @@ jobs:
           get meta.json
           get "summons/$(jq -r '.max_month[:4]' static/data/meta.json).parquet"
           get routes/current.geojson
+          uv run --no-project --with "duckdb>=1.1,<3" python ../pipeline/pack_summons.py static/data/summons --no-csv
       - name: Build the site
         run: npm run build
       - run: npx playwright install --with-deps chromium

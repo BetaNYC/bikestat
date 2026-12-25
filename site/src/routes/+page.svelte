@@ -5,7 +5,7 @@
 	// MapLibre 6 runs its worker as a separate module (same fix as Crash Mapper and SLAM v2).
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 	import { asset, resolve } from '$app/paths';
-	import { query, loadYears, yearsBetween } from '#lib/db.js';
+	import * as ST from '#lib/store.js';
 	import * as S from '#lib/sql.js';
 	import * as C from '#lib/chips.js';
 	import { readHash, writeHash, MAP_HASH_KEY } from '#lib/state.js';
@@ -174,14 +174,11 @@
 		const p = params();
 		status = 'Loading…';
 		try {
-			await loadYears(DATA, yearsBetween(p.startDate, p.endDate, meta.years));
-			const [totals, cats, top, years, months, commands] = await Promise.all([
-				query(S.totalsSQL(p)), query(S.byCategorySQL(p)), query(S.topCodesSQL(p)), query(S.byYearSQL(p)),
-				query(S.byMonthSQL(p)), query(S.topCommandsSQL(p))
-			]);
+			await ST.loadYears(DATA, ST.yearsBetween(p.startDate, p.endDate, meta.years));
+			const s = ST.queryStats(p);
 			if (my !== seq) return;
-			stats = { totals: totals[0], cats, codes: top, years, months, commands };
-			status = `${fmt(totals[0].n)} summonses`;
+			stats = s;
+			status = `${fmt(s.totals.n)} summonses`;
 			said = `${status}, ${place}, ${monthSpan(f.startDate, f.endDate)}`;
 			await draw(true);
 			await drawContext();
@@ -199,8 +196,8 @@
 		if (!ready || !f) return;
 		const p = params();
 		// a move can end before refresh() has loaded the years (the camera flies to a picked area
-		// while they load); loadYears is chained, so this waits for them and is free once loaded
-		await loadYears(DATA, yearsBetween(p.startDate, p.endDate, meta.years));
+		// while they load); loadYears deduplicates inflight fetches and is free once loaded
+		await ST.loadYears(DATA, ST.yearsBetween(p.startDate, p.endDate, meta.years));
 		const zoom = map.getZoom();
 		const areaPicked = p.geo !== 'citywide' && !!p.identifier;
 		const viewBox = queryBox();
@@ -215,7 +212,7 @@
 		if (maxCache.key !== key) maxCache = { key, grid: {}, points: 0 };
 		let chips = null, shown = 0;
 		if (near) {
-			const [c] = await query(C.chipCountSQL(p, box));
+			const c = ST.queryChipCount(p, box);
 			chips = c.chips; shown = c.points;
 		}
 		const tiltView = C.chipView(map.getPitch(), view);
@@ -223,11 +220,11 @@
 		counted = { chips, points: near ? shown : null, areaPicked };
 		let fc = null, pts = null;
 		if (m === 'stacks') {
-			pts = await query(C.stackPointsSQL(p, box));
+			pts = ST.queryStackPoints(p, box);
 		} else {
 			const size = S.cellSize(zoom);
-			if (maxCache.grid[zb] == null) maxCache.grid[zb] = (await query(S.gridMaxSQL(p, size)))[0].max ?? 0;
-			fc = S.circleFeatures(await query(S.gridSQL(p, size, box)), maxCache.grid[zb]);
+			if (maxCache.grid[zb] == null) maxCache.grid[zb] = ST.queryGridMax(p, size);
+			fc = S.circleFeatures(ST.queryGrid(p, size, box), maxCache.grid[zb]);
 		}
 		if (my !== drawSeq && !force) return;
 		drawStats.query_ms = Math.round(performance.now() - t1);
@@ -440,8 +437,7 @@
 	}
 
 	async function pointPopup(props, lngLat) {
-		const d = S.pointDetailSQL(params(), props.lat5, props.lon5);
-		const [cats, cds, span] = await Promise.all([query(d.cats), query(d.codes), query(d.span)]);
+		const { cats, codes: cds, span } = ST.queryPointDetail(params(), props.lat5, props.lon5);
 		const s = span[0];
 		const html = `<div class="pop"><h4>${fmt(s.n)} summons${s.n === 1 ? '' : 'es'} at this NYPD point</h4>
 			<p class="muted">${esc(s.first)}${s.first !== s.last ? ` to ${esc(s.last)}` : ''} · NYPD's point for the block or corner, not the exact spot</p>
@@ -571,7 +567,7 @@
 
 	async function download() {
 		// a readable "Name (Borough)" next to NYPD-placed neighborhood, which stays the NTA name
-		const rows = (await query(S.downloadSQL(params()))).map((r) => {
+		const rows = (await ST.downloadRows(DATA, params(), meta.years)).map((r) => {
 			const o = {};
 			for (const [k, v] of Object.entries(r)) {
 				o[k] = v;
@@ -706,6 +702,9 @@
 			}
 			const h = readHash(location.hash, meta);
 			f = h.f;
+			// Start fetching the active years immediately in parallel with basemap probing and map init
+			const initialYears = ST.loadYears(DATA, ST.yearsBetween(h.f.startDate, h.f.endDate, meta.years));
+			initialYears.catch(() => {});
 			const base = await chooseBasemap();
 			baseKind = base.kind;
 			mapNote = base.kind === 'city' ? '' : 'The City street map did not load, so a backup map is shown.';

@@ -38,6 +38,7 @@ import duckdb
 
 import context
 import fetch_station_houses
+import pack_summons
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RAW = ROOT / "data/raw"
@@ -217,12 +218,13 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     print(f"summonses {n:,}  dates {dmin} .. {dmax}  mapped {mapped:,}")
     out = SITE / "summons"
     out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("*.parquet"):
+    for old in list(out.glob("*.parquet")) + list(out.glob("*.bin")) + list(out.glob("*.csv")):
         old.unlink()
     years = [r[0] for r in con.execute("SELECT DISTINCT year FROM summons ORDER BY 1").fetchall()]
     for y in years:
         con.execute(f"""COPY (SELECT * FROM summons WHERE year = {y} ORDER BY violation_date, evnt_key)
           TO '{out / f'{y}.parquet'}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)""")
+        pack_summons.write_year_files(con, f"SELECT * FROM summons WHERE year = {y}", y, out)
     sizes = {y: round((out / f"{y}.parquet").stat().st_size / 1e6, 2) for y in years}
     print(f"wrote {out}/<year>.parquet: {sizes} MB")
     counts = {}
