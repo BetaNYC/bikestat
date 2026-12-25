@@ -71,6 +71,15 @@ On live `https://bikestat.beta.nyc/` (phone, 1.6 Mbps, 150 ms RTT, 4× CPU), **t
   - BetaNYC NYSDS CSS theme (`app.css`), GoatCounter privacy counter (`betanyc-count.js`), and Playwright/axe test harness (`site/e2e/a11y.spec.js`, copied from `SLAM`).
 - **Best shared packages & what sharing would cost:** Extract two small, framework-agnostic packages: (1) a Python `betanyc-nyc-data` package (Socrata client, release-pinned boundary fetcher, DuckDB `assign_sql`, geocoder) and (2) a plain-JS `@betanyc/map-core` package (`basemap.js`, `areaLabel`/`matchesArea`, WebGL2 3D columns, `betanyc-count.js`, NYSDS theme tokens). **What is lost by sharing:** single-PR iteration speed (tweaks like BikeStat's `LIGHTEN_FILL` or Moped 3D rims require package versioning/bumps), bundler assumptions (`BoardStat` v2 uses bundler-free ES modules + import maps, so shared JS must avoid Svelte-only exports), and premature data-layer coupling (BikeStat's 240k quarterly rows fit in a 149 KB/yr plain-JS binary cube, whereas larger daily datasets need different storage/tiling).
 
+## Second Check (same day, separate test)
+
+- **Counting:** 400 random filter mixes, 13 queries each, run in DuckDB and in `store.js` over all 240,561 summonses: 5,200 of 5,200 match, with the borough rule corrected in both.
+- **Borough error confirmed on today's site:** Bronx, January 2018 to September 2026, says 13,813 and should say 11,831 (Central Park was counted in the Bronx). 2,935 summonses are affected in all.
+- **Speed (one run, all traffic slowed, web workers too):** first visit to first total 63.0 s today, 9.1 s here; 12.0 MB today, 2.3 MB here.
+- **Looks:** the zoomed-in and 3D views are the same, pixel for pixel, at 1440x900.
+- **CSV download:** same rows, columns and values as today in a real browser. The first version wrote x and y as `994794.0`; fixed to `994794`.
+- GitHub Pages does compress files of this type (`application/octet-stream`).
+
 ## 6. What Was Not Tested
 
 - Real mobile hardware (iOS Safari / Android Chrome) and real cellular networks; all phone timings use Chromium 1.6 Mbps / 150 ms / 4× CPU throttling.

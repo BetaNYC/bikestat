@@ -48,10 +48,11 @@ DEFAULT_DIR = ROOT / "site/static/data/summons"
 CATEGORIES = ("BIKE", "EBIKE", "ESCOOTER", "DBIKE", "MOPED")
 VEH_IDX = {v: i for i, v in enumerate(CATEGORIES)}
 PLATES = ("reg_plate_num", "reg_state_cd")
+# NYPD gives whole feet for x and y; written as 994794, never 994794.0.
 DOWNLOAD_COLS = (
     "evnt_key, CAST(violation_date AS VARCHAR) AS violation_date, violation_time, chg_law_cd, "
-    "violation_code, veh_category, city_nm, rpt_owning_cmd, x_coord_cd, y_coord_cd, latitude, "
-    "longitude, juris_cd, community_board, city_council, assembly, senate, nypd_precinct, "
+    "violation_code, veh_category, city_nm, rpt_owning_cmd, CAST(x_coord_cd AS BIGINT) AS x_coord_cd, "
+    "CAST(y_coord_cd AS BIGINT) AS y_coord_cd, latitude, longitude, juris_cd, community_board, city_council, assembly, senate, nypd_precinct, "
     "neighborhood, source_dataset"
 )
 
