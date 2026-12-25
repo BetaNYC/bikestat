@@ -52,10 +52,11 @@ export function codeWhere(key) {
 /** Boundary types the map can filter by, all placed by where the point is (NYC Planning 26c). */
 export const GEOS = ['citywide', 'borough', 'community_board', 'city_council', 'assembly', 'senate', 'nypd_precinct', 'neighborhood'];
 
-/** One area. Borough is the community district's first digit (101 -> Manhattan). */
+/** One area. Borough is the community district's first digit (101 -> Manhattan). Whole-number division:
+ * a cast rounds, which put Central Park (164) in the Bronx. */
 export function areaWhere(geo, id) {
 	if (!id || geo === 'citywide' || !GEOS.includes(geo)) return '';
-	if (geo === 'borough') return `AND CAST(community_board / 100 AS INTEGER) = ${+id || -1}`;
+	if (geo === 'borough') return `AND community_board // 100 = ${+id || -1}`;
 	if (geo === 'neighborhood') return `AND neighborhood = ${q(id)}`;
 	return `AND ${geo} = ${Number.isFinite(+id) ? +id : -1}`;
 }
