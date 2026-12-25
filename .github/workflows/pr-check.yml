@@ -1,4 +1,4 @@
-# Checks every pull request: site unit tests, the site build, the pipeline unit tests (small
+# Checks every pull request: the shared core's tests, site unit tests, the site build, the pipeline unit tests (small
 # real samples in pipeline/tests/fixtures, no network), and a syntax check of the pipeline.
 # A second job runs the accessibility checks (#22) in a browser, on three data files from the
 # published site. Nothing is asked of the City's servers. No deploy. Adapted from Crash Mapper's
@@ -30,6 +30,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: site/package-lock.json
+      # The shared core (map-core) needs nothing installed: other sites copy it.
+      - name: Shared core tests
+        working-directory: .
+        run: |
+          node --test "map-core/tests/*.test.mjs"
+          uv run --no-project --python ${{ matrix.python }} python -m unittest discover -s map-core/tests
       - run: npm ci
       - name: Site unit tests
         run: npm test
