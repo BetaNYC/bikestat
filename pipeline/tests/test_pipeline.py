@@ -242,6 +242,17 @@ class BuildSummonsTest(unittest.TestCase):
         cols = {r[0] for r in self.con.execute(f"DESCRIBE SELECT * FROM read_parquet({[str(f) for f in files]})").fetchall()}
         self.assertFalse(cols & {"reg_plate_num", "reg_state_cd"})
         self.assertTrue({"city_council", "nypd_precinct", "community_board", "lat5", "lon5"} <= cols)
+        # BKS1 binary cube and lazy CSV are also emitted with no plate columns
+        bins = list((build.SITE / "summons").glob("*.bin"))
+        csvs = list((build.SITE / "summons").glob("*.csv"))
+        self.assertEqual(len(bins), len(files))
+        self.assertEqual(len(csvs), len(files))
+        for bf in bins:
+            self.assertEqual(bf.read_bytes()[:4], b"BKS1")
+        for cf in csvs:
+            hdr = cf.read_text().splitlines()[0]
+            self.assertNotIn("reg_plate_num", hdr)
+            self.assertNotIn("reg_state_cd", hdr)
 
     def test_known_point_lands_in_precinct_23(self):
         # evnt_key 318223798: 40.7849422, -73.94658891 (East 96th St area, Manhattan), issued by command 023.
