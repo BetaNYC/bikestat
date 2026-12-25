@@ -14,4 +14,5 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #fff; color: var(--nys-color-ink); font: 400 16px/1.5 var(--nys-font-family-body); }
 :focus-visible { outline: 3px solid var(--nys-color-focus); outline-offset: 2px; }
+.maplibregl-canvas:focus-visible { outline-offset: -3px; } /* the map cuts off anything outside its edge */
 .vh { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

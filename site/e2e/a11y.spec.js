@@ -1,6 +1,7 @@
 // Accessibility checks (#22): axe-core on the map and the About page against the WCAG 2.0, 2.1 and
-// 2.2 A and AA rules, plus what axe cannot see: the map credit must be readable, and the panel must
-// work from the keyboard (Escape, the skip link, and Tab; #22, #26). Any serious or critical axe violation fails; lesser ones print.
+// 2.2 A and AA rules, plus what axe cannot see: the map credit must be readable, and the pages must
+// work from the keyboard and on a small screen (#22, #26, #29). Any serious or critical axe violation
+// fails; lesser ones print.
 // From SLAM's site/e2e/a11y.spec.js.
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
@@ -105,4 +106,111 @@ test('keyboard: Tab never reaches what the phone panel covers', async ({ page, i
 	await expect(page.locator('.phonebar')).toBeFocused();
 	await page.keyboard.press('Shift+Tab');
 	await expect(page.locator('.about-btn')).toBeFocused();
+});
+
+/** One made-up borough, so a pull request does not download the district lines. */
+const stubBorough = (page) => page.route('**/data/boundaries/borough.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [
+	{ type: 'Feature', properties: { identifier: '5' }, geometry: { type: 'Polygon', coordinates: [[[-74, 40.7], [-73.9, 40.7], [-73.9, 40.8], [-74, 40.8], [-74, 40.7]]] } }] } }));
+
+test('phone: picking an area closes the panel, focus goes back to its button, and the button shows all its words', async ({ page, isMobile }) => {
+	test.skip(!isMobile, 'picking an area leaves the desktop panel open');
+	await stubBorough(page);
+	await page.setViewportSize({ width: 320, height: 568 });
+	await openMap(page);
+	const bar = page.locator('.phonebar');
+	await bar.click();
+	await page.getByRole('button', { name: 'Borough', exact: true }).click();
+	await page.getByRole('combobox', { name: 'Borough' }).selectOption('5');
+	await expect(page.locator('#panel')).toBeHidden();
+	await expect(bar).toBeFocused();
+	await expect(bar).toContainText(/\d summonses.*Staten Island/);
+	expect(await bar.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
+test('keyboard: every stop on the map page shows where focus is', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same rules draw it on a phone');
+	await openMap(page);
+	const bad = [];
+	let stops = 0;
+	for (; stops < 200; stops++) {
+		await page.keyboard.press('Tab');
+		const at = await page.evaluate(() => {
+			const a = document.activeElement;
+			if (!a || a === document.body) return null;
+			const c = getComputedStyle(a.matches('.mbar') ? a.querySelector('.hit') : a);
+			const ring = a.matches('.mbar') ? c.stroke !== 'none' : (c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) >= 2) || c.boxShadow !== 'none'; // MapLibre's buttons use a shadow
+			// the map fills its box and the box cuts off what is outside, so its ring has to be inside
+			return { ok: ring && (!a.matches('canvas') || parseFloat(c.outlineOffset) <= -parseFloat(c.outlineWidth)), what: `${a.tagName}.${a.getAttribute('class')}` };
+		});
+		if (!at) break;
+		if (!at.ok) bad.push(at.what);
+	}
+	expect(stops).toBeGreaterThan(20);
+	expect(bad).toEqual([]);
+});
+
+test('keyboard: focus stays close when the thing pressed goes away', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	await openMap(page);
+	const press = async (locator) => { await locator.focus(); await page.keyboard.press('Enter'); };
+	await press(page.locator('.mbar').first());
+	await expect(page.locator('#h-month')).toBeFocused();
+	await press(page.getByRole('button', { name: 'Clear all' }));
+	await expect(page.locator('.lede')).toBeFocused();
+	// a row in the totals keeps focus while the other rows go, and when they come back
+	const row = page.locator('.stats .bars').first().locator('.pick').nth(2);
+	const name = await row.locator('.lbl').innerText();
+	await press(row);
+	await expect(page.locator('.stats .bars').first().locator('.pick')).toHaveCount(1);
+	await expect(page.locator('.pick:focus .lbl')).toHaveText(name);
+	await press(page.locator('.panel-hide'));
+	await expect(page.locator('.panel-show')).toBeFocused();
+	const said = page.locator('main > [role=status]');
+	const before = await said.innerText();
+	await press(page.locator('.fs-chip').first());
+	await expect(page.locator('.panel-show')).toBeFocused();
+	// the new total is said even with the panel hidden
+	await expect(said).not.toHaveText(before);
+	await expect(said).toHaveText(/^[\d,]+ summonses, Citywide, /);
+	await press(page.locator('.panel-show'));
+	await expect(page.locator('.panel-hide')).toBeFocused();
+});
+
+test('keyboard: closing a map card leaves focus on the map', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	// one made-up station house in the middle of the map
+	await page.route('**/data/context/station_houses.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [
+		{ type: 'Feature', properties: { precinct: '1', name: 'Test', address: '1 Test Street' }, geometry: { type: 'Point', coordinates: [-73.7, 40.5] } }] } }));
+	await openMap(page, '/#/?sh=1&lat=40.5&lng=-73.7&zoom=15');
+	const close = page.locator('.maplibregl-popup-close-button');
+	await expect(async () => {
+		await page.locator('.maplibregl-canvas').click();
+		await expect(close).toBeVisible({ timeout: 500 });
+	}).toPass();
+	await close.focus();
+	await page.keyboard.press('Enter');
+	await expect(close).toHaveCount(0);
+	await expect(page.locator('.maplibregl-canvas')).toBeFocused();
+});
+
+test('About the data: fits a 320 px screen, and the header never hides a heading or what has focus', async ({ page }) => {
+	await page.goto('/about/#sources');
+	await expect(page.locator('#sources')).toBeInViewport();
+	const under = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom);
+	await expect.poll(() => under(page.locator('#sources'))).toBeGreaterThanOrEqual(0);
+	await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); [...document.querySelectorAll('main a')].at(-1).focus(); });
+	for (let i = 0; i < 25; i++) {
+		await page.keyboard.press('Shift+Tab');
+		if (await page.evaluate(() => !!document.activeElement.closest('header'))) break;
+		expect(await under(page.locator(':focus'))).toBeGreaterThanOrEqual(0);
+	}
+	await page.setViewportSize({ width: 320, height: 568 });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('the 3D button is called what it shows', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same button on a phone');
+	await openMap(page);
+	await page.getByRole('button', { name: /^3D/ }).click();
+	await expect(page.getByRole('button', { name: /^2D/ })).toHaveText('2D');
 });

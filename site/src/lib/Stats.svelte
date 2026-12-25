@@ -37,8 +37,8 @@
 	const W = 300, H = 90;
 </script>
 
-<div class="stats" aria-live="polite">
-	<p class="lede"><strong class="big">{fmt(s.totals.n)}</strong> summonses
+<div class="stats">
+	<p class="lede" tabindex="-1"><strong class="big">{fmt(s.totals.n)}</strong> summonses
 		<span class="sub">{place} · {monthSpan(f.startDate, f.endDate)}</span></p>
 	{#if chips.length}
 		<div class="applied" role="group" aria-label="Filters applied">
@@ -57,7 +57,7 @@
 
 	<h3>By vehicle type</h3>
 	<ul class="bars">
-		{#each s.cats as r}
+		{#each s.cats as r (r.k)}
 			{@const on = onlyVehicle(f, r.k)}
 			<li><button type="button" class="pick" aria-pressed={on} onclick={() => onveh(r.k)}
 				title={on ? 'Show every vehicle type' : `Show only ${categoryLabel(r.k)}`}>
@@ -68,7 +68,7 @@
 
 	<h3>Top violation codes</h3>
 	<ul class="bars">
-		{#each s.codes as r}
+		{#each s.codes as r (`${r.law}|${r.code}`)}
 			{@const k = codeKey(r.law, r.code)}
 			<li><button type="button" class="pick" aria-pressed={f.code === k} onclick={() => oncode(k)}
 				title={f.code === k ? 'Show every code' : 'Show only this code'}>
@@ -79,7 +79,7 @@
 
 	<h3>By year</h3>
 	<ul class="bars">
-		{#each s.years as r}
+		{#each s.years as r (r.k)}
 			<li><button type="button" class="pick" aria-pressed={isYear(r.k)} onclick={() => onyear(+r.k)}
 				title={isYear(r.k) ? 'Go back to the months before' : `Show only ${r.k}`}>
 				<span class="lbl">{r.k}</span><span class="num">{fmt(r.n)}</span>
@@ -87,7 +87,7 @@
 		{:else}<li class="none">None</li>{/each}
 	</ul>
 
-	<h3 id="h-month">By month</h3>
+	<h3 id="h-month" tabindex="-1">By month</h3>
 	{#if months.length > 1}
 		<svg viewBox={`0 0 ${W} ${H + 16}`} role="group" aria-labelledby="h-month" class="months">
 			{#each months as r, i}

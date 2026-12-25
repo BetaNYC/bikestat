@@ -41,6 +41,8 @@
 </div>
 
 <style>
+	/* what gets focus or a #link stops below the header that stays at the top */
+	:global(html) { scroll-padding-top: 72px; }
 	.page { min-height: 100%; background: #fff; }
 	.top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #fff;
 		border-bottom: 4px solid var(--nys-color-theme); }
@@ -60,5 +62,6 @@
 		.brand img { height: 24px; }
 		.name { font-size: 1.15rem; }
 		.back { padding: 0 10px; font-size: 14px; }
+		.top .back { white-space: normal; }
 	}
 </style>
