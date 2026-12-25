@@ -313,10 +313,12 @@ npm run test:a11y                    # needs the data (step 1) and a fresh build
 
 `npm run test:a11y` opens the built site in a browser and runs [axe](https://github.com/dequelabs/axe-core)
 (WCAG 2.0, 2.1 and 2.2, A and AA) on the map, with the panel open and hidden, and on the About
-page, at 1440x900 and 390x844. It also checks that the map tip does not cover the map credit, and that the
-panel works from the keyboard: Escape closes it on a phone, the skip link lands in it without changing
-the filters, and Tab never reaches what it covers. Every pull request runs it, and any
-serious or critical problem fails it. An automated scan finds only some problems; it does not replace
+page, at 1440x900 and 390x844. It also checks what axe cannot see: the map tip does not cover the map
+credit; every keyboard stop on the map page shows where focus is; focus stays close by when a panel, chip,
+bar or card goes away; Tab never reaches what the phone panel covers; the skip link keeps the filters; a new
+total is said even when the panel is hidden; and the About page fits a 320 px screen. `npm run build` stops
+on an accessibility warning from Svelte, such as a click on something the keyboard cannot reach. Every pull
+request runs both, and any serious or critical problem fails it. An automated scan finds only some problems; it does not replace
 testing with people who use assistive technology.
 
 ## Quarterly refresh

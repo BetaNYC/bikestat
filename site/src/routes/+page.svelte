@@ -31,6 +31,7 @@
 	let areas = $state(/** @type {{ id: string, label: string }[]} */ ([]));
 	let stats = $state(/** @type {any} */ (null));
 	let status = $state('Loading…');
+	let said = $state(''); // the new total, for screen readers, whether the panel is open or not
 	let drawNote = $state('');
 	let mapNote = $state('');
 	let phone = $state(false);
@@ -64,11 +65,16 @@
 		tick().then(() => /** @type {HTMLElement | null} */ (document.querySelector(open ? '.note-close' : '.note-pill'))?.focus());
 	}
 
-	/** Escape closes the phone's panel and puts focus back on its button. In the search box, Escape clears the typed words first. */
-	function onEscape(e) {
-		if (e.key !== 'Escape' || !phone || !sheet || (e.target.type === 'search' && e.target.value)) return;
+	/** Close the phone's panel and put focus back on its button, so the keyboard keeps its place. */
+	function closeSheet() {
 		sheet = false;
 		/** @type {HTMLElement | null} */ (document.querySelector('.phonebar'))?.focus();
+	}
+
+	/** Escape closes the phone's panel. In the search box, Escape clears the typed words first. */
+	function onEscape(e) {
+		if (e.key !== 'Escape' || !phone || !sheet || (e.target.type === 'search' && e.target.value)) return;
+		closeSheet();
 	}
 
 	/** Hide or show the filters panel (desktop), remembered on this device; the link is not changed. */
@@ -90,11 +96,17 @@
 		tick().then(() => document.getElementById('panel')?.focus());
 	}
 
+	/** When the thing just pressed is gone from the page, move focus close by, not back to the top. */
+	function keepFocus(sel) {
+		tick().then(() => { if (document.activeElement === document.body) /** @type {HTMLElement | null} */ (document.querySelector(sel))?.focus(); });
+	}
+
 	/** Clear one applied filter (or 'all'), from the totals or the floating summary. */
 	function clearChip(k) {
 		D.clearApplied(f, meta, k);
 		if (k !== 'veh' && k !== 'code') datePrev = null;
 		refresh();
+		keepFocus(phone || filtersOpen ? '.lede' : '.panel-show');
 	}
 
 	/** Open or close the legend and remember it on this device (storage can be blocked: then it is not remembered). */
@@ -121,7 +133,7 @@
 	function showPopup(html, lngLat, maxWidth) {
 		popup?.remove();
 		const p = new maplibregl.Popup({ maxWidth }).setLngLat(lngLat).setHTML(html);
-		p.on('close', () => { if (popup === p) { popup = null; cardOpen = false; } });
+		p.on('close', () => { if (popup === p) { popup = null; cardOpen = false; keepFocus('.maplibregl-canvas'); } });
 		popup = p.addTo(map);
 		cardOpen = true;
 	}
@@ -170,6 +182,7 @@
 			if (my !== seq) return;
 			stats = { totals: totals[0], cats, codes: top, years, months, commands };
 			status = `${fmt(totals[0].n)} summonses`;
+			said = `${status}, ${place}, ${monthSpan(f.startDate, f.endDate)}`;
 			await draw(true);
 			await drawContext();
 			await drawStations();
@@ -317,8 +330,8 @@
 		set(on) {
 			this.btn.textContent = on ? '2D' : '3D';
 			this.btn.title = on ? 'Back to a flat map' : 'Tilt the map to see the piles in 3D';
-			this.btn.setAttribute('aria-label', this.btn.title);
-			this.btn.setAttribute('aria-pressed', String(on));
+			this.btn.setAttribute('aria-label', `${this.btn.textContent}: ${this.btn.title}`);
+			this.btn.classList.toggle('on', on);
 		}
 		onRemove() { this.el.remove(); }
 	}
@@ -328,6 +341,7 @@
 	async function setArea(geo, id = '') {
 		const src = /** @type {maplibregl.GeoJSONSource} */ (map.getSource('area'));
 		if (geo !== f.geo || !areas.length) {
+			if (geo !== f.geo) f.identifier = ''; // the old area is not one of the new kind; a filter can be pressed while the lines load
 			f.geo = geo;
 			if (geo === 'citywide') {
 				areas = []; areaFC = null;
@@ -350,7 +364,7 @@
 		// remembered: the next visit opens it as the person left it)
 		if (feat && phone && legendOpen) legendOpen = false;
 		if (feat) fitArea(feat.geometry);
-		if (phone && id) sheet = false;
+		if (phone && sheet && id) closeSheet();
 		refresh();
 	}
 
@@ -789,6 +803,7 @@
 	</header>
 
 	<main class="body">
+		<p class="vh" role="status">{said}</p>
 		<!-- the open phone panel covers the map, so the keyboard skips the map until it closes -->
 		<div class="mapwrap" inert={phone && sheet}>
 			<div class="map" bind:this={mapEl} role="region" aria-label="Map of summonses and bike routes"></div>
@@ -897,7 +912,7 @@
 					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
 					oncode={(k) => { D.pickCode(f, k); refresh(); }}
 					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
-					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh(); }}
+					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh(); keepFocus('#h-month'); }}
 					onclear={clearChip} />{:else}<p>{status}</p>{/if}
 				<hr />
 				<!-- The long sources note moved to the About page (Noel, 2026-12-04). -->
@@ -966,7 +981,7 @@
 	.chip { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px; margin: 0 1.5px; box-shadow: 0 0 0 1px #fff, 0 0 0 2px rgba(0, 0, 0, .25); }
 	.legend .sub { font-size: 12px; color: #4a4d4f; margin: 2px 0 !important; line-height: 1.3; }
 	:global(.tilt-btn) { font: 700 12px var(--nys-font-family-ui) !important; color: #1f1f1f; }
-	:global(.tilt-btn[aria-pressed='true']) { background: var(--nys-color-theme) !important; color: #fff; }
+	:global(.tilt-btn.on) { background: var(--nys-color-theme) !important; color: #fff; }
 	.ln { width: 24px; flex: 0 0 24px; border-top: 3px solid; }
 	.ln.dash { border-top-style: dashed; }
 	.ln.gw { border-top: 8px solid #9fd8b0; }
@@ -1008,10 +1023,11 @@
 	.phone .tag { font-size: 12px; }
 	.phone .about-btn { padding: 0 10px; font-size: 14px; }
 	.phone .brand img { height: 24px; }
-	.phone .body { flex-direction: column; }
-	.phone .panel { position: absolute; inset: 0 0 64px 0; width: auto; flex: none; border-left: 0; z-index: 6; display: none; padding: 16px; }
+	.phone .body { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+	.phone .mapwrap, .phone .panel { grid-area: 1 / 1; }
+	.phone .panel { width: auto; border-left: 0; z-index: 6; display: none; padding: 16px; }
 	.phone .panel.open { display: block; }
-	.phonebar { order: 2; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border: 0;
+	.phonebar { grid-area: 2 / 1; min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px; border: 0;
 		border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); background: #fff; color: var(--nys-color-ink); font: 14px var(--nys-font-family-ui);
 		text-align: left; cursor: pointer; }
 	.phonebar small { color: var(--nys-color-text-weak); }

@@ -13,6 +13,8 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
+			// an accessibility warning from Svelte (a click on something the keyboard cannot reach) stops the build
+			onwarn(w, warn) { if (w.code.startsWith('a11y')) throw new Error(`${w.code}: ${w.message} (${w.filename})`); warn(w); },
 			adapter: adapter(),
 			// The site is served from the root of bikestat.beta.nyc, so BASE_PATH is unset (''). Set it only to serve from a subpath.
 			paths: { base: process.env.BASE_PATH ?? '' }
