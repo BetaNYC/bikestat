@@ -24,7 +24,7 @@ function fakeMap() {
 		getProgramParameter: () => true
 	};
 	const gl = new Proxy(special, { get: (t, k) => t[k] ?? (/^delete/.test(k) ? () => drawn.deleted++ : () => ({})) });
-	const map = { triggerRepaint() {}, getZoom: () => 0, getCanvas: () => ({ clientWidth: 1000, clientHeight: 1000 }), on() {}, off() {},
+	const map = { style: {}, layer: null, getLayer: () => map.layer && { implementation: map.layer }, triggerRepaint() {}, getZoom: () => 0, getCanvas: () => ({ clientWidth: 1000, clientHeight: 1000 }), on() {}, off() {},
 		getContainer: () => new EventTarget(), getLayoutProperty: () => map.visibility, visibility: undefined };
 	// Straight down on a flat world, 1 across = the whole screen; height goes up the screen.
 	const mainMatrix = new Float64Array([2, 0, 0, 0, 0, -2, 0, 0, 0, 2, 0, 0, -1, 1, 0, 1]);
@@ -38,6 +38,7 @@ test('columns: every disk is drawn, found under a finger, and a new set replaces
 	layer.set([a, b]);
 	assert.equal(layer.most, 3437);
 	assert.equal(layer.ends(a), null, 'nothing is on the screen before the first frame');
+	map.layer = layer;
 	layer.onAdd(map, gl);
 	layer.render(gl, args);
 	assert.equal(drawn.pieces, 3, 'one piece for each run of a color; an empty run is none');

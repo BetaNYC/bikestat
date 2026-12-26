@@ -5,10 +5,11 @@
 //
 // It reads the files from the commit, not from this folder, so unsaved work never gets out. Next time, only the
 // commit, the repo and --to are needed: the --put files go where they went before.
-// It stops, and changes nothing, if a file it would replace was changed by hand. It never commits.
+// It stops, and changes nothing, if a file it would replace was changed by hand, or if it cannot write one of them.
+// It never deletes a file, and never commits.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, relative, resolve, sep } from 'node:path';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { LIST, checkCore, sha256 } from './check_core.mjs';
@@ -26,6 +27,26 @@ const git = (/** @type {string[]} */ ...a) => execFileSync('git', ['-C', here, .
 const commit = git('rev-parse', '--verify', `${ask}^{commit}`).toString().trim();
 const root = resolve(repo), to = resolve(root, values.to);
 if (!existsSync(root)) stop(`${root} is not there.`);
+
+/** Why a file cannot go here, or ''. Links are followed: they may lead out of the repo. @param {string} at */
+function whyNot(at) {
+	const out = (/** @type {string} */ base, /** @type {string} */ path) => { const r = relative(base, path); return r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r); };
+	if (out(root, at)) return 'is outside the other repo';
+	let there = at; // the file, or the nearest folder that is there already
+	const isThere = (/** @type {string} */ path) => { try { return !!lstatSync(path); } catch { return false; } };
+	while (!isThere(there)) there = dirname(there);
+	try {
+		if (out(realpathSync(root), realpathSync(there))) return 'leads outside the other repo';
+		const kind = statSync(there);
+		if (there === at ? !kind.isFile() : !kind.isDirectory()) return there === at ? 'is not a file' : `cannot be made: ${there} is not a folder`;
+		accessSync(there, constants.W_OK);
+		return '';
+	} catch (e) {
+		return `cannot be written (${/** @type {any} */ (e).code})`;
+	}
+}
+const listAt = whyNot(join(to, LIST));
+if (listAt) stop(`${join(to, LIST)} ${listAt}. Nothing was copied.`);
 
 /** @type {Record<string, string>} */
 const before = existsSync(join(to, LIST)) ? JSON.parse(readFileSync(join(to, LIST), 'utf8')).files : {};
@@ -46,7 +67,8 @@ const names = git('ls-tree', '--full-tree', '--name-only', `${commit}:./`).toStr
 if (!names.includes('check_core.mjs')) stop(`There is no shared core at ${commit}.`);
 const copy = [...names.map((n) => [n, n]), ...Object.entries(put)].map(([from, name]) => ({ name, data: git('show', `${commit}:./${from}`) }));
 for (const { name, data } of copy) {
-	const at = join(to, name);
+	const at = join(to, name), why = whyNot(at);
+	if (why) stop(`${at} ${why}. Nothing was copied.`);
 	if (!(name in before) && existsSync(at) && sha256(readFileSync(at)) !== sha256(data)) stop(`${at} is there already and is different. Nothing was copied. Look at it first.`);
 }
 for (const { name, data } of copy) {
@@ -54,6 +76,6 @@ for (const { name, data } of copy) {
 	writeFileSync(join(to, name), data);
 }
 const files = Object.fromEntries(copy.map(({ name, data }) => [name, sha256(data)]));
-for (const name of Object.keys(before)) if (!(name in files)) rmSync(join(to, name), { force: true }); // left the core
 writeFileSync(join(to, LIST), `${JSON.stringify({ note: 'Written by sync_core. Do not change these files here: change map-core/ in the source repo and copy again.', from: 'https://github.com/BetaNYC/bikestat/tree/main/map-core', license: 'MIT, (c) BetaNYC', commit, files }, null, '\t')}\n`);
 console.log(`Copied ${copy.length} files from ${commit.slice(0, 10)} to ${to}`);
+for (const name of Object.keys(before)) if (!(name in files) && existsSync(join(to, name))) console.log(`${join(to, name)} is from an older copy and is not kept up to date any more. Delete it if nothing uses it.`);
