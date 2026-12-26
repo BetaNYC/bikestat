@@ -11,11 +11,11 @@ test.beforeEach(async ({ page }) => {
 const said = (page) => page.locator('main > [role=status]');
 const panel = async (page, isMobile) => { if (isMobile) await page.locator('.phonebar').click(); };
 const settled = (page) => page.evaluate(async () => { const m = window.__bikestat_map; do { m.triggerRepaint(); await m.once('idle'); } while (m.isMoving()); });
-/** Tap the map at a place. */
-const tap = async (page, lngLat) => {
+/** Tap the map at a place, or some pixels above it. */
+const tap = async (page, lngLat, up = 0) => {
 	await settled(page);
 	const [x, y] = await page.evaluate((at) => { const p = window.__bikestat_map.project(at); return [p.x, p.y]; }, lngLat);
-	await page.locator('.maplibregl-canvas').click({ position: { x, y } });
+	await page.locator('.maplibregl-canvas').click({ position: { x, y: y - up } });
 };
 
 test('2: About, and back to the same view', async ({ page }) => {
@@ -85,6 +85,25 @@ test('17: a circle zooms in. 21: a chip opens its point’s card. 19: so does a 
 	});
 	await page.locator('.maplibregl-canvas').click({ position: at });
 	await expect(card).toContainText(words);
+});
+
+test('23: a linked crash and ghost bike open one card, and one alone opens its own', async ({ page }) => {
+	const point = (coordinates, properties) => ({ type: 'Feature', geometry: { type: 'Point', coordinates }, properties });
+	const fc = (...features) => ({ json: { type: 'FeatureCollection', features } });
+	await page.route('**/data/context/cyclist_deaths.geojson', (route) => route.fulfill(fc(point([-73.99, 40.75], { collision_id: '7', crash_date: '2020-09-07', on_street_name: 'TEST STREET', number_of_cyclist_killed: '1', ghost_link: { ghost: 'node/5', method: 'nearby', distance_m: 20 } }))));
+	await page.route('**/data/context/ghost_bikes.geojson', (route) => route.fulfill(fc(
+		point([-73.9902, 40.7501], { osm_type: 'node', osm_id: 5, tags: { memorial: 'ghost_bike', name: 'A Rider' }, crash_link: { crash: '7', crash_date: '2020-09-07', method: 'nearby', distance_m: 20 } }),
+		point([-73.988, 40.752], { osm_type: 'node', osm_id: 6, tags: { memorial: 'ghost_bike', name: 'B Rider' } }))));
+	await openMap(page, '/#/?ctx=1&veh=&lat=40.751&lng=-73.989&zoom=16');
+	await expect.poll(() => page.evaluate(() => window.__bikestat_map.queryRenderedFeatures({ layers: ['ctx-deaths', 'ctx-ghosts'] }).length)).toBe(3);
+	const card = page.locator('.maplibregl-popup');
+	await tap(page, [-73.99, 40.75]);
+	await expect(card).toContainText(/A cyclist was killed here.*September 7, 2020.*TEST STREET.*Ghost bike for A Rider.*Possible match by place and time, about 20 m away. Not proof.*h9gi-nx95.*OpenStreetMap contributors/s);
+	await card.getByRole('button').click();
+	await tap(page, [-73.988, 40.752], 15); // a pin stands above its point
+	await expect(card).toContainText('Ghost bike for B Rider');
+	await expect(card).not.toContainText('killed');
+	await expect(page.locator('.maplibregl-ctrl-attrib-inner')).toContainText('OpenStreetMap contributors'); // 37
 });
 
 test('28, 29, 30: the legend, the panel and the tips open and close, and this device remembers', async ({ page, isMobile }) => {
