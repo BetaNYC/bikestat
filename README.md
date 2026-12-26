@@ -368,7 +368,8 @@ a data run fails, the site stays as it is.
 
 Nothing is saved, and the run fails, when a year is missing or has lost more than a tenth of its summonses since the
 last copy (`scripts/check_data.py`), or when a file has a plate column (`scripts/no_plates.sh`). If NYPD really did
-take that many back, run "Build the data" by hand with "Save it even if...". Only `main` saves and publishes data.
+take that many back, run "Build the data" by hand with "Use what NYPD has now...". It is for fewer summonses, never
+for a year that is all gone. Only `main` saves and publishes data.
 Once a year NYPD takes the finished year out of its year-to-date file, months before it is in the historic one: our
 last copy fills that gap (`pipeline/fetch_summons.py`), and the About page says so.
 
