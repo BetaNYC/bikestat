@@ -209,7 +209,7 @@ test('one month: a way back to the months before', async ({ page, isMobile }) =>
 	const total = await page.locator('.stats .big').textContent();
 	await page.locator('.mbar').first().click();
 	await expect(page.locator('.stats')).toContainText(/One month: [\d,]+\./);
-	await page.getByRole('button', { name: 'Go back to the months before' }).click();
+	await page.getByRole('button', { name: 'Go back to the months before' }).press('Enter'); // Safari does not focus a button on a click
 	await expect(page.locator('.stats .big')).toHaveText(total);
 	await expect(page.locator('#h-month')).toBeFocused();
 });
