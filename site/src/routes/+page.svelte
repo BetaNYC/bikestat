@@ -1,33 +1,26 @@
 <script>
 	import { onMount, tick } from 'svelte';
-	import * as maplibregl from 'maplibre-gl';
-	import 'maplibre-gl/dist/maplibre-gl.css';
-	// MapLibre 6 runs its worker as a separate module (same fix as Crash Mapper and SLAM v2).
-	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 	import { asset, resolve } from '$app/paths';
-	import * as N from '#lib/data/summons.js';
+	import { stats as count } from '#lib/data/summons.js';
 	import { dataFiles, latest } from '#lib/data/files.js';
 	import { makeCSV } from '#lib/data/csv.js';
 	import { CATEGORIES } from '#lib/filters.js';
-	import * as G from '#lib/grid.js';
 	import * as C from '#lib/chips.js';
 	import { readHash, writeHash, MAP_HASH_KEY } from '#lib/state.js';
 	import * as D from '#lib/drill.js';
 	import * as X from '#lib/context.js';
 	import * as SH from '#lib/stations.js';
-	import { areaLabel, GEO_LABEL, FACILITY, CATEGORY, categoryLabel, codeLabel, fmt, monthSpan } from '#lib/labels.js';
-	import { chooseBasemap, basemapSwitcher, carryOverlays, FALLBACK_STYLE_URL, SWITCH_NOTE } from '#lib/basemap.js';
+	import { areaLabel, GEO_LABEL, FACILITY, CATEGORY, categoryLabel, fmt, monthSpan } from '#lib/labels.js';
+	import { chooseBasemap, SWITCH_NOTE } from '#lib/basemap.js';
+	import { addLayers, makeMap, openCard } from '#lib/map.js';
 	import Filters from '#lib/Filters.svelte';
 	import Stats from '#lib/Stats.svelte';
-
-	maplibregl.setWorkerUrl(workerUrl);
 
 	const files = dataFiles(asset('/data/'));
 	const LOGO = asset('/img/betanyc-logo.svg');
 	const ABOUT = resolve('/about/');
 	/** Save the map's view for this tab, so the About page's "Back to the map" returns to it. */
 	function saveView() { try { sessionStorage.setItem(MAP_HASH_KEY, location.hash); } catch { /* back goes to the default view */ } }
-	const EMPTY = { type: 'FeatureCollection', features: [] };
 
 	let meta = $state(/** @type {any} */ (null));
 	let f = $state(/** @type {any} */ (null));
@@ -58,17 +51,8 @@
 	const LEGEND_KEY = 'bikestat.legend';
 	let filtersOpen = $state(true); // desktop only; the phone has its own sheet
 	const FILTERS_KEY = 'bikestat.filters';
-	// Context layers (#4): loaded the first time one is switched on; counts for the legend
-	const CTX_IMAGE = { deaths: 'ctx-death', ghosts: 'ctx-ghost' };
-	const CTX_LAYERS = ['ctx-deaths', 'ctx-ghosts', 'ctx-places'];
-	/** @type {{ deaths: any, ghosts: any }} */
-	const ctxData = { deaths: null, ghosts: null };
-	/** @type {Record<string, HTMLImageElement>} */
-	const ctxImages = {};
+	// how many markers each layer shows, for the legend
 	let ctxShown = $state({ deaths: 0, ghosts: 0, links: 0 });
-	// NYPD station houses (#8): loaded the first time the switch is turned on
-	/** @type {any} */
-	let shData = null;
 	let shShown = $state(0);
 	let tipsOpen = $state(true); // the map note at the bottom left
 	const TIPS_KEY = 'bikestat.tips';
@@ -132,45 +116,26 @@
 		tick().then(() => /** @type {HTMLElement | null} */ (document.querySelector(open ? '.lg-toggle' : '.legend-pill'))?.focus());
 	}
 
-	/** @type {maplibregl.Map} */
+	/** @type {import('maplibre-gl').Map} */
 	let map;
 	let mapEl;
+	/** @type {Awaited<ReturnType<typeof addLayers>>} */
+	let layers;
 	let ready = false;
 	let areaFC = /** @type {any} */ (null);
-	const totalsTurn = latest(), drawTurn = latest(); // apart, so a map move never cancels the totals
-	let maxCache = { key: '', grid: /** @type {Record<number, number>} */ ({}), points: 0 };
-	let last = { key: '', mode: '', zb: -1, box: /** @type {any} */ (null), near: false };
-	let popup = /** @type {maplibregl.Popup | null} */ (null);
+	const totalsTurn = latest(), drawTurn = latest(), tapTurn = latest(); // apart, so a map move never cancels the totals
+	let popup = /** @type {import('maplibre-gl').Popup | null} */ (null);
 	let cardOpen = $state(false); // a map card (popup) is open; on phones the map tips step aside for it
 
-	/** Open one map card, closing the one before. */
-	function showPopup(html, lngLat, maxWidth) {
+	/** Open one map card, closing the one before. @param {{html: string, at: any, width: string}} card */
+	function showCard(card) {
 		popup?.remove();
-		const p = new maplibregl.Popup({ maxWidth }).setLngLat(lngLat).setHTML(html);
-		p.on('close', () => { if (popup === p) { popup = null; cardOpen = false; keepFocus('.maplibregl-canvas'); } });
-		popup = p.addTo(map);
+		const p = openCard(map, card, () => { if (popup === p) { popup = null; cardOpen = false; keepFocus('.maplibregl-canvas'); } });
+		popup = p;
 		cardOpen = true;
 	}
-	// Chips (src/lib/chips.js): grid zoomed out, flat stacks zoomed in, 3D discs when tilted.
-	const STACKS = Array.from({ length: C.STACK_CAP }, (_, i) => `chip-${i}`);
-	// dots on the marked types' chips (palettes.js `marks`), one layer per level, drawn just above it
-	const STACK_DOTS = C.MARKED.length ? STACKS.map((id) => `${id}-dot`) : [];
-	const FLAT = [...STACKS, ...STACK_DOTS, 'chip-label'];
-	const DISC_LAYERS = [...(C.MARKED.length ? ['discs', 'discs-marked'] : ['discs']), ...(C.RIM_3D ? ['disc-rims'] : [])];
-	const DISCS = [...DISC_LAYERS, 'disc-label'];
-	const GRID = ['summons'];
-	const LABELS = ['chip-label', 'disc-label'];
-	let mode = 'grid'; // 'grid', 'stacks' or 'dense' (drawn as the grid)
-	let view = $state('flat'); // 'flat' or '3d', from the map's tilt (C.chipView)
-	let rows = /** @type {any[]} */ ([]); // the points drawn as stacks; a chip's `k` is its place here
-	let counted = { chips: /** @type {number | null} */ (null), points: /** @type {number | null} */ (null), areaPicked: false }; // the last draw's counts
-	let discZoom = -1; // the zoom the discs on the map were built for
-	let tilted = false; // the 3D button's state
-	let baseKind = 'city';
-	const drawStats = { mode: '', view: '', points: 0, drawn: 0, query_ms: 0, draw_ms: 0, zoom: 0, pitch: 0 };
 
 	const params = () => $state.snapshot(f);
-	const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 	let place = $derived(f ? (f.geo === 'citywide' || !f.identifier ? (f.geo === 'citywide' ? 'Citywide' : `All ${GEO_LABEL[f.geo]}s`)
 		: areaLabel(f.geo, f.identifier, meta?.boundaries)) : '');
 
@@ -201,171 +166,39 @@
 		if (!totalsTurn.isLatest(turn)) return;
 		works('summons');
 		loading = '';
-		stats = N.stats(years, p);
+		stats = count(years, p);
 		status = `${fmt(stats.totals.n)} summonses`;
 		said = `${status}, ${place}, ${monthSpan(f.startDate, f.endDate)}`;
-		await draw(true);
+		await draw();
 		drawContext();
 		drawStations();
 		hash();
 	}
 
-	const setData = (id, fc) => /** @type {maplibregl.GeoJSONSource} */ (map.getSource(id)).setData(/** @type {any} */ (fc));
-
-	/** Draw the summonses: grid zoomed out, stacked chips zoomed in (3D discs when tilted). */
-	async function draw(force = false) {
+	/** Draw the summonses. @param {boolean} [moved] only the map moved, not the filter */
+	async function draw(moved = false) {
 		if (!ready || !f) return;
-		const p = params();
+		const turn = drawTurn.next(), p = params();
 		// a move can end before the years are here (the camera flies to a picked area while they load)
 		const years = await summons(p).catch(() => null);
-		if (!years) return; // refresh() says so
-		const zoom = map.getZoom();
-		const areaPicked = p.geo !== 'citywide' && !!p.identifier;
-		const viewBox = queryBox();
-		const zb = Math.floor(zoom);
-		const key = JSON.stringify(p);
-		const near = C.needsChipCount(zoom, areaPicked);
-		// A pan inside what is already drawn needs nothing new.
-		if (!force && key === last.key && near === last.near && (near || zb === last.zb) && last.box && G.boxInside(viewBox, last.box)) return;
-		const box = G.padBox(viewBox);
-		const turn = drawTurn.next();
-		const t1 = performance.now();
-		if (maxCache.key !== key) maxCache = { key, grid: {}, points: 0 };
-		const found = near ? N.points(years, p, box) : [];
-		const shown = found.length;
-		const chips = near ? found.reduce((n, r) => n + Math.min(r.n, C.STACK_CAP), 0) : null;
-		const tiltView = C.chipView(map.getPitch(), view);
-		const m = C.chooseMode({ zoom, areaPicked, chips, points: near ? shown : null, view: tiltView });
-		counted = { chips, points: near ? shown : null, areaPicked };
-		let fc = null;
-		if (m !== 'stacks') {
-			const size = G.cellSize(zoom);
-			if (maxCache.grid[zb] == null) maxCache.grid[zb] = N.gridMax(years, p, size);
-			fc = G.circleFeatures(N.grid(years, p, size, box), maxCache.grid[zb]);
-		}
-		if (!drawTurn.isLatest(turn) && !force) return;
-		drawStats.query_ms = Math.round(performance.now() - t1);
-		const t2 = performance.now();
-		mode = m;
-		if (m === 'stacks') {
-			rows = found;
-			setData('summons', EMPTY);
-			drawStats.drawn = drawStacks();
-		} else {
-			rows = [];
-			setData('summons', fc);
-			for (const id of ['chips', 'discs', 'chip-points']) setData(id, EMPTY);
-			drawStats.drawn = fc.features.length;
-			view = C.chipView(map.getPitch(), view);
-		}
-		show();
-		drawNote = C.drawNote(m, view, shown);
-		last = { key, mode: m, zb, box, near };
-		map.once('idle', () => { drawStats.draw_ms = Math.round(performance.now() - t2); });
-		Object.assign(drawStats, { mode: m, view, points: shown, zoom: Math.round(zoom * 100) / 100, pitch: Math.round(map.getPitch()) });
+		if (!years || !drawTurn.isLatest(turn)) return; // refresh() says so
+		layers.summonses.update(years, p, moved);
+		drawNote = layers.summonses.note;
 	}
-
-	/** What to count and draw: the map's bounds, or on a tilted map the near part of the screen
-	 * (the top of a tilted view reaches toward the horizon, far more ground than anyone can read). */
-	function queryBox() {
-		const pitch = map.getPitch();
-		if (pitch <= C.TILT_OFF) {
-			const b = map.getBounds();
-			return [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]];
-		}
-		const { clientWidth: w, clientHeight: h } = map.getCanvas();
-		const top = h * (pitch > 45 ? 0.2 : 0.1);
-		const pts = [[0, top], [w, top], [0, h], [w, h]].map(([x, y]) => map.unproject([x, y]));
-		const xs = pts.map((q) => q.lng), ys = pts.map((q) => q.lat);
-		return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
-	}
-
-	/** The layers for what is drawn now: grid circles, flat stacks, or 3D stacks. */
-	function show() {
-		const on = mode !== 'stacks' ? GRID : view === '3d' ? DISCS : FLAT;
-		for (const id of [...GRID, ...FLAT, ...DISCS]) map.setLayoutProperty(id, 'visibility', on.includes(id) ? 'visible' : 'none');
-	}
-
-	/** Draw `rows` as flat chips, or as discs sized for this zoom when tilted. Returns how many. */
-	function drawStacks() {
-		view = C.chipView(map.getPitch(), view);
-		if (view === '3d') {
-			const zoom = map.getZoom();
-			const { fc, tops } = C.stackColumns(rows, zoom);
-			setData('discs', fc); setData('chips', EMPTY);
-			setData('chip-points', C.pointFeatures(rows, tops));
-			discZoom = zoom;
-			return fc.features.length;
-		}
-		setData('chip-points', C.pointFeatures(rows));
-		const chips = C.stackChips(rows);
-		setData('chips', chips); setData('discs', EMPTY);
-		discZoom = -1;
-		return chips.features.length;
-	}
-
-	/** The map tilted or zoomed: stand the chips up, lay them down, or resize the discs. No query. */
-	function onTilt() {
-		const t = map.getPitch() > C.TILT_OFF;
-		if (t !== tilted) { tilted = t; tiltCtl.set(t); }
-		const v = C.chipView(map.getPitch(), view);
-		// flat and 3D have different limits, so tilting can change whether piles fit: redraw then
-		if (v !== view && mode !== 'grid' && C.chooseMode({ zoom: map.getZoom(), ...counted, view: v }) !== mode) { view = v; draw(true); return; }
-		if (mode !== 'stacks') { view = v; return; }
-		const resize = v === '3d' && Math.abs(map.getZoom() - discZoom) >= C.DISC_REBUILD_ZOOM;
-		if (v === view && !resize) return;
-		view = v;
-		drawStats.drawn = drawStacks();
-		drawStats.view = v;
-		show();
-		drawNote = C.drawNote(mode, view);
-	}
-
-	/** The 3D button: tilt to C.TILT_3D, or back to a flat, north-up map. */
-	function toggle3d() {
-		if (map.getPitch() > C.TILT_OFF) map.easeTo({ pitch: 0, bearing: 0, duration: 600 });
-		else map.easeTo({ pitch: C.TILT_3D, duration: 600 });
-	}
-
-	/** A MapLibre control under the zoom buttons (IControl: onAdd returns the element, onRemove takes it away). */
-	class TiltControl {
-		onAdd() {
-			this.el = document.createElement('div');
-			this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group';
-			this.btn = document.createElement('button');
-			this.btn.type = 'button';
-			this.btn.className = 'tilt-btn';
-			this.btn.onclick = toggle3d;
-			this.el.append(this.btn);
-			this.set(false);
-			return this.el;
-		}
-		/** @param {boolean} on */
-		set(on) {
-			this.btn.textContent = on ? '2D' : '3D';
-			this.btn.title = on ? 'Back to a flat map' : 'Tilt the map to see the piles in 3D';
-			this.btn.setAttribute('aria-label', `${this.btn.textContent}: ${this.btn.title}`);
-			this.btn.classList.toggle('on', on);
-		}
-		onRemove() { this.el.remove(); }
-	}
-	const tiltCtl = new TiltControl();
 
 	/** Boundary type, and optionally one area of it. */
 	async function setArea(geo, id = '') {
-		const src = /** @type {maplibregl.GeoJSONSource} */ (map.getSource('area'));
 		if (geo !== f.geo || !areas.length) {
 			if (geo !== f.geo) f.identifier = ''; // the old area is not one of the new kind; a filter can be pressed while the lines load
 			f.geo = geo;
 			if (geo === 'citywide') {
 				areas = []; areaFC = null;
-				src.setData(/** @type {any} */ (EMPTY));
 			} else {
 				let fc;
 				try { fc = await files.areas(geo); } catch (e) {
 					if (f.geo !== geo) return; // another kind was picked meanwhile
 					areas = []; areaFC = null;
-					src.setData(/** @type {any} */ (EMPTY));
+					layers.area.remove();
 					f.identifier = id; // the totals do not need the lines
 					fail('areas', 'The district lines', e, () => setArea(geo, f.identifier));
 					refresh();
@@ -375,20 +208,15 @@
 				works('areas');
 				areas = fc.features.map((x) => ({ id: String(x.properties.identifier), label: areaLabel(geo, x.properties.identifier, meta.boundaries) }))
 					.sort((a, b) => (isNaN(+a.id) || isNaN(+b.id) ? a.label.localeCompare(b.label) : +a.id - +b.id));
-				src.setData(fc);
 				areaFC = fc;
 			}
 		}
 		f.identifier = id;
-		const sel = ['==', ['get', 'identifier'], id || '__none__'];
-		for (const l of ['area-halo', 'area-selected']) map.setFilter(l, sel);
-		const feat = id && areaFC?.features.find((x) => String(x.properties.identifier) === id);
-		setData('area-dim', feat ? dimOutside(feat.geometry) : EMPTY);
-		/** @type {any} */ (window).__bikestat_area = feat ? feat.geometry : null; // for the browser check
+		const shape = areaFC ? layers.area.update(areaFC, id) : layers.area.remove();
 		// on a phone the open legend covers most of the map, so picking an area folds it away (not
 		// remembered: the next visit opens it as the person left it)
-		if (feat && phone && legendOpen) legendOpen = false;
-		if (feat) fitArea(feat.geometry);
+		if (shape && phone && legendOpen) legendOpen = false;
+		if (shape) layers.area.fit(shape, areaPadding());
 		if (phone && sheet && id) closeSheet();
 		refresh();
 	}
@@ -403,123 +231,14 @@
 		return { top: 56, left: lg ? lg.offsetLeft + lg.offsetWidth + 24 : 40, right: 64, bottom };
 	}
 
-	/**
-	 * Fly to the picked area, keeping the map's tilt and turn. MapLibre's cameraForBounds fits the
-	 * area as if the map were flat (it takes `bearing` but not `pitch`; see maplibre-gl 6.21
-	 * cameraForBoxAndBearing), and on a tilted map the near side then spills off the screen. So on
-	 * a tilted map the fit is checked with map.project at the target camera (jumped to and back in
-	 * the same task, so nothing is drawn and the moves are marked `probe`) and corrected.
-	 */
-	function fitArea(g) {
-		const padding = areaPadding();
-		const pitch = map.getPitch(), bearing = map.getBearing();
-		const MAX = 16;
-		let cam = map.cameraForBounds(bbox(g), { padding, bearing, maxZoom: MAX });
-		if (!cam) return;
-		if (pitch > 1) {
-			const start = { center: map.getCenter(), zoom: map.getZoom(), bearing, pitch };
-			const pts = outline(g);
-			const { clientWidth: w, clientHeight: h } = map.getCanvas();
-			const aw = w - padding.left - padding.right, ah = h - padding.top - padding.bottom;
-			const ax = padding.left + aw / 2, ay = padding.top + ah / 2;
-			for (let i = 0; i < 4; i++) {
-				map.jumpTo({ ...cam, pitch }, { probe: true });
-				const xy = pts.map((q) => map.project(q));
-				const xs = xy.map((q) => q.x), ys = xy.map((q) => q.y);
-				const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-				const k = Math.min(aw / (x1 - x0), ah / (y1 - y0));
-				const dx = (x0 + x1) / 2 - ax, dy = (y0 + y1) / 2 - ay;
-				const zoom = Math.min(cam.zoom + Math.log2(k), MAX);
-				cam = { center: map.unproject([w / 2 + dx, h / 2 + dy]), zoom, bearing };
-				if (Math.abs(Math.log2(k)) < 0.02 && Math.abs(dx) < 2 && Math.abs(dy) < 2) break;
-			}
-			map.jumpTo(start, { probe: true });
-		}
-		map.easeTo({ ...cam, pitch, bearing, duration: 600 });
-	}
-
-	/** The vertices of an area's outer rings. */
-	function outline(g) {
-		const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
-		return polys.flatMap((p) => p[0]);
-	}
-
-	/** A sheet over the map with the picked area cut out of it, to dim what is outside. Holes wind
-	 * the other way from the sheet, which is how MapLibre tells a hole from a second polygon. */
-	function dimOutside(g) {
-		const area = (r) => r.reduce((a, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return a + (x * v - u * y); }, 0);
-		const sheet = [[-75.5, 39.8], [-72.4, 39.8], [-72.4, 41.6], [-75.5, 41.6], [-75.5, 39.8]];
-		const sign = Math.sign(area(sheet));
-		const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
-		const holes = polys.map((p) => (Math.sign(area(p[0])) === sign ? [...p[0]].reverse() : p[0]));
-		return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [sheet, ...holes] } }] };
-	}
-
-	function bbox(g) {
-		let w = 180, so = 90, e = -180, no = -90;
-		const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
-		for (const p of polys) for (const ring of p) for (const [x, y] of ring) {
-			if (x < w) w = x; if (x > e) e = x; if (y < so) so = y; if (y > no) no = y;
-		}
-		return /** @type {[[number, number], [number, number]]} */ ([[w, so], [e, no]]);
-	}
-
-	async function pointPopup(point, lngLat) {
-		const p = params();
-		const s = N.pointDetail(await summons(p), p, point.lat5, point.lon5);
-		const html = `<div class="pop"><h4>${fmt(s.n)} summons${s.n === 1 ? '' : 'es'} at this NYPD point</h4>
-			<p class="muted">${esc(s.first)}${s.first !== s.last ? ` to ${esc(s.last)}` : ''} · NYPD's point for the block or corner, not the exact spot</p>
-			<h5>Vehicle type</h5><ul>${s.cats.map((r) => `<li>${esc(categoryLabel(r.k))}: ${fmt(r.n)}</li>`).join('')}</ul>
-			<h5>Violation code</h5><ul>${s.codes.map((r) => `<li>${esc(codeLabel(r.law, r.code))}: ${fmt(r.n)}</li>`).join('')}</ul>
-			<p class="muted">${[s.neighborhood && areaLabel('neighborhood', s.neighborhood, meta.boundaries),
-				s.community_board && areaLabel('community_board', s.community_board, meta.boundaries),
-				s.city_council && `Council District ${s.city_council}`, s.nypd_precinct && `Precinct ${s.nypd_precinct}`].filter(Boolean).map(esc).join(' · ')}</p></div>`;
-		showPopup(html, lngLat, '280px');
-	}
-
-	/** @param {'current' | 'retired'} kind @param {any} hit the line that was tapped */
-	async function routePopup(kind, hit, lngLat) {
-		let p;
-		try { p = { ...hit, ...(await files.routeWords(kind))(hit.i) }; } catch (e) { fail('routeWords', 'The words about this bike route', e, () => routePopup(kind, hit, lngLat)); return; }
-		works('routeWords');
-		const cls = FACILITY[p.facilitycl]?.name ?? p.facilitycl ?? '';
-		const dirs = [p.ft_facilit, p.tf_facilit].filter(Boolean);
-		const html = `<div class="pop"><h4>${esc(p.street ?? 'Bike route')}</h4>
-			${p.fromstreet || p.tostreet ? `<p class="muted">${esc(p.fromstreet ?? '')} to ${esc(p.tostreet ?? '')}</p>` : ''}
-			<p>Class ${esc(p.facilitycl ?? '')}: ${esc(cls)}${dirs.length ? `<br>Facility: ${esc([...new Set(dirs)].join(' / '))}` : ''}
-			${p.grnwy ? `<br>Greenway${p.gwsystem ? `: ${esc(p.gwsystem)}` : ''}` : ''}
-			${p.instdate ? `<br>Installed or changed: ${esc(String(p.instdate).slice(0, 10))}` : ''}
-			${p.ret_date ? `<br>Retired: ${esc(String(p.ret_date).slice(0, 10))}` : ''}</p>
-			<p class="muted">NYC DOT bike routes (mzxg-pwib)</p></div>`;
-		showPopup(html, lngLat, '260px');
-	}
-
-	/** Both context files (a death's popup names its ghost bike, and the other way). */
-	async function loadContext() {
-		[ctxData.deaths, ctxData.ghosts] = await Promise.all([files.deaths(), files.ghosts()]);
-	}
-
-	/** Draw the context layer when it is on: every located death and every ghost bike, whatever
-	 * filters are set (X.visible), and each linked pair as one place, a soft circle and a line
-	 * between them (X.linkedPlaces). */
+	/** Draw the context layer when it is on: every located death and every ghost bike, whatever filters are set. */
 	async function drawContext() {
 		if (!ready || !f) return;
-		if (!f.ctx) {
-			for (const id of ['ctx-deaths', 'ctx-ghosts', 'ctx-links', 'ctx-places']) setData(id, EMPTY);
-			ctxShown = { deaths: 0, ghosts: 0, links: 0 };
-			return;
-		}
-		try { await loadContext(); } catch (e) {
-			fail('context', 'The context layer', e, drawContext);
-			return;
-		}
+		if (!f.ctx) { ctxShown = layers.context.remove(); return; }
+		let both;
+		try { both = await Promise.all([files.deaths(), files.ghosts()]); } catch (e) { fail('context', 'The context layer', e, drawContext); return; }
 		works('context');
-		if (!f.ctx) return; // switched off while it loaded
-		const d = X.visible(ctxData.deaths, 'deaths');
-		const g = X.visible(ctxData.ghosts, 'ghosts');
-		const { lines, places } = X.linkedPlaces(ctxData.deaths, ctxData.ghosts, d, g);
-		setData('ctx-deaths', d); setData('ctx-ghosts', g); setData('ctx-links', lines); setData('ctx-places', places);
-		ctxShown = { deaths: d.features.length, ghosts: g.features.length, links: lines.features.length };
+		if (f.ctx) ctxShown = layers.context.update(both[0], both[1]); // it can be switched off while it loads
 	}
 
 	function toggleLayer() {
@@ -531,13 +250,11 @@
 	/** Draw the station houses when the switch is on: every house, whatever filters are set. */
 	async function drawStations() {
 		if (!ready || !f) return;
-		if (!f.sh) { setData('sh-houses', EMPTY); shShown = 0; return; }
-		try { shData = await files.stations(); } catch (e) { fail('stations', 'The station houses', e, drawStations); return; }
+		if (!f.sh) { shShown = layers.stations.remove(); return; }
+		let houses;
+		try { houses = await files.stations(); } catch (e) { fail('stations', 'The station houses', e, drawStations); return; }
 		works('stations');
-		if (!f.sh) return; // switched off while it loaded
-		const v = SH.visible(shData);
-		setData('sh-houses', v);
-		shShown = v.features.length;
+		if (f.sh) shShown = layers.stations.update(houses);
 	}
 
 	function toggleStations() {
@@ -546,51 +263,37 @@
 		hash();
 	}
 
-	function stationPopup(hit) {
-		const x = shData?.features[hit.properties.k];
-		if (x) showPopup(SH.popup(x.properties), /** @type {any} */ (x.geometry.coordinates), '260px');
-	}
-
-	function contextPopup(hit) {
-		const kind = hit.properties.kind;
-		const x = ctxData[kind]?.features[hit.properties.k];
-		if (!x) return;
-		const p = x.properties;
-		// a linked crash and ghost bike are one place: one popup with both
-		const death = kind === 'deaths' ? x : p.crash_link && ctxData.deaths?.features.find((c) => c.properties.collision_id === p.crash_link.crash);
-		const ghost = kind === 'ghosts' ? x : p.ghost_link && ctxData.ghosts?.features.find((g) => X.ghostKey(g.properties) === p.ghost_link.ghost);
-		const html = death?.properties.ghost_link && ghost ? X.pairPopup(death.properties, ghost.properties)
-			: kind === 'deaths' ? X.deathPopup(p) : X.ghostPopup(p);
-		showPopup(html, /** @type {any} */ (x.geometry.coordinates), '280px');
-	}
-
-	/** The marker images (the two context markers and the station house shield), drawn at twice their size. */
-	async function loadMarkers() {
-		await Promise.all([...Object.entries(CTX_IMAGE), ['shield', SH.IMAGE]].map(async ([kind, id]) => {
-			const img = new Image();
-			const svg = kind === 'shield' ? SH.shieldSVG() : X.markerSVG(kind);
-			img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-			await img.decode();
-			ctxImages[id] = img;
-			if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
-		}));
-	}
-
-	/** Draw the bike routes, or the retired ones the first time they are switched on. @param {'current' | 'retired'} kind */
+	/** Draw the bike routes, or the retired ones when they are switched on. @param {'current' | 'retired'} kind */
 	async function drawRoutes(kind) {
-		try { setData(kind === 'current' ? 'routes' : 'routes-retired-data', await files.routeLines(kind)); } catch (e) {
-			fail(`routes-${kind}`, kind === 'current' ? 'The bike routes' : 'The retired bike routes', e, () => drawRoutes(kind));
-			return;
-		}
-		works(`routes-${kind}`);
+		const what = `routes-${kind}`;
+		let lines;
+		try { lines = await files.routeLines(kind); } catch (e) { fail(what, kind === 'current' ? 'The bike routes' : 'The retired bike routes', e, () => drawRoutes(kind)); return; }
+		works(what);
+		if (kind === 'retired' && !f.retired) return; // switched off while it loaded
+		layers.routes.update(kind, lines);
 		files.routeWords(kind).catch(() => {}); // for a tap later; a tap asks again if this fails
 	}
 
 	function toggleRetired() {
 		f.retired = !f.retired;
 		if (f.retired) drawRoutes('retired');
-		map.setLayoutProperty('routes-retired', 'visibility', f.retired ? 'visible' : 'none');
+		else layers.routes.remove('retired');
 		hash();
+	}
+
+	/** Open the card for what was tapped. The first of these wins: a marker, a station house, another area, a summons point, a bike route. */
+	async function tap(e) {
+		const reach = phone ? 10 : 4, turn = tapTurn.next();
+		const marker = layers.context.tap(e) ?? layers.stations.tap(e);
+		if (marker) { showCard(marker); return; }
+		const area = f.geo !== 'citywide' && layers.area.at(e);
+		if (area && area !== f.identifier) { popup?.remove(); setArea(f.geo, area); return; }
+		const point = layers.summonses.tap(e, reach);
+		if (point) { if (point.html) showCard(point); return; }
+		let route;
+		try { route = await layers.routes.tap(e, reach); } catch (err) { fail('routeWords', 'The words about this bike route', err, () => tap({ lngLat: e.lngLat, point: map.project(e.lngLat) })); return; }
+		works('routeWords');
+		if (route && tapTurn.isLatest(turn)) showCard(route);
 	}
 
 	async function download() {
@@ -609,103 +312,6 @@
 		a.click();
 	}
 
-	function addOverlays() {
-		// A light dim outside the picked area, over the basemap and under everything of ours
-		map.addSource('area-dim', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
-		map.addLayer({ id: 'area-dim', type: 'fill', source: 'area-dim', paint: { 'fill-color': '#1b1b1b', 'fill-opacity': 0.12 } });
-		map.addSource('routes', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
-		map.addSource('routes-retired-data', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
-		map.addLayer({ id: 'routes-retired', type: 'line', source: 'routes-retired-data', layout: { visibility: f.retired ? 'visible' : 'none' },
-			paint: { 'line-color': '#8a8a8a', 'line-width': 1.4, 'line-dasharray': [1, 1.5] } });
-		map.addLayer({ id: 'routes-greenway', type: 'line', source: 'routes', filter: ['==', ['get', 'grnwy'], 'Greenway'],
-			layout: { 'line-cap': 'round', 'line-join': 'round' },
-			paint: { 'line-color': '#9fd8b0', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 10], 'line-opacity': 0.75 } });
-		for (const [k, s] of Object.entries(FACILITY)) {
-			map.addLayer({ id: `routes-${k}`, type: 'line', source: 'routes', filter: ['==', ['get', 'facilitycl'], k],
-				layout: { 'line-join': 'round' },
-				paint: { 'line-color': s.color, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, s.width * 0.6, 16, s.width * 1.6],
-					...(s.dash ? { 'line-dasharray': s.dash } : {}) } });
-		}
-		map.addSource('area', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
-		map.addLayer({ id: 'area-fill', type: 'fill', source: 'area', paint: { 'fill-color': '#000', 'fill-opacity': 0.02 } });
-		for (const id of ['summons', 'chips', 'chip-points', 'discs']) map.addSource(id, { type: 'geojson', data: /** @type {any} */ (EMPTY) });
-		// Grid circles, zoomed out
-		map.addLayer({ id: 'summons', type: 'circle', source: 'summons',
-			paint: { 'circle-radius': ['get', 'r'], 'circle-color': C.GRID_COLOR, 'circle-opacity': C.GRID_OPACITY,
-				'circle-stroke-color': C.GRID_EDGE, 'circle-stroke-width': 1 } });
-		// Flat stacks (SLAM's): one circle layer per level, each nudged up a fixed number of screen
-		// pixels, so a stack keeps its height at every zoom.
-		const marked = ['in', ['get', 'c'], ['literal', C.MARKED]];
-		STACKS.forEach((id, i) => {
-			map.addLayer({ id, type: 'circle', source: 'chips', filter: ['==', ['get', 'i'], i],
-				layout: { visibility: 'none' },
-				paint: { 'circle-radius': C.CHIP_RADIUS, 'circle-color': C.colorExpr(), 'circle-stroke-color': C.CHIP_EDGE,
-					'circle-stroke-width': C.CHIP_EDGE_WIDTH, 'circle-translate': [0, -i * C.STACK_STEP_PX], 'circle-translate-anchor': 'viewport' } });
-			if (C.MARKED.length) map.addLayer({ id: `${id}-dot`, type: 'circle', source: 'chips', filter: ['all', ['==', ['get', 'i'], i], marked],
-				layout: { visibility: 'none' },
-				paint: { 'circle-radius': C.MARK_RADIUS, 'circle-color': C.MARK_COLOR,
-					'circle-translate': [0, -i * C.STACK_STEP_PX], 'circle-translate-anchor': 'viewport' } });
-		});
-		map.addLayer({ id: 'chip-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
-			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
-				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'] },
-			paint: { 'text-color': C.LABEL_COLOR, 'text-halo-color': '#fff', 'text-halo-width': 1.5,
-				'text-translate': [0, -(C.STACK_CAP * C.STACK_STEP_PX + 8)], 'text-translate-anchor': 'viewport' } });
-		// Tilted map: a column per point, as tall as its count (C.stackColumns: base and top in meters
-		// per feature).
-		// A little see-through, so a bike route behind a column still shows.
-		map.addLayer({ id: 'discs', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' },
-			filter: ['all', ['!', ['has', 'rim']], ...(C.MARKED.length ? [['!', marked]] : [])],
-			paint: { 'fill-extrusion-color': C.colorExpr(), 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'],
-				'fill-extrusion-opacity': 0.92 } });
-		// the marked types' columns: the same discs, painted with the dotted pattern instead of a color
-		if (C.MARKED.length) {
-			const m = C.MARK_3D;
-			const tile = m ? C.markTile(m.fill, C.MARK_COLOR, m.size, m.r) : C.markTile(CATEGORY[C.MARKED[0]].color, C.MARK_COLOR);
-			if (!map.hasImage(C.MARK_IMAGE)) map.addImage(C.MARK_IMAGE, tile, { pixelRatio: 2 });
-			map.addLayer({ id: 'discs-marked', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' }, filter: ['all', ['!', ['has', 'rim']], marked],
-				paint: { 'fill-extrusion-pattern': C.MARK_IMAGE, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'],
-					'fill-extrusion-opacity': 0.92 } });
-		}
-		// 3D has no outlines, so a set with rim3d draws a dark ring over each disc's top edge
-		if (C.RIM_3D) map.addLayer({ id: 'disc-rims', type: 'fill-extrusion', source: 'discs', layout: { visibility: 'none' }, filter: ['has', 'rim'],
-			paint: { 'fill-extrusion-color': C.CHIP_EDGE, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } });
-		map.addLayer({ id: 'disc-label', type: 'symbol', source: 'chip-points', filter: ['>', ['get', 'n'], C.STACK_CAP],
-			layout: { visibility: 'none', 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': C.labelFont(baseKind),
-				'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'], 'symbol-height-offset': ['get', 'top'] },
-			paint: { 'text-color': C.LABEL_COLOR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 } });
-		map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#333', 'line-width': 1, 'line-opacity': 0.7 } });
-		// The picked area: a dark line with a white halo, so it reads on the map, the dim and the
-		// columns (it is drawn after them, so a column never hides it)
-		map.addLayer({ id: 'area-halo', type: 'line', source: 'area', filter: ['==', ['get', 'identifier'], '__none__'],
-			layout: { 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 7, 'line-opacity': 0.9 } });
-		map.addLayer({ id: 'area-selected', type: 'line', source: 'area', filter: ['==', ['get', 'identifier'], '__none__'],
-			layout: { 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': 3 } });
-		// Context layers (#4), last so they draw over the chips, the 3D columns and the area line.
-		// Symbols: drawn in screen space, always on top and the same size flat or tilted; every
-		// marker shows (no collision hiding), and a ghost bike's pin stands on its point.
-		map.addSource('ctx-links', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
-		map.addSource('ctx-places', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
-		// a linked pair reads as one place: a soft red circle around both markers
-		map.addLayer({ id: 'ctx-places', type: 'circle', source: 'ctx-places',
-			paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 9, 16, 22], 'circle-color': X.RED, 'circle-opacity': 0.14,
-				'circle-stroke-color': X.LINK_COLOR, 'circle-stroke-width': 1.2, 'circle-stroke-opacity': 0.7, 'circle-pitch-alignment': 'viewport' } });
-		map.addSource('ctx-deaths', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
-		map.addSource('ctx-ghosts', { type: 'geojson', data: /** @type {any} */ (EMPTY), attribution: X.OSM_ATTRIBUTION });
-		map.addLayer({ id: 'ctx-links-casing', type: 'line', source: 'ctx-links', layout: { 'line-cap': 'round' },
-			paint: { 'line-color': '#fff', 'line-width': 4, 'line-opacity': 0.9 } });
-		map.addLayer({ id: 'ctx-links', type: 'line', source: 'ctx-links', layout: { 'line-cap': 'round' },
-			paint: { 'line-color': X.LINK_COLOR, 'line-width': 1.8, 'line-dasharray': [2, 1.5] } });
-		const marker = { 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport' };
-		// ghost bikes under the deaths: a pin stands above its point, so a death's ring next to it stays whole
-		map.addLayer({ id: 'ctx-ghosts', type: 'symbol', source: 'ctx-ghosts', layout: { ...marker, 'icon-image': CTX_IMAGE.ghosts, 'icon-size': 0.9, 'icon-anchor': 'bottom' } });
-		map.addLayer({ id: 'ctx-deaths', type: 'symbol', source: 'ctx-deaths', layout: { ...marker, 'icon-image': CTX_IMAGE.deaths, 'icon-size': 0.9 } });
-		// NYPD station houses (#8): over the chips, columns and area line, under the context markers
-		// (a death's ring next to a house stays whole). Screen-space symbols, flat or tilted.
-		map.addSource('sh-houses', { type: 'geojson', data: /** @type {any} */ (EMPTY) });
-		map.addLayer({ id: 'sh-houses', type: 'symbol', source: 'sh-houses', layout: { ...marker, 'icon-image': SH.IMAGE, 'icon-size': 0.9 } }, 'ctx-places');
-	}
-
 	onMount(() => {
 		const mq = matchMedia('(max-width: 767px)');
 		phone = mq.matches;
@@ -722,91 +328,33 @@
 
 	/** Open the page: the notes about the data, then the numbers and the map. */
 	async function start() {
-			try { meta = await files.meta(); } catch (e) { fail('meta', 'The data', e, start); return; }
-			works('meta');
-			const h = readHash(location.hash, meta);
-			f = h.f;
-			// Start fetching the active years immediately in parallel with basemap probing and map init
-			const first = summons(params()).catch(() => {}); // refresh() asks again and says what went wrong
-			const base = await chooseBasemap();
-			baseKind = base.kind;
-			mapNote = base.kind === 'city' ? '' : 'The City street map did not load, so a backup map is shown.';
-			map = new maplibregl.Map({
-				container: mapEl, style: base.style, center: h.view?.center ?? [-73.94, 40.71], zoom: h.view?.zoom ?? (phone ? 9.6 : 10.4),
-				pitch: h.view?.pitch ?? 0, bearing: h.view?.bearing ?? 0,
-				attributionControl: { compact: true }, maxBounds: [[-74.6, 40.3], [-73.3, 41.1]]
+		try { meta = await files.meta(); } catch (e) { fail('meta', 'The data', e, start); return; }
+		works('meta');
+		const h = readHash(location.hash, meta);
+		f = h.f;
+		// Start fetching the active years immediately in parallel with basemap probing and map init
+		const first = summons(params()).catch(() => {}); // refresh() asks again and says what went wrong
+		const base = await chooseBasemap();
+		mapNote = base.kind === 'city' ? '' : 'The City street map did not load, so a backup map is shown.';
+		map = makeMap(mapEl, base, h.view, { phone, onswitch: () => { mapNote = SWITCH_NOTE; } });
+		map.on('load', async () => {
+			layers = await addLayers(map, base.kind, { words: files.routeWords, names: meta.boundaries });
+			first.then(() => drawRoutes('current')); // the numbers come first on a slow line
+			map.on('click', tap);
+			ready = true;
+			if (f.retired) drawRoutes('retired');
+			// `probe` marks the moves that only try where an area would fit (layers/area.js)
+			map.on('moveend', (e) => { if (!e.probe) { draw(true); hash(); } });
+			// pitch fires all through a tilt, so the chips stand up as soon as it passes C.TILT_ON;
+			// zoomend makes the discs fit again
+			for (const what of /** @type {const} */ (['pitch', 'zoomend'])) map.on(what, (e) => {
+				if (/** @type {any} */ (e).probe) return;
+				layers.summonses.tilt();
+				drawNote = layers.summonses.note;
 			});
-			// The compass shows the turn and tilt, and resets both when pressed.
-			map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
-			map.addControl(tiltCtl, 'top-right');
-			/** @type {any} */ (window).__bikestat_map = map; // for the browser smoke test
-			const baseSources = new Set();
-			const sw = basemapSwitcher(base.kind, () => {
-				mapNote = SWITCH_NOTE;
-				baseKind = 'fallback';
-				const carry = carryOverlays(baseSources);
-				// the chip totals need a font the backup map's glyph server has
-				map.setStyle(FALLBACK_STYLE_URL, { diff: false, transformStyle: (prev, next) => {
-					const out = carry(prev, next);
-					for (const l of out.layers) if (LABELS.includes(l.id)) l.layout = { ...l.layout, 'text-font': C.labelFont('fallback') };
-					return out;
-				} });
-			});
-			map.on('error', (e) => sw.handle(e));
-			map.on('load', async () => {
-				for (const id of Object.keys(map.getStyle().sources)) baseSources.add(id);
-				// the backup street map drops images added by hand: put the markers back when asked
-				map.on('styleimagemissing', (e) => { if (ctxImages[e.id] && !map.hasImage(e.id)) map.addImage(e.id, ctxImages[e.id], { pixelRatio: 2 }); });
-				await loadMarkers();
-				addOverlays();
-				first.then(() => drawRoutes('current')); // the numbers come first on a slow line
-				map.on('click', (e) => {
-					const pad = phone ? 10 : 4;
-					const box = /** @type {any} */ ([[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]]);
-					// a ghost bike's pin stands above its point: pick the marker whose drawn center is nearest the click
-					const ctxHit = map.queryRenderedFeatures(/** @type {any} */ ([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]]), { layers: CTX_LAYERS })
-						.map((h) => { const q = map.project(/** @type {any} */ (h.geometry).coordinates); const dy = h.layer.id === 'ctx-ghosts' ? -15 : 0;
-							return { h, d: Math.hypot(q.x - e.point.x, q.y + dy - e.point.y) }; })
-						.filter((x) => x.d <= 14).sort((a, b) => a.d - b.d)[0]?.h;
-					if (ctxHit) { contextPopup(ctxHit); return; }
-					const shHit = map.queryRenderedFeatures(/** @type {any} */ ([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]]), { layers: ['sh-houses'] })[0];
-					if (shHit) { stationPopup(shHit); return; }
-					const area = f.geo !== 'citywide' ? map.queryRenderedFeatures(e.point, { layers: ['area-fill'] })[0] : null;
-					const id = area ? String(area.properties.identifier) : '';
-					if (area && id !== f.identifier) { popup?.remove(); setArea(f.geo, id); return; }
-					// A grid circle zooms in toward the chips; a chip or disc opens its point's popup.
-					const layers = mode !== 'stacks' ? GRID : view === '3d' ? DISC_LAYERS : STACKS;
-					const hit = map.queryRenderedFeatures(box, { layers })[0];
-					if (hit) {
-						if (mode !== 'stacks') {
-							const from = f.geo !== 'citywide' && f.identifier ? C.AREA_CHIP_ZOOM : C.CHIP_ZOOM;
-							map.easeTo({ center: e.lngLat, zoom: Math.min(Math.max(map.getZoom() + 2, from), 18) });
-							return;
-						}
-						const r = rows[hit.properties.k];
-						if (r) { pointPopup(r, [r.lon, r.lat]); return; }
-					}
-					const route = map.queryRenderedFeatures(box, { layers: [...Object.keys(FACILITY).map((k) => `routes-${k}`), 'routes-retired'] })[0];
-					if (route) routePopup(route.layer.id === 'routes-retired' ? 'retired' : 'current', route.properties, e.lngLat);
-				});
-				for (const l of ['summons', ...STACKS, ...DISC_LAYERS, 'area-fill', ...CTX_LAYERS, 'sh-houses']) {
-					map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
-					map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
-				}
-				ready = true;
-				if (f.retired) { f.retired = false; toggleRetired(); }
-				map.on('moveend', (e) => { if (!e.probe) { draw(false); hash(); } });
-				// pitch fires all through a tilt, so the chips stand up as soon as it passes C.TILT_ON;
-				// zoomend resizes the discs (onTilt rebuilds only when the zoom moved enough)
-				map.on('pitch', (e) => { if (!e.probe) onTilt(); });
-				map.on('zoomend', (e) => { if (!e.probe) onTilt(); });
-				onTilt(); // a link can open tilted
-				/** @type {any} */ (window).__bikestat_draw = drawStats; // for the browser check
-				if (f.geo !== 'citywide') {
-					const id = f.identifier;
-					await setArea(f.geo, id);
-				} else refresh();
-			});
+			if (f.geo !== 'citywide') await setArea(f.geo, f.identifier);
+			else refresh();
+		});
 	}
 </script>
 

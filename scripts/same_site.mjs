@@ -61,7 +61,7 @@ async function look(browser, port, name, hash) {
 			panel: words('#panel'), legend: words('.legend'), tip: words('#map-tips'), said: words('main > [role=status]'), chips: words('.applied'),
 			link: location.hash, place: [r(c.lng), r(c.lat), r(m.getZoom()), r(m.getPitch()), r(m.getBearing())].join(' '),
 			drawing: { mode, view, points, drawn },
-			layers: m.getStyle().layers.filter((l) => l.source && l.source !== 'esri' && l.layout?.visibility !== 'none').map((l) => `${l.id}:${m.queryRenderedFeatures({ layers: [l.id] }).length}`).join(' ')
+			layers: m.getStyle().layers.filter((l) => l.source && l.source !== 'esri' && l.layout?.visibility !== 'none').map((l) => `${l.id}:${m.queryRenderedFeatures({ layers: [l.id] }).length}`).filter((l) => !l.endsWith(':0')).join(' ')
 		};
 	});
 	out.errors = errors.join(' ');

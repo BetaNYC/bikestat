@@ -333,7 +333,18 @@ on an accessibility warning from Svelte, such as a click on something the keyboa
 request runs both, and any serious or critical problem fails it. An automated scan finds only some problems; it does not replace
 testing with people who use assistive technology.
 
-The small modules that BetaNYC's maps share are in [`map-core/`](map-core/README.md), with their own tests.
+The small modules that BetaNYC's maps share are in [`map-core/`](map-core/README.md), with their own tests. This site
+reads them where they are; other sites copy them. It uses `load`, `packed`, `piles`, `shapes` and the visit counter.
+
+Where things are in `site/src/lib/`:
+
+| Part | What |
+|---|---|
+| `data/` | Loads the files and counts in memory. No drawing |
+| `state.js` | Reads and writes the link |
+| `layers/` | One module per map layer: `area`, `routes`, `summonses`, `context`, `stations`. Each has `add`, `update`, `remove`, and `tap` where a tap opens a card |
+| `map.js`, `basemap.js` | The map, its buttons, the order of the layers, the street map under it |
+| `filters.js`, `labels.js`, `chips.js`, `grid.js`, `palettes.js`, `context.js`, `stations.js`, `drill.js` | The rules: what counts, what things are called, sizes and colors, what the cards say |
 
 ## Quarterly refresh
 

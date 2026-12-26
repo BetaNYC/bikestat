@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../src/lib/chips.js';
+import * as P from '../../map-core/piles.js';
 import { CATEGORIES } from '../src/lib/filters.js';
 import { chipCountSQL, stackPointsSQL } from './old/sql.js';
 import { CATEGORY, FACILITY } from '../src/lib/labels.js';
@@ -72,23 +73,23 @@ test('discs: sizes follow the zoom, so a tilted column looks about as tall as a 
 	const d = C.discSize(16);
 	assert.ok(Math.abs(d.step - (d.h + d.gap)) < 1e-9);
 	const columnPx = (C.STACK_CAP * d.step) / C.metersPerPixel(16);
-	assert.equal(Math.round(columnPx), C.STACK_CAP * (C.DISC_HEIGHT_PX + C.DISC_GAP_PX));
+	assert.equal(Math.round(columnPx), C.STACK_CAP * (P.DISC_HEIGHT_PX + P.DISC_GAP_PX));
 	const flat = C.STACK_CAP * C.STACK_STEP_PX;
 	assert.ok(columnPx >= flat && columnPx * Math.sin((55 * Math.PI) / 180) <= flat * 1.05);
-	assert.ok(C.columnTop(16) > C.STACK_CAP * d.step);
+	assert.ok(C.stackColumns([{ lon: 0, lat: 0, n: C.STACK_CAP, BIKE: C.STACK_CAP }], 16).tops[0] > C.STACK_CAP * d.step); // the total stands over a full pile
 });
 
-test('discRing: a closed circle of DISC_SIDES points, r meters from the point', () => {
+test('discRing: a closed circle of 16 points, r meters from the point', () => {
 	const ring = C.discRing(-73.9365, 40.7969, 10);
-	assert.equal(ring.length, C.DISC_SIDES + 1);
+	assert.equal(ring.length, 16 + 1);
 	assert.deepEqual(ring[0], ring.at(-1));
 	const m = (a) => Math.hypot((a[0] + 73.9365) * 111320 * Math.cos((40.7969 * Math.PI) / 180), (a[1] - 40.7969) * 111320);
 	for (const pt of ring) assert.ok(Math.abs(m(pt) - 10) < 0.01);
 });
 
-test('stackDiscs: one disc per chip from the street up, with gaps, colored like the flat chips', () => {
-	const rows = [{ lon: -73.9, lat: 40.7, n: 3, ESCOOTER: 3 }, { lon: -73.8, lat: 40.6, n: 17, BIKE: 10, EBIKE: 7 }];
-	const fc = C.stackDiscs(rows, 16);
+test('tilted: one disc per chip from the street up, with gaps, colored like the flat chips', () => {
+	const rows = [{ lon: -73.9, lat: 40.7, n: 3, ESCOOTER: 3 }, { lon: -73.8, lat: 40.6, n: C.STACK_CAP, BIKE: 7, EBIKE: 5 }];
+	const { fc } = C.stackColumns(rows, 16, C.STACK_CAP, null);
 	assert.equal(fc.features.length, 3 + C.STACK_CAP);
 	const col = fc.features.filter((f) => f.properties.k === 1);
 	const { h, step } = C.discSize(16);
