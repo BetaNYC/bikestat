@@ -3,7 +3,7 @@
 // From SLAM's site/playwright.config.js.
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 4173;
+const PORT = Number(process.env.PORT ?? 4173);
 
 export default defineConfig({
 	testDir: 'e2e',
@@ -16,7 +16,12 @@ export default defineConfig({
 		{ name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
 		{ name: 'phone', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
 		// an upright tablet gets the desktop layout with a map as narrow as a phone's
-		{ name: 'tablet', grep: /map credit/, use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 } } }
+		{ name: 'tablet', grep: /map credit/, use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 } } },
+		// the other two browser engines: ALL_BROWSERS=1 npm run test:a11y (npx playwright install firefox webkit)
+		...(process.env.ALL_BROWSERS ? [
+			{ name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+			{ name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } }
+		] : [])
 	],
 	webServer: {
 		command: `npm run preview -- --host 127.0.0.1 --port ${PORT} --strictPort`,

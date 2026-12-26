@@ -33,6 +33,8 @@ test('point in shape: holes are outside, many parts count, no shape is never a y
 	assert.equal(featureAt(1, 1, shapes).id, 'b');
 	assert.equal(featureAt(5, 5, shapes), null);
 	assert.equal(featureAt(5, 5, null), null);
+	const whole = { type: 'Feature', properties: {}, geometry: donut };
+	assert.deepEqual([inShape(1, 1, whole), inShape(5, 5, whole), inShape(1, 1, { type: 'Feature', geometry: null })], [true, false, false], 'a whole feature works too');
 	assert.deepEqual(boxOf([[1, 5], [-2, 3], [0, 9]]), [[-2, 3], [1, 9]]);
 });
 
@@ -51,6 +53,18 @@ test('near me: asks for one fresh reading, and says why it failed', async () => 
 	assert.deepEqual([20, 40, 304, 400].map((m) => [isRough({ m }), canCount({ m })]), [[false, true], [true, true], [true, true], [true, false]]);
 	assert.equal(crosses({ lon: 0.0001, lat: 1, m: 5 }, 1000, donut), true);
 	assert.equal(crosses({ lon: 1, lat: 1, m: 5 }, 1000, donut), false);
+});
+
+test('near a district line: a small hole or a thin gap counts, and so does any side', () => {
+	const at = { lon: -74, lat: 40.7, m: 5 }, box = (x, y, w, h = w) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
+	const big = box(-74.01, 40.69, 0.02);
+	assert.equal(crosses(at, 1000, { type: 'Polygon', coordinates: [big] }), false);
+	assert.equal(crosses(at, 1000, { type: 'Polygon', coordinates: [big, box(-73.999, 40.701, 0.0005)] }), true, 'a hole inside the circle');
+	assert.equal(crosses(at, 1000, { type: 'Polygon', coordinates: [big, box(-74.005, 40.70201, 0.01, 0.00001)] }), true, 'a crack one meter wide, with its corners far off');
+	assert.equal(crosses(at, 1000, { type: 'Polygon', coordinates: [box(-74.0036, 40.69, 0.02)] }), true, '304 m to the west');
+	assert.equal(crosses(at, 1000, { type: 'Polygon', coordinates: [box(-74.00365, 40.69, 0.02)] }), false, '308 m');
+	assert.equal(crosses(at, 1000, { type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[box(1, 1, 1)], [big]] } }), false);
+	assert.equal(crosses(at, 1000, null), true);
 });
 
 test('private spots: a link within a kilometer of any of them is held back, for the whole visit', () => {

@@ -28,6 +28,11 @@ class Packed(unittest.TestCase):
                 with self.assertRaises(OverflowError, msg=f"{type_} {n}"):
                     pack({}, [("a", type_, [n], *how)])
 
+    def test_a_number_too_big_for_f32_stops_the_build(self):
+        with self.assertRaises(OverflowError):
+            pack({}, [("a", "f32", [1.5, 1e40])])
+        pack({}, [("a", "f64", [1e40]), ("b", "f32", [3e38])])
+
     def test_mistakes_are_named(self):
         for columns in ([("a", "f32", [1.0], "differences")], [("a", "u8", [1], "delta")], [("a", "u8", []), ("a", "u8", [])]):
             with self.assertRaises(ValueError):

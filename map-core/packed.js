@@ -4,7 +4,7 @@
 //   0..4   "BMC1"
 //   4..8   length of the notes (uint32; every number in the file is little-endian)
 //   8..    the notes, JSON: { meta, columns: [[name, type, how many, 1 if saved as differences], ...] }
-//   then   each column in turn, starting at a multiple of 8
+//   then   each column in turn, starting at a multiple of 8, and nothing after the last
 
 const TYPES = { u8: Uint8Array, i8: Int8Array, u16: Uint16Array, i16: Int16Array, u32: Uint32Array, i32: Int32Array, f32: Float32Array, f64: Float64Array };
 const pad = (/** @type {number} */ n) => Math.ceil(n / 8) * 8;
@@ -15,7 +15,7 @@ const pad = (/** @type {number} */ n) => Math.ceil(n / 8) * 8;
  */
 export function unpack(bytes) {
 	if (bytes.length < 8 || String.fromCharCode(...bytes.subarray(0, 4)) !== 'BMC1') throw new Error('not a packed data file');
-	if (bytes.byteOffset % 8) bytes = bytes.slice(); // number lists must start at a multiple of 8 in memory
+	if (bytes.byteOffset % 8) bytes = new Uint8Array(bytes); // number lists must start at a multiple of 8 in memory
 	const notes = 8 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true);
 	if (notes > bytes.length) throw new Error('the packed data file is cut short');
 	const { meta, columns } = JSON.parse(new TextDecoder().decode(bytes.subarray(8, notes)));
@@ -34,5 +34,6 @@ export function unpack(bytes) {
 		out[name] = list;
 		at = pad(at + n * Type.BYTES_PER_ELEMENT);
 	}
+	if (at !== bytes.length) throw new Error('the packed data file is damaged: its columns do not add up to its length');
 	return { meta, columns: out };
 }

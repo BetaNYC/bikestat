@@ -24,7 +24,8 @@ function fakeMap() {
 		getProgramParameter: () => true
 	};
 	const gl = new Proxy(special, { get: (t, k) => t[k] ?? (/^delete/.test(k) ? () => drawn.deleted++ : () => ({})) });
-	const map = { triggerRepaint() {}, getZoom: () => 0, getCanvas: () => ({ clientWidth: 1000, clientHeight: 1000 }) };
+	const map = { triggerRepaint() {}, getZoom: () => 0, getCanvas: () => ({ clientWidth: 1000, clientHeight: 1000 }), on() {}, off() {},
+		getContainer: () => new EventTarget(), getLayoutProperty: () => map.visibility, visibility: undefined };
 	// Straight down on a flat world, 1 across = the whole screen; height goes up the screen.
 	const mainMatrix = new Float64Array([2, 0, 0, 0, 0, -2, 0, 0, 0, 2, 0, 0, -1, 1, 0, 1]);
 	return { gl, map, drawn, args: { defaultProjectionData: { mainMatrix } } };
@@ -46,9 +47,17 @@ test('columns: every disk is drawn, found under a finger, and a new set replaces
 	assert.deepEqual(foot.map(Math.round), [500, 500, 1]);
 	assert.deepEqual(top.map(Math.round), [500, 400, 1]);
 	assert.equal(layer.hit(504, 450, 0), a);
-	assert.equal(layer.hit(510, 450, 0), null);
+	assert.equal(layer.hit(510, 450), null, 'no slop unless asked for');
+	assert.equal(layer.hit(504, 450), a);
 	assert.equal(layer.hit(510, 450, 8), a, 'a finger may be a little off');
 	assert.equal(layer.hit(750, 450, 0), b);
+	map.visibility = 'none';
+	assert.deepEqual([layer.hit(500, 450, 8), layer.ends(a)], [null, null], 'hidden');
+	map.visibility = 'visible';
+	const none = { lon: -90, lat: 0, n: 0, runs: [[0, 0]] };
+	layer.set([none]);
+	layer.render(gl, args);
+	assert.deepEqual([layer.hit(250, 500, 8), layer.ends(none)], [null, null], 'a column with no disks is not there');
 	layer.set([b]);
 	assert.equal(layer.hit(750, 450, 0), null, 'no answer from the frame before');
 	layer.render(gl, args);
@@ -59,7 +68,7 @@ test('columns: every disk is drawn, found under a finger, and a new set replaces
 	layer.render(gl, args);
 	assert.deepEqual([drawn.pieces, layer.most, layer.hit(750, 450, 50)], [null, 0, null]);
 	layer.onRemove();
-	assert.equal(drawn.deleted, 4);
+	assert.equal(drawn.deleted, 6, 'two shaders, the program, the shape and two buffers');
 	layer.set([a]); // off the map: kept for when it comes back
 	layer.onAdd(map, gl);
 	layer.render(gl, args);
@@ -89,6 +98,7 @@ test('a pile keeps its mix: one chip each up to the cap, then shared out, never 
 	const count = (l) => kinds.map((k) => l.filter((x) => x === k).length);
 	assert.deepEqual(count(mixChips({ a: 1003, b: 43, c: 28, d: 26, e: 3 }, kinds, 12)), [8, 1, 1, 1, 1]);
 	assert.deepEqual(count(mixChips({ a: 50, b: 50 }, kinds, 12)), [6, 6, 0, 0, 0]);
+	assert.deepEqual(count(mixChips({ a: 50, b: 30, c: 20 }, kinds, 12)), [6, 4, 2, 0, 0], 'the spare chip goes to the biggest part left over');
 	for (let i = 0; i < 500; i++) {
 		const c = Object.fromEntries(kinds.map((k, j) => [k, (i * 37 * (j + 1)) % (7 * j + 11)]));
 		const n = Object.values(c).reduce((x, y) => x + y, 0);

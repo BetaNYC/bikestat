@@ -2,8 +2,10 @@
 
 /** @typedef {{done: number, total: number}} Progress bytes so far, and in all; total is 0 when nobody knows it */
 /**
- * @typedef {{as?: 'json' | 'text' | 'bytes' | ((bytes: Uint8Array) => any), size?: number, onProgress?: (p: Progress) => void, init?: RequestInit}} How
- * as: how to read the file, or your own reader, such as unpack from packed.js. What it gives back is what is kept.
+ * @typedef {{as?: 'json' | 'text' | 'bytes' | ((bytes: Uint8Array) => any), size?: number, onProgress?: (p: Progress) => void, signal?: AbortSignal | null, init?: RequestInit}} How
+ * as: how to read the file, or your own reader, such as unpack from packed.js. What it gives back is what is kept, for
+ * this file and this reader: give the same function each time, not a new one.
+ * signal: stop waiting. The request itself stops when nobody else waits for the file.
  * size: bytes before gzip, if you know it. Browsers hide the true size of a gzipped file, so without it there may be no total.
  */
 
@@ -16,6 +18,14 @@ const READ = {
 const AGAIN = [408, 429, 500, 502, 503, 504];
 /** The longest a server may ask us to wait before we give up and let the person decide, in ms. */
 const LONGEST_WAIT = 10_000;
+
+/** The seconds a server asks us to wait, from its Retry-After: a number or a date. Null when it does not say. @param {Headers} headers */
+export function retryAfter(headers) {
+	const text = headers.get('Retry-After')?.trim();
+	if (!text) return null;
+	const seconds = /^\d+$/.test(text) ? Number(text) : Math.ceil((Date.parse(text) - Date.now()) / 1000);
+	return Number.isNaN(seconds) ? null : Math.max(0, seconds);
+}
 
 /** What a failed load throws. `url` says which file; `status` is the server's answer, or 0 for no answer. */
 export class LoadError extends Error {
@@ -35,12 +45,15 @@ export class LoadError extends Error {
  * quietMs: give up on a try when nothing has come for this long. fetch and wait are there for tests.
  */
 export function createLoader({ fetch: get = (...a) => globalThis.fetch(...a), tries = 3, quietMs = 20_000, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
-	/** @type {Map<string, {file: Promise<any>, tell: Set<(p: Progress) => void>}>} */
+	/** By address, then by reader. @type {Map<string, Map<How['as'], Entry>>} */
 	const files = new Map();
+	/** @typedef {{file: Promise<any>, tell: Set<(p: Progress) => void>, waiting: number, stop: AbortController, done: boolean}} Entry */
 
-	/** One try. @param {string} url @param {How} how @param {(p: Progress) => void} tell @returns {Promise<Uint8Array>} */
-	async function once(url, { size = 0, init }, tell) {
+	/** One try. @param {string} url @param {How} how @param {(p: Progress) => void} tell @param {AbortSignal} left everyone stopped waiting @returns {Promise<Uint8Array>} */
+	async function once(url, { size = 0, init }, tell, left) {
 		const stop = new AbortController();
+		const leave = () => stop.abort(left.reason);
+		left.addEventListener('abort', leave);
 		/** @type {ReturnType<typeof setTimeout> | undefined} */
 		let timer;
 		const alive = () => {
@@ -51,7 +64,7 @@ export function createLoader({ fetch: get = (...a) => globalThis.fetch(...a), tr
 			alive();
 			const res = await get(url, { ...init, signal: stop.signal });
 			if (!res.ok) {
-				const after = Number(res.headers.get('Retry-After')) * 1000 || 0;
+				const after = (retryAfter(res.headers) ?? 0) * 1000;
 				res.body?.cancel().catch(() => {});
 				throw Object.assign(new LoadError(url, res.status), { after });
 			}
@@ -81,17 +94,20 @@ export function createLoader({ fetch: get = (...a) => globalThis.fetch(...a), tr
 			return bytes;
 		} finally {
 			clearTimeout(timer);
+			left.removeEventListener('abort', leave);
 		}
 	}
 
-	/** @param {string} url @param {How} how @param {(p: Progress) => void} tell */
-	async function fetchFile(url, how, tell) {
+	/** @param {string} url @param {How} how @param {(p: Progress) => void} tell @param {AbortSignal} left */
+	async function fetchFile(url, how, tell, left) {
 		for (let n = 1; ; n++) {
 			/** @type {Uint8Array} */
 			let bytes;
 			try {
-				bytes = await once(url, how, tell);
+				left.throwIfAborted();
+				bytes = await once(url, how, tell, left);
 			} catch (e) {
+				if (left.aborted) throw left.reason;
 				const status = e instanceof LoadError ? e.status : 0;
 				const pause = Math.max(/** @type {any} */ (e)?.after ?? 0, 500 * 3 ** (n - 1));
 				if (n >= tries || (status && !AGAIN.includes(status)) || pause > LONGEST_WAIT) throw e instanceof LoadError ? e : new LoadError(url, 0, e);
@@ -109,16 +125,38 @@ export function createLoader({ fetch: get = (...a) => globalThis.fetch(...a), tr
 
 	/** Load one file, or get the one already here. @param {string} url @param {How} [how] @returns {Promise<any>} */
 	function load(url, how = {}) {
-		let f = files.get(url);
+		const { as = 'json', onProgress, signal = how.init?.signal } = how;
+		if (signal?.aborted) return Promise.reject(signal.reason);
+		const kept = files.get(url) ?? new Map();
+		files.set(url, kept);
+		/** @type {Entry} */
+		let f = kept.get(as);
 		if (!f) {
 			/** @type {Set<(p: Progress) => void>} */
 			const tell = new Set();
-			f = { tell, file: fetchFile(url, how, (p) => tell.forEach((t) => t(p))) };
-			files.set(url, f);
-			f.file.then(() => tell.clear(), () => files.delete(url));
+			const stop = new AbortController();
+			f = { tell, stop, waiting: 0, done: false, file: fetchFile(url, how, (p) => tell.forEach((t) => t(p)), stop.signal) };
+			kept.set(as, f);
+			const mine = f;
+			f.file.then(() => { mine.done = true; tell.clear(); }, () => { if (kept.get(as) === mine) kept.delete(as); });
 		}
-		if (how.onProgress) f.tell.add(how.onProgress);
-		return f.file;
+		if (f.done) return f.file;
+		const mine = f;
+		mine.waiting++;
+		if (onProgress) mine.tell.add(onProgress);
+		if (!signal) return mine.file;
+		return new Promise((ok, no) => {
+			const leave = () => {
+				if (onProgress) mine.tell.delete(onProgress);
+				if (--mine.waiting === 0 && !mine.done) {
+					if (kept.get(as) === mine) kept.delete(as); // a later ask starts again
+					mine.stop.abort(signal.reason);
+				}
+				no(signal.reason);
+			};
+			signal.addEventListener('abort', leave, { once: true });
+			mine.file.then(ok, no).finally(() => signal.removeEventListener('abort', leave));
+		});
 	}
 
 	/**
@@ -127,7 +165,8 @@ export function createLoader({ fetch: get = (...a) => globalThis.fetch(...a), tr
 	 */
 	function loadAll(list, onProgress = () => {}) {
 		const each = list.map((f) => ({ done: 0, total: f.size ?? 0, here: false }));
-		const say = () => onProgress({ done: each.reduce((n, p) => n + p.done, 0), total: each.every((p) => p.total || p.here) ? each.reduce((n, p) => n + p.total, 0) : 0 });
+		let over = false; // one file failed: the others may still finish, but there is nothing left to say
+		const say = () => over || onProgress({ done: each.reduce((n, p) => n + p.done, 0), total: each.every((p) => p.total || p.here) ? each.reduce((n, p) => n + p.total, 0) : 0 });
 		return Promise.all(
 			list.map(({ url, ...how }, i) =>
 				load(url, { ...how, onProgress: (p) => { each[i] = { ...p, here: false }; say(); } }).then((file) => {
@@ -137,7 +176,10 @@ export function createLoader({ fetch: get = (...a) => globalThis.fetch(...a), tr
 					return file;
 				})
 			)
-		);
+		).catch((e) => {
+			over = true;
+			throw e;
+		});
 	}
 
 	return { load, loadAll };
