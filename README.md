@@ -224,7 +224,8 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
   never downloaded. Every other field NYPD publishes is kept, except Socrata's map-point column
   (`latitude` and `longitude` hold the same point). A field added later is not downloaded until somebody
   has read what is in it (`COLUMNS` in `pipeline/fetch_summons.py`).
-- Where a summons is in both datasets, kept it once (the year-to-date copy).
+- Took each year whole from one place: the historic dataset if it has that year, else the year-to-date
+  one, else our last copy of it (`choose_years` in `pipeline/build.py`). They are never mixed.
 - Placed each point in the release 26c districts: inside a district first, then on its line; on a
   tie, the lowest `cartodb_id`. A borough is the borough of that community district.
 - Summonses with no usable location are counted but not mapped.
