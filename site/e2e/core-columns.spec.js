@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }, info) => {
 			const top = Math.max(b[0], b[1], b[2]);
 			return top < 20 ? -1 : [b[0], b[1], b[2]].indexOf(top);
 		};
-		Object.assign(window, { map, layer, spot, frame, seen });
+		Object.assign(window, { core, map, layer, spot, frame, seen });
 	});
 });
 
@@ -83,6 +83,102 @@ test('the disks: a dark seam between them, a brighter lid, a shaded side', async
 	expect(dips).toBeGreaterThanOrEqual(8); // a seam under each disk but the last, give or take one lost between pixels
 	expect(Math.max(...side.slice(-3))).toBe(255); // the lid
 	expect(Math.min(...side)).toBeGreaterThan(100);
+});
+
+test('several column layers come back in their own places, whichever was made first', async ({ page }) => {
+	const r = await page.evaluate(async () => {
+		map.removeLayer('cols');
+		const make = (id) => core.columnLayer({ id, colors: ['#ff0000'], size: (n, h) => core.diskSize(n, h, 1) });
+		map.addLayer(make('red'), 'over');
+		map.addLayer(make('green'), 'over');
+		map.addLayer(make('blue'), 'red'); // made last, lowest
+		map.addLayer(make('top'));
+		const ext = map.getCanvas().getContext('webgl2').getExtension('WEBGL_lose_context'), orders = [map.getLayersOrder()];
+		for (let i = 0; i < 2; i++) {
+			const lost = map.once('webglcontextlost');
+			ext.loseContext();
+			await lost;
+			await new Promise((ok) => setTimeout(ok, 100));
+			const back = map.once('webglcontextrestored');
+			ext.restoreContext();
+			await back;
+			await map.once('idle');
+			orders.push(map.getLayersOrder());
+		}
+		return orders;
+	});
+	const order = ['under', 'blue', 'red', 'green', 'over', 'top'];
+	expect(r).toEqual([order, order, order]);
+});
+
+test('a new style drops the columns: no answers, nothing left behind, and they can be added again', async ({ page }) => {
+	const r = await page.evaluate(async () => {
+		const gl = map.getCanvas().getContext('webgl2'), box = map.getContainer();
+		const held = new Set(); // what our layer holds on the graphics card, and its listeners on the page
+		for (const [make, drop] of [['createProgram', 'deleteProgram'], ['createBuffer', 'deleteBuffer'], ['createVertexArray', 'deleteVertexArray']]) {
+			const [m, d] = [gl[make], gl[drop]];
+			gl[make] = function () { const x = m.call(this); if (new Error().stack.includes('columns.js')) held.add(x); return x; };
+			gl[drop] = function (x) { held.delete(x); d.call(this, x); };
+		}
+		let listeners = 0;
+		const [on, off] = [box.addEventListener, box.removeEventListener];
+		box.addEventListener = function (type, ...a) { if (type === 'webglcontextlost') listeners++; on.call(this, type, ...a); };
+		box.removeEventListener = function (type, ...a) { if (type === 'webglcontextlost') listeners--; off.call(this, type, ...a); };
+		map.removeLayer('cols');
+		listeners = 0;
+		const one = core.columnLayer({ id: 'cols', colors: ['#ff0000'], size: (n, h) => core.diskSize(n, h, 1) }), c = spot(400, 300, 10, 0);
+		one.set([c]);
+		const style = () => ({ version: 8, sources: {}, layers: [{ id: 'under', type: 'background', paint: { 'background-color': '#000' } }] });
+		const state = () => [!!one.hit(400.5, 290.5), !!one.ends(c), held.size, listeners];
+		const said = {};
+		map.addLayer(one);
+		await frame();
+		said.first = state();
+		map.setStyle(style(), { diff: false });
+		said.atOnce = state().slice(0, 2);
+		await map.once('idle');
+		said.gone = state();
+		map.addLayer(one);
+		await frame();
+		said.again = state();
+		map.setStyle(style(), { diff: false });
+		map.once('style.load', () => map.addLayer(one)); // as a page does
+		await map.once('idle');
+		await frame();
+		said.sameTick = [...state(), seen(400, 290)];
+		map.setStyle(style(), { diff: false });
+		await map.once('style.load');
+		map.addLayer({ ...one, id: 'cols', onAdd() {}, render() {}, onRemove() {} }); // another layer with the same name
+		await frame();
+		said.other = state();
+		map.removeLayer('cols');
+		map.addLayer(one);
+		await frame();
+		map.remove();
+		said.noMap = state().slice(0, 2).concat(listeners);
+		return said;
+	});
+	expect(r).toEqual({
+		first: [true, true, 4, 1], atOnce: [false, false], gone: [false, false, 0, 0], again: [true, true, 4, 1],
+		sameTick: [true, true, 4, 1, 0], other: [false, false, 0, 0], noMap: [false, false, 0]
+	});
+});
+
+test('hidden, moved and shown again: no answer from the old view', async ({ page }) => {
+	const r = await page.evaluate(async () => {
+		layer.set([spot(400, 300, 10, 2)]);
+		await frame();
+		const before = layer.hit(400.5, 290.5)?.color;
+		map.setLayoutProperty('cols', 'visibility', 'none');
+		await frame();
+		map.panBy([200, 0], { duration: 0 });
+		await frame();
+		map.setLayoutProperty('cols', 'visibility', 'visible');
+		const early = layer.hit(400.5, 290.5);
+		await frame();
+		return { before, early, old: layer.hit(400.5, 290.5), now: layer.hit(200.5, 290.5)?.color };
+	});
+	expect(r).toEqual({ before: 2, early: null, old: null, now: 2 });
 });
 
 test('the columns come back after the graphics card is lost, in place, seen or hidden as before', async ({ page }) => {
