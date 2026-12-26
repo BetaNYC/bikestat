@@ -20,7 +20,7 @@ export function readLines(bytes) {
 		return {
 			type: 'Feature',
 			properties: { i, facilitycl: value(meta.facilitycl, facilitycl, i), ...(way && { grnwy: way }) },
-			geometry: many ? { type: 'MultiLineString', coordinates: Array.from({ length: many }, line) } : { type: 'LineString', coordinates: line() }
+			geometry: many ? { type: 'MultiLineString', coordinates: Array.from({ length: many - 1 }, line) } : { type: 'LineString', coordinates: line() }
 		};
 	});
 	return { type: 'FeatureCollection', features };

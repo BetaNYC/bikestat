@@ -13,9 +13,8 @@ export function dataFiles(base, { load, loadAll } = createLoader()) {
 	const file = (/** @type {string} */ path) => ({ url: base + path, size: sizes[path] });
 	const json = (/** @type {string} */ path) => load(base + path);
 	return {
-		/** meta.json: dates, codes, sources, and the size of every other file. Always checked with the server, so a
-		 * page never reads new files by an old list. */
-		meta: () => load(`${base}meta.json`, { init: { cache: 'no-cache' } }).then((m) => { sizes = m.bytes ?? {}; return m; }),
+		/** meta.json: dates, codes, sources, and the size of every other file. */
+		meta: () => json('meta.json').then((m) => { sizes = m.bytes ?? {}; return m; }),
 		/** The summonses of the years a filter covers. @param {any} p @param {number[]} have @param {(p: import('../../../../map-core/load.js').Progress) => void} [onProgress] */
 		summons: (p, have, onProgress) => loadAll(yearsBetween(p.startDate, p.endDate, have).map((y) => ({ ...file(`packed/summons-${y}.bin`), as: readYear })), onProgress),
 		/** @param {any} p @param {number[]} have the year files for a CSV download */

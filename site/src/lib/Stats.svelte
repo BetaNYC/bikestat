@@ -37,7 +37,7 @@
 	const W = 300, H = 90;
 </script>
 
-<div class="stats">
+<div class="stats" aria-busy={!!loading}>
 	<p class="lede" tabindex="-1"><!-- never the old total next to the new place and dates -->
 		{#if loading}<strong class="wait">{loading}</strong>{:else}<strong class="big">{fmt(s.totals.n)}</strong> summonses{/if}
 		<span class="sub">{place} · {monthSpan(f.startDate, f.endDate)}</span></p>
@@ -124,6 +124,7 @@
 </div>
 
 <style>
+	.stats[aria-busy='true'] :is(.bars, .months) { opacity: .4; } /* still the numbers from before */
 	.stats { display: flex; flex-direction: column; gap: var(--nys-space-100); }
 	.lede { margin: 0; display: flex; flex-direction: column; }
 	.big { font: 700 2rem/1.1 var(--nys-font-family-display); color: var(--nys-color-theme-strong); }

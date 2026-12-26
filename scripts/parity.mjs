@@ -23,7 +23,7 @@ const csv = Object.fromEntries(meta.years.map((y) => [y, readFileSync(`${DATA}su
 const ids = Object.fromEntries(GEOS.slice(1).map((g) => [g, JSON.parse(readFileSync(`${DATA}boundaries/${g}.geojson`, 'utf8')).features.map((f) => f.properties.identifier)]));
 const months = meta.years.flatMap((y) => Array.from({ length: 12 }, (_, m) => `${y}-${String(m + 1).padStart(2, '0')}`)).filter((m) => m >= meta.min_month && m <= meta.max_month);
 
-const jobs = Array.from({ length: mixes }, (_, i) => {
+const makeJob = (_, i) => {
 	const [startDate, endDate] = [one(months), one(months)].sort();
 	const geo = one(GEOS), c = one(meta.codes);
 	const p = {
@@ -45,9 +45,11 @@ const jobs = Array.from({ length: mixes }, (_, i) => {
 			dplaces: `SELECT list(DISTINCT community_board) AS community_board, list(DISTINCT city_council) AS city_council, list(DISTINCT nypd_precinct) AS nypd_precinct, list(DISTINCT neighborhood) AS neighborhood FROM summons WHERE ${Q.where(p)} AND lat5 = ${at.lat5} AND lon5 = ${at.lon5}`,
 			...(i % 20 ? {} : { csv: Q.downloadSQL(p) }) }
 	};
-});
+};
 
-const run = spawnSync('uv', ['run', '-q', '--no-project', '--with', 'duckdb>=1.1,<3', 'python', '-c', `
+/** The old way, in DuckDB. */
+function runSQL(jobs) {
+	const run = spawnSync('uv', ['run', '-q', '--no-project', '--with', 'duckdb>=1.1,<3', 'python', '-c', `
 import json, sys, duckdb
 con = duckdb.connect()
 con.execute(f"CREATE TABLE summons AS SELECT * FROM read_parquet('{sys.argv[1]}summons/*.parquet')")
@@ -59,7 +61,9 @@ for line in sys.stdin:
         out[k] = [dict(zip(cols, row)) for row in r.fetchall()]
     print(json.dumps(out))
 `, DATA], { input: jobs.map((j) => JSON.stringify(j.sql)).join('\n'), encoding: 'utf8', maxBuffer: 4e9 });
-if (run.status !== 0) throw new Error(run.stderr);
+	if (run.status !== 0) throw new Error(run.stderr);
+	return run.stdout.trim().split('\n').map((l) => JSON.parse(l));
+}
 
 const text = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const sorted = (rows, key) => [...rows].sort((a, b) => b.n - a.n || text(key(a), key(b)));
@@ -74,25 +78,28 @@ const same = (what, job, a, b) => {
 	checks[what] = (checks[what] ?? 0) + 1;
 	if (JSON.stringify(a) !== JSON.stringify(b)) wrong.push({ what, p: job.p, new: JSON.stringify(a).slice(0, 300), old: JSON.stringify(b).slice(0, 300) });
 };
-run.stdout.trim().split('\n').map((l) => JSON.parse(l)).forEach((old, i) => {
-	const job = jobs[i], now = job.new, d = now.detail;
-	same('total', job, now.totals, old.totals[0]);
-	same('by vehicle type', job, now.cats, sorted(old.cats, (r) => r.k));
-	same('top codes', job, codes(now.codes, 10), codes(old.codes, 10));
-	same('by year', job, now.years, old.years);
-	same('by month', job, now.months, old.months);
-	same('commands', job, now.commands, old.commands);
-	same('grid cells', job, cells(now.grid), cells(old.grid));
-	same('biggest cell', job, now.max, old.max[0].max ?? 0);
-	same('points in view', job, perPoint(now.points), perPoint(old.points));
-	same('chips in view', job, { points: now.points.length, chips: now.points.reduce((n, r) => n + Math.min(r.n, 12), 0) }, old.chips[0]);
-	same('card: vehicles', job, d.cats, sorted(old.dcats, (r) => r.k));
-	same('card: codes', job, codes(d.codes, 8), codes(old.dcodes, 8));
-	if (d.n) same('card: dates and count', job, [d.first, d.last, d.n], [old.span[0].first, old.span[0].last, old.span[0].n]);
-	// one point can have summonses on both sides of a line: any of its districts is right
-	for (const k of ['community_board', 'city_council', 'nypd_precinct', 'neighborhood']) same('card: districts', job, true, d[k] === null ? !old.dplaces[0][k]?.some((v) => v !== null) : old.dplaces[0][k].includes(d[k]));
-	if (now.csv) same('CSV lines', job, now.csv, old.csv.map(line));
-});
+for (let left = mixes; left > 0; left -= 100) {
+	const jobs = Array.from({ length: Math.min(100, left) }, makeJob);
+	runSQL(jobs).forEach((old, i) => {
+		const job = jobs[i], now = job.new, d = now.detail;
+		same('total', job, now.totals, old.totals[0]);
+		same('by vehicle type', job, now.cats, sorted(old.cats, (r) => r.k));
+		same('top codes', job, codes(now.codes, 10), codes(old.codes, 10));
+		same('by year', job, now.years, old.years);
+		same('by month', job, now.months, old.months);
+		same('commands', job, now.commands, old.commands);
+		same('grid cells', job, cells(now.grid), cells(old.grid));
+		same('biggest cell', job, now.max, old.max[0].max ?? 0);
+		same('points in view', job, perPoint(now.points), perPoint(old.points));
+		same('chips in view', job, { points: now.points.length, chips: now.points.reduce((n, r) => n + Math.min(r.n, 12), 0) }, old.chips[0]);
+		same('card: vehicles', job, d.cats, sorted(old.dcats, (r) => r.k));
+		same('card: codes', job, codes(d.codes, 8), codes(old.dcodes, 8));
+		if (d.n) same('card: dates and count', job, [d.first, d.last, d.n], [old.span[0].first, old.span[0].last, old.span[0].n]);
+		// one point can have summonses on both sides of a line: any of its districts is right
+		for (const k of ['community_board', 'city_council', 'nypd_precinct', 'neighborhood']) same('card: districts', job, true, d[k] === null ? !old.dplaces[0][k]?.some((v) => v !== null) : old.dplaces[0][k].includes(d[k]));
+		if (now.csv) same('CSV lines', job, now.csv, old.csv.map(line));
+	});
+}
 console.log(`${mixes} random mixes, ${Object.values(checks).reduce((a, b) => a + b, 0)} comparisons, ${wrong.length} different`);
 console.log(checks);
 if (wrong.length) { console.log(wrong.slice(0, 5)); process.exitCode = 1; }

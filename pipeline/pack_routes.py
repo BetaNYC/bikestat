@@ -43,7 +43,7 @@ def pack_routes(features: list[dict], fields: list[str]) -> tuple[bytes, bytes]:
         if not many and g["type"] != "LineString":
             raise SystemExit(f"a bike route is a {g['type']}, not a line")
         lines = g["coordinates"] if many else [g["coordinates"]]
-        parts.append(len(lines) if many else 0)  # 0 = one line
+        parts.append(len(lines) + 1 if many else 0)  # a few of the City's shapes have no parts at all
         for line in lines:
             xs, ys = ([round(p[i] * SCALE) for p in line] for i in (0, 1))
             points.append(len(line))
@@ -53,7 +53,8 @@ def pack_routes(features: list[dict], fields: list[str]) -> tuple[bytes, bytes]:
             dy += [b - a for a, b in zip(ys, ys[1:])]
     lists, drawn = words(features, DRAWN)
     lines_file = pack(lists, [
-        ("parts", small(parts), parts), ("points", small(points), points),  # points in each part
+        ("parts", small(parts), parts),                                     # 0 = one line; else its parts + 1
+        ("points", small(points), points),                                  # points in each part
         ("x0", "i32", x0), ("y0", "i32", y0),                               # where each part starts
         ("dx", "i16", dx), ("dy", "i16", dy), *drawn])                      # steps to its other points
     lists, rest = words(features, [f for f in fields if f not in DRAWN])

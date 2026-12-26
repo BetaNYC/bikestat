@@ -29,7 +29,7 @@ def main(site: pathlib.Path) -> None:
     for f in (site / "boundaries").glob("*.geojson"):
         doc = json.loads(f.read_text())
         for x in doc["features"]:
-            x["geometry"] = build.round_geom(x["geometry"])
+            x["geometry"] = build.round_geom(x["geometry"], 6)
         f.write_text(json.dumps(doc, separators=(",", ":")))
     meta = json.loads((site / "meta.json").read_text())
     meta["bytes"] = build.file_sizes(site)

@@ -7,6 +7,7 @@ uses small real samples of the two summons datasets (pipeline/tests/fixtures, pl
 downloaded) and the committed 26c boundaries; DuckDB loads its spatial extension.
 """
 import json
+import os
 import pathlib
 import shutil
 import sys
@@ -242,17 +243,15 @@ class BuildSummonsTest(unittest.TestCase):
         cols = {r[0] for r in self.con.execute(f"DESCRIBE SELECT * FROM read_parquet({[str(f) for f in files]})").fetchall()}
         self.assertFalse(cols & {"reg_plate_num", "reg_state_cd"})
         self.assertTrue({"city_council", "nypd_precinct", "community_board", "lat5", "lon5"} <= cols)
-        # BKS1 binary cube and lazy CSV are also emitted with no plate columns
-        bins = list((build.SITE / "summons").glob("*.bin"))
+        # one packed file and one CSV for each year, also with no plate columns
+        packed = sorted((build.SITE / "packed").glob("summons-*.bin"))
+        self.assertEqual([f.stem.removeprefix("summons-") for f in packed], [str(y) for y in self.meta["years"]])
+        self.assertTrue(all(f.read_bytes()[:4] == b"BMC1" for f in packed))
         csvs = list((build.SITE / "summons").glob("*.csv"))
-        self.assertEqual(len(bins), len(files))
         self.assertEqual(len(csvs), len(files))
-        for bf in bins:
-            self.assertEqual(bf.read_bytes()[:4], b"BKS1")
-        for cf in csvs:
-            hdr = cf.read_text().splitlines()[0]
-            self.assertNotIn("reg_plate_num", hdr)
-            self.assertNotIn("reg_state_cd", hdr)
+        for f in packed + csvs:
+            for plate in build.PLATES:
+                self.assertNotIn(plate.encode(), f.read_bytes())
 
     def test_known_point_lands_in_precinct_23(self):
         # evnt_key 318223798: 40.7849422, -73.94658891 (East 96th St area, Manhattan), issued by command 023.
@@ -285,6 +284,45 @@ class BuildSummonsTest(unittest.TestCase):
                 build.build_summons(self.con)
         finally:
             build.RAW = saved
+
+
+class PackedFilesTest(unittest.TestCase):
+    """The small files the map loads. The site's tests read the same samples (site/tests/data.test.mjs), so this
+    checks that Python still writes what JavaScript is tested on. To make them again after a change on purpose:
+    WRITE_SAMPLES=1 with the command at the top of this file."""
+
+    SAMPLES = HERE.parent.parent / "site/tests/fixtures/packed"
+
+    def same(self, name, data):
+        if os.environ.get("WRITE_SAMPLES"):
+            (self.SAMPLES / name).write_bytes(data)
+        self.assertEqual((self.SAMPLES / name).read_bytes(), data, name)
+
+    def test_routes(self):
+        features = json.loads((self.SAMPLES / "routes.geojson").read_text())["features"]
+        lines, words = build.pack_routes.pack_routes(features, build.ROUTE_PROPS)
+        self.same("routes.bin", lines)
+        self.same("route-words.bin", words)
+
+    def test_a_route_that_is_not_a_line_stops_the_build(self):
+        with self.assertRaises(SystemExit):
+            build.pack_routes.pack_routes([{"properties": {}, "geometry": {"type": "Point", "coordinates": [0, 0]}}], [])
+
+    def test_summonses(self):
+        con = build.duckdb.connect()
+        con.execute(f"""CREATE TABLE s AS SELECT *, month(violation_date) AS month FROM read_json('{self.SAMPLES / "summons.json"}',
+          columns={{evnt_key: 'VARCHAR', violation_date: 'DATE', chg_law_cd: 'VARCHAR', violation_code: 'VARCHAR', veh_category: 'VARCHAR',
+            rpt_owning_cmd: 'INTEGER', lat5: 'INTEGER', lon5: 'INTEGER', community_board: 'INTEGER', city_council: 'INTEGER',
+            assembly: 'INTEGER', senate: 'INTEGER', nypd_precinct: 'INTEGER', neighborhood: 'VARCHAR'}})""")
+        self.same("summons.bin", build.pack_summons.encode_year(con, "SELECT * FROM s", 2026))
+
+    def test_sizes_of_every_file_the_site_loads(self):
+        with tempfile.TemporaryDirectory() as t:
+            site = pathlib.Path(t)
+            for name, n in (("packed/a.bin", 3), ("summons/2026.csv", 5), ("summons/2026.parquet", 7), ("meta.json", 9)):
+                (site / name).parent.mkdir(exist_ok=True)
+                (site / name).write_bytes(b"x" * n)
+            self.assertEqual(build.file_sizes(site), {"packed/a.bin": 3, "summons/2026.csv": 5})
 
 
 class FetchCrashesTest(unittest.TestCase):

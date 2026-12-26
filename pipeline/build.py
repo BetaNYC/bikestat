@@ -250,7 +250,7 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
 
 def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
     """Outlines for the map, dissolved by identifier, simplified for drawing (as Crash Mapper) to about
-    10 m, with coordinates rounded to 5 decimals (about 1 m), so the files stay small."""
+    10 m, with coordinates rounded to 6 decimals (about 10 cm), so the files stay small."""
     bdir = SITE / "boundaries"
     bdir.mkdir(parents=True, exist_ok=True)
     for key, (tbl, _) in BOUNDARIES.items():
@@ -258,7 +258,7 @@ def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
           WITH u AS (SELECT CAST(identifier AS VARCHAR) AS id, ST_Union_Agg(geom) AS g FROM {tbl} GROUP BY 1)
           SELECT id, ST_AsGeoJSON(ST_SimplifyPreserveTopology(g, 0.0001)) FROM u ORDER BY 1""").fetchall()
         fc = {"type": "FeatureCollection", "features": [
-            {"type": "Feature", "properties": {"identifier": i}, "geometry": round_geom(json.loads(g))} for i, g in rows]}
+            {"type": "Feature", "properties": {"identifier": i}, "geometry": round_geom(json.loads(g), 6)} for i, g in rows]}
         (bdir / f"{key}.geojson").write_text(json.dumps(fc, separators=(",", ":")))
     # Boroughs: the community districts by their first digit (101 -> 1, Manhattan), so a borough on
     # this map is exactly the community districts in it (data/summons.js).
@@ -267,7 +267,7 @@ def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
                  FROM nyc_community_board GROUP BY 1)
       SELECT id, ST_AsGeoJSON(ST_SimplifyPreserveTopology(g, 0.0001)) FROM u ORDER BY 1""").fetchall()
     fc = {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "properties": {"identifier": i}, "geometry": round_geom(json.loads(g))} for i, g in rows]}
+        {"type": "Feature", "properties": {"identifier": i}, "geometry": round_geom(json.loads(g), 6)} for i, g in rows]}
     (bdir / "borough.geojson").write_text(json.dumps(fc, separators=(",", ":")))
     print(f"wrote boundaries to {bdir}")
 
