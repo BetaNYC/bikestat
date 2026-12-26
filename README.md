@@ -321,6 +321,8 @@ on an accessibility warning from Svelte, such as a click on something the keyboa
 request runs both, and any serious or critical problem fails it. An automated scan finds only some problems; it does not replace
 testing with people who use assistive technology.
 
+The small modules that BetaNYC's maps share are in [`map-core/`](map-core/README.md), with their own tests.
+
 ## Quarterly refresh
 
 NYPD updates the summons data quarterly. The site rebuilds itself every Monday
