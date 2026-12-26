@@ -6,6 +6,7 @@ No network calls: the portal client is driven with a fake curl, clock and sleep.
 uses small real samples of the two summons datasets (pipeline/tests/fixtures, plates never
 downloaded) and the committed 26c boundaries; DuckDB loads its spatial extension.
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -126,6 +127,13 @@ class FetchSummonsTest(unittest.TestCase):
         self.assertEqual(cols, SUMMONS_COLS)
         for c in ("reg_plate_num", "reg_state_cd"):
             self.assertNotIn(c, cols)
+
+    def test_only_named_columns_are_asked_for(self):
+        new = ["REG_PLATE_NUM", "plate", "driver_license", "something_new"]
+        cols = fetch_summons.select_columns(meta_with(*new, *SUMMONS_COLS))
+        self.assertEqual(cols, SUMMONS_COLS)
+        crash = fetch_crashes.select_columns(meta_with(*new, *fetch_crashes.COLUMNS, id="h9gi-nx95"))
+        self.assertEqual(crash, list(fetch_crashes.COLUMNS))
 
     def test_missing_required_column_stops(self):
         with self.assertRaises(SystemExit):
@@ -275,15 +283,92 @@ class BuildSummonsTest(unittest.TestCase):
     def test_plate_column_in_raw_stops_the_build(self):
         bad = self.tmp / "bad"
         (bad / "57p3-pdcj").mkdir(parents=True)
-        (bad / "57p3-pdcj" / "part-0000.csv").write_text(
-            '"evnt_key","violation_date","veh_category","reg_plate_num"\n"1","2026-01-01T00:00:00.000","BIKE","X"\n')
         saved = build.RAW
         build.RAW = bad
         try:
-            with self.assertRaises(SystemExit):
-                build.build_summons(self.con)
+            for name in ("reg_plate_num", "REG_PLATE_NUM", "something_new"):
+                (bad / "57p3-pdcj" / "part-0000.csv").write_text(
+                    f'"evnt_key","violation_date","veh_category","{name}"\n"1","2026-01-01T00:00:00.000","BIKE","X"\n')
+                with self.assertRaisesRegex(SystemExit, f"raw input has .*{name}"):
+                    build.build_summons(self.con)
         finally:
             build.RAW = saved
+
+    def test_no_retired_routes_is_fine_and_no_routes_at_all_is_not(self):
+        raw, saved = self.tmp / "routes-raw", (build.RAW, build.SITE)
+        (raw / "mzxg-pwib").mkdir(parents=True)
+        build.RAW, build.SITE = raw, self.tmp / "routes-site"
+        (raw / "mzxg-pwib/fetch.json").write_text(json.dumps({"dataset": "x", "name": "x", "rowsUpdatedAt": 1, "url": "x"}))
+        line = {"properties": {"facilitycl": "I"}, "geometry": {"type": "LineString", "coordinates": [[-73.9, 40.7], [-73.9, 40.8]]}}
+        try:
+            for current, retired in (([line], []), ([], [line])):
+                for st, feats in (("current", current), ("retired", retired)):
+                    (raw / f"mzxg-pwib/{st}.geojson").write_text(json.dumps({"features": feats}))
+                if current:
+                    self.assertEqual({k: v["features"] for k, v in build.build_routes(self.con)["files"].items()}, {"current": 1, "retired": 0})
+                else:
+                    with self.assertRaisesRegex(SystemExit, "no bike routes"):
+                        build.build_routes(self.con)
+        finally:
+            build.RAW, build.SITE = saved
+
+
+class YearGapTest(unittest.TestCase):
+    """NYPD takes a finished year out of Year to Date months before it is in Historic. It must not leave the map."""
+
+    HEAD = "HTTP/2 200\r\n\r\n"
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        for mod, names in ((fetch_summons, ("RAW",)), (build, ("RAW", "SITE"))):
+            for name in names:
+                self.addCleanup(setattr, mod, name, getattr(mod, name))
+        fetch_summons.RAW = build.RAW = pathlib.Path(t.name) / "raw"
+        build.SITE = pathlib.Path(t.name) / "site"
+        self.con = build.duckdb.connect()
+        self.con.execute("INSTALL spatial; LOAD spatial;")
+        self.stamp = 0
+
+    def city(self, ds, rows):
+        """The City's file now holds these rows [(key, date)], and we fetch it."""
+        self.stamp += 1
+        meta = {**meta_with(*SUMMONS_COLS, id=ds, name=fetch_summons.DATASETS[ds]), "rowsUpdatedAt": self.stamp}
+        values = {"violation_code": "406B1", "veh_category": "BIKE", "latitude": "40.7849", "longitude": "-73.9466"}
+        page = "\n".join([",".join(SUMMONS_COLS), *(",".join({**values, "evnt_key": k, "violation_date": d}.get(c, "") for c in SUMMONS_COLS) for k, d in rows)])
+        curl = FakeCurl([(200, b, self.HEAD) for b in (json.dumps(meta).encode(), json.dumps([{"n": str(len(rows))}]).encode(), page.encode())])
+        t = FakeTime()
+        fetch_summons.fetch(soda.Portal(None, sleep=t.sleep, clock=t.clock, run=curl), ds)
+
+    def built(self):
+        meta = build.build_summons(self.con)
+        return {int(y): sum(n.values()) for y, n in meta["counts"].items()}, list(meta["kept_years"])
+
+    def test_the_year_in_neither_file_stays_until_historic_has_it(self):
+        ytd, hist = "57p3-pdcj", "bme5-7ty4"
+        of = lambda y, n: [(f"{y}-{i}", f"{y}-{i % 12 + 1:02d}-05") for i in range(n)]  # noqa: E731
+        self.city(hist, of(2025, 30))
+        self.city(ytd, of(2026, 20))
+        self.assertEqual(self.built(), ({2025: 30, 2026: 20}, []))
+        self.city(ytd, of(2026, 24))  # an ordinary update
+        self.assertEqual(self.built(), ({2025: 30, 2026: 24}, []))
+        self.city(ytd, [])  # January: nothing in it yet
+        self.assertEqual(self.built(), ({2025: 30, 2026: 24}, []))
+        self.city(ytd, of(2027, 5))  # 2026 is in neither
+        self.assertEqual(self.built(), ({2025: 30, 2026: 24, 2027: 5}, ["2026"]))
+        self.city(ytd, of(2027, 9) + of(2026, 2) + [("late", "2026-12-31")])  # still, and three late rows of 2026: one is new
+        self.assertEqual(self.built(), ({2025: 30, 2026: 25, 2027: 9}, ["2026"]))
+        self.city(hist, of(2025, 30) + of(2026, 23))  # NYPD took one back
+        self.assertEqual(self.built()[0][2027], 9)
+        self.assertEqual(self.built()[1], [], "Historic has it: the copy is not used any more")
+        self.city(ytd, of(2027, 12))
+        self.assertEqual(self.built(), ({2025: 30, 2026: 23, 2027: 12}, []))
+        self.city(hist, [])  # the City's mistake: our copy stays
+        self.assertEqual(self.built(), ({2025: 30, 2026: 23, 2027: 12}, []))
+
+    def test_an_empty_first_answer_stops(self):
+        with self.assertRaisesRegex(SystemExit, "no copy from before"):
+            self.city("bme5-7ty4", [])
 
 
 class PackedFilesTest(unittest.TestCase):
@@ -322,7 +407,9 @@ class PackedFilesTest(unittest.TestCase):
             for name, n in (("packed/a.bin", 3), ("summons/2026.csv", 5), ("summons/2026.parquet", 7), ("meta.json", 9)):
                 (site / name).parent.mkdir(exist_ok=True)
                 (site / name).write_bytes(b"x" * n)
-            self.assertEqual(build.file_sizes(site), {"packed/a.bin": 3, "summons/2026.csv": 5})
+            about = build.about_files(site)
+            self.assertEqual(about["bytes"], {"packed/a.bin": 3, "summons/2026.csv": 5})
+            self.assertEqual(about["sums"], {"packed/a.bin": "cd2eb0837c9b4c96", "summons/2026.csv": hashlib.sha256(b"xxxxx").hexdigest()[:16]})
 
 
 class FetchCrashesTest(unittest.TestCase):

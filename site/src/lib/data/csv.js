@@ -3,6 +3,7 @@
 // columns are never downloaded (pipeline/fetch_summons.py).
 import { createLoader } from '../../../../map-core/load.js';
 import { CATEGORIES, GEOS, lawGroup } from '../filters.js';
+import { pastOld } from './files.js';
 
 /** One line of a CSV file as a list. A field in quotes may hold commas and doubled quotes. */
 export function parseLine(line) {
@@ -59,11 +60,13 @@ export function pick(text, p, label) {
 /**
  * The whole CSV, or '' when nothing matches. The years are read again each time (the browser keeps them for a
  * while): together they are 32 MB of text, too much to hold on to.
- * @param {{url: string, size?: number}[]} files one for each year, in order @param {any} p
+ * @param {{url: string, size?: number, check?: (bytes: Uint8Array) => Promise<void>}[]} files one for each year, in order (files.js csv) @param {any} p
  * @param {(nta: string) => string} label @param {(p: import('../../../../map-core/load.js').Progress) => void} [onProgress]
  */
 export async function makeCSV(files, p, label, onProgress) {
-	const years = await createLoader().loadAll(files.map((f) => ({ ...f, as: (bytes) => pick(new TextDecoder().decode(bytes), p, label) })), onProgress);
+	const { loadAll } = createLoader();
+	const list = files.map(({ url, size, check }) => ({ url, size, as: async (bytes) => { await check?.(bytes); return pick(new TextDecoder().decode(bytes), p, label); } }));
+	const years = await pastOld((init) => loadAll(list.map((f) => ({ ...f, init })), onProgress));
 	const lines = years.flatMap((y) => y.lines);
 	return lines.length ? [years[0].head, ...lines].join('\n') : '';
 }

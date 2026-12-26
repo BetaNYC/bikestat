@@ -57,6 +57,10 @@
 				Open Data. Updated annually; last updated {day(r.rowsUpdatedAt)}.</li>
 			<li>District lines from the NYC Department of City Planning, release {b.release}, on NYC Open Data:
 				{#each Object.entries(b.datasets) as [k, id], i}{i ? ', ' : ''}<a href={src(id)}>{k.replace('_', ' ')}</a> ({id}){/each}.</li>
+			{#each Object.entries(meta.kept_years ?? {}) as [year, updated] (year)}
+				<li>{year}: NYPD has taken this year out of the year-to-date file and has not put it in the historic one yet. BikeStat
+					uses its last copy of the year-to-date file, updated {day(updated)}.</li>
+			{/each}
 			{#if cx}
 				<li><a href={src('h9gi-nx95')}>Motor Vehicle Collisions - Crashes</a> (h9gi-nx95), NYPD, on NYC Open Data, for the cyclist
 					deaths. Updated daily; last updated {day(cx.cyclist_deaths.rowsUpdatedAt)}. Terms: NYC Open Data's terms of use; the

@@ -1,14 +1,25 @@
-"""Saving, publishing and undoing. scripts/saved_data.sh and scripts/no_plates.sh run with a stand-in for gh that keeps the release in a folder."""
+"""Saving, publishing and undoing. The scripts, and some steps of the workflows, run with a stand-in for gh that keeps the release in a folder."""
+import json
 import os
 import pathlib
+import re
 import subprocess
+import tarfile
 import tempfile
+import textwrap
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 GH = r"""#!/usr/bin/env bash
 set -euo pipefail
 [ ! -e "$FAKE/down" ] || { echo "HTTP 503" >&2; exit 1; }
+case "$1 $2" in
+  api*status=*) s=${2##*status=}; ls "$FAKE/runs/${s%%&*}" 2>/dev/null || true; exit ;; # the runs in one state
+  api*/runs*) exit ;; # the newest runs: all done long ago
+  api*/deploy.yml) cat "$FAKE/state"; exit ;;
+  workflow*) echo "$*" >> "$FAKE/log"; exit ;;
+  "run cancel") rm "$FAKE"/runs/*/"$3"; exit ;;
+esac
 [ "$1" = release ]
 case $2 in
   view) [ -d "$FAKE/data" ] || { echo "release not found" >&2; exit 1; }; ls "$FAKE/data" ;;
@@ -20,7 +31,26 @@ esac
 """
 
 
-class SavedDataTest(unittest.TestCase):
+YEARS = {y: 1000 for y in range(2018, 2027)}
+
+
+def make_data(folder, years=YEARS):
+    """A folder of built data with this many summonses in each year."""
+    for d in ("packed", "summons"):
+        (folder / d).mkdir(parents=True, exist_ok=True)
+    for y in years:
+        for name in (f"packed/summons-{y}.bin", f"summons/{y}.csv", f"summons/{y}.parquet"):
+            (folder / name).write_text("evnt_key\n")
+    (folder / "meta.json").write_text(json.dumps({"counts": {str(y): {"BIKE": n} for y, n in years.items()}}))
+
+
+def step(flow, name):
+    """What one step of a workflow runs."""
+    text = (ROOT / ".github/workflows" / flow).read_text().split(f"- name: {name}\n")[1]
+    return textwrap.dedent(re.search(r"run: \|\n((?: {10}.*\n|\n)+)", text)[1])
+
+
+class WithGitHub(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
@@ -32,16 +62,26 @@ class SavedDataTest(unittest.TestCase):
         self.src = self.dir / "src"
         (self.src / "deep").mkdir(parents=True)
         (self.src / "deep/a.txt").write_text("one")
+        make_data(self.src)
 
-    def run_script(self, *args):
-        env = {**os.environ, "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}", "FAKE": str(self.dir)}
-        return subprocess.run([str(ROOT / "scripts" / args[0]), *map(str, args[1:])], env=env, capture_output=True, text=True)
+    def run_it(self, command, **env):
+        env = {**os.environ, "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}", "FAKE": str(self.dir), "GITHUB_REF_NAME": "main", **env}
+        return subprocess.run(command, env=env, capture_output=True, text=True)
+
+    def run_script(self, *args, **env):
+        return self.run_it([str(ROOT / "scripts" / args[0]), *map(str, args[1:])], **env)
 
     def old(self, *names):
         self.data.mkdir(exist_ok=True)
         for n in names:
-            (self.data / n).write_bytes(b"")
+            with tarfile.open(self.data / n, "w:gz") as t:
+                t.add(self.src, ".")
 
+    def saved(self, kind="site-data"):
+        return sorted(p.name for p in self.data.glob(f"{kind}-*"))
+
+
+class SavedDataTest(WithGitHub):
     def test_nothing_saved_yet_is_its_own_answer(self):
         self.assertEqual(self.run_script("saved_data.sh", "get", "site-data", self.dir / "out").returncode, 3)
         self.old("raw-20261228T120000Z.tar.gz")  # another kind
@@ -83,11 +123,98 @@ class SavedDataTest(unittest.TestCase):
         self.assertNotEqual(self.run_script("saved_data.sh", "save", "site-data", self.dir / "empty").returncode, 0)
         self.assertFalse(self.data.exists())
 
+    def test_a_year_that_is_gone_or_far_smaller_is_never_saved(self):
+        self.old("site-data-20250101T000000Z.tar.gz")
+        whole = self.saved()
+        for years, why in (({2026: 1000}, "2018 is missing"), ({**YEARS, 2021: 0}, "2021 is missing"),
+                           ({**YEARS, 2025: 899}, "2025 has 899 summonses, and 1,000"),
+                           ({y: n for y, n in YEARS.items() if y < 2026}, "2026 has 0 summonses, and 1,000")):
+            bad = self.dir / f"bad{len(years)}{sum(years.values())}"
+            make_data(bad, years)
+            for _ in range(2):
+                r = self.run_script("saved_data.sh", "save", "site-data", bad)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(why, r.stderr)
+        self.assertEqual(self.saved(), whole)
+        # a person looked, and says it is right. A year that is gone is still refused
+        self.assertNotEqual(self.run_script("saved_data.sh", "save", "site-data", self.dir / "bad11000", ACCEPT_FEWER="true").returncode, 0)
+        make_data(self.dir / "fewer", {**YEARS, 2025: 899})
+        self.assertEqual(self.run_script("saved_data.sh", "save", "site-data", self.dir / "fewer", ACCEPT_FEWER="true").returncode, 0)
+        # a few corrections, and a new year, are fine
+        make_data(self.dir / "new", {**YEARS, 2025: 899, 2026: 990, 2027: 3})
+        self.assertEqual(self.run_script("saved_data.sh", "save", "site-data", self.dir / "new").returncode, 0)
+
+    def test_a_year_without_its_files_is_not_whole(self):
+        (self.src / "packed/summons-2020.bin").write_text("")
+        r = self.run_script("check_data.py", self.src)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("packed/summons-2020.bin", r.stderr)
+
+    def test_only_main_saves(self):
+        for kind in ("site-data", "raw"):
+            r = self.run_script("saved_data.sh", "save", kind, self.src, GITHUB_REF_NAME="try-something")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("only main", r.stderr)
+        self.assertFalse(self.data.exists())
+        text = (ROOT / ".github/workflows/data.yml").read_text()
+        for name in ("Save the built data and the raw downloads", "Publish the site with it"):
+            self.assertRegex(text, rf"- name: {name}\n +if: github\.ref == 'refs/heads/main'\n")
+
+    def test_plates_are_found_by_any_name_and_never_saved(self):
+        for i, (name, text) in enumerate((("a.csv", "evnt_key,REG_PLATE_NUM\n1,X\n"), ("b.csv", '"evnt_key","Plate ID"\n'), ("c.json", '{"plate_id": 1}'),
+                                          ("d.parquet", "PAR1\0Reg_State_Cd\0"), (".tmp/e.csv", "evnt_key,LicensePlate\n"), ("f.CSV", "plate,evnt_key\n"))):
+            raw = self.dir / f"raw{i}"
+            (raw / name).parent.mkdir(parents=True)
+            (raw / name).write_text(text)
+            r = self.run_script("saved_data.sh", "save", "raw", raw)
+            self.assertEqual(r.returncode, 1, name)
+            self.assertIn("plate column", r.stderr)
+        self.assertFalse(self.data.exists())
+        (self.src / "words.json").write_text('{"note": "a white plate on the template_x, licensed"}')
+        (self.src / "words.csv").write_text("evnt_key,template\n1,his plate\n")
+        self.assertEqual(self.run_script("no_plates.sh", self.src).returncode, 0)
+
     def test_plates_stop_it_and_so_does_a_folder_that_is_not_there(self):
         self.assertEqual(self.run_script("no_plates.sh", self.src).returncode, 0)
         self.assertNotEqual(self.run_script("no_plates.sh", self.src, self.dir / "nowhere").returncode, 0)
         (self.src / "deep/b.csv").write_text("evnt_key,reg_plate_num\n")
         self.assertEqual(self.run_script("no_plates.sh", self.src).returncode, 1)
+
+
+class WorkflowStepsTest(WithGitHub):
+    """Steps of the workflows, run as they are written there."""
+
+    def setUp(self):
+        super().setUp()
+        (self.dir / "bin/sleep").write_text("#!/bin/sh\n")
+        (self.dir / "bin/sleep").chmod(0o755)
+        self.log = self.dir / "log"
+        self.log.touch()
+
+    def run_step(self, flow, name):
+        return self.run_it(["bash", "-e", "-c", step(flow, name)], GH_REPO="a/b")
+
+    def test_the_undo_stops_every_run_however_many_newer_ones_there_are(self):
+        for i, state in enumerate(("queued", "in_progress", "waiting", "pending", "requested")):
+            (self.dir / "runs" / state).mkdir(parents=True)
+            (self.dir / "runs" / state / str(100 + i)).touch()
+        r = self.run_step("put-back.yml", "Turn off the build workflow, and stop its runs")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("workflow disable deploy.yml", self.log.read_text())
+        self.assertEqual([p for p in (self.dir / "runs").glob("*/*")], [])
+
+    def test_the_undo_stops_when_github_does_not_say_what_runs(self):
+        (self.dir / "bin/gh").write_text(GH.replace("api*status=*)", "api*status=in_progress*) exit 1 ;;\n  api*status=*)"))
+        self.assertNotEqual(self.run_step("put-back.yml", "Turn off the build workflow, and stop its runs").returncode, 0)
+
+    def test_new_data_starts_a_publish_only_when_publishing_is_on(self):
+        for state, started in (("active", True), ("disabled_manually", False)):
+            self.log.write_text("")
+            (self.dir / "state").write_text(state)
+            r = self.run_step("data.yml", "Publish the site with it")
+            self.assertEqual((r.returncode, "workflow run deploy.yml" in self.log.read_text()), (0, started), state)
+        (self.dir / "down").touch()
+        self.assertNotEqual(self.run_step("data.yml", "Publish the site with it").returncode, 0, "no answer is not the same as off")
 
 
 class UndoStaysSafeTest(unittest.TestCase):

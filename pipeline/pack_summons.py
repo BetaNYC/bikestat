@@ -107,7 +107,7 @@ def encode_year(con: duckdb.DuckDBPyConnection, source_sql: str, year: int) -> b
 def write_year_files(con: duckdb.DuckDBPyConnection, source_sql: str, year: int, site: pathlib.Path) -> None:
     """Write `packed/summons-<year>.bin` and `summons/<year>.csv` under `site`, the published data folder."""
     cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM ({source_sql})").fetchall()}
-    leaked = [c for c in PLATES if c in cols]
+    leaked = [c for c in cols if "plate" in c.lower() or c.lower() in PLATES]
     if leaked:
         raise SystemExit(f"year {year} has plate column(s) {leaked}; refusing to pack")
     for d in ("packed", "summons"):

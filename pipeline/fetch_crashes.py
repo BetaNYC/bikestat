@@ -8,13 +8,12 @@ Collisions - Crashes (h9gi-nx95) on NYC Open Data, for build.py's cyclist-deaths
 
 Read with SODA 2.1 (https://dev.socrata.com/docs/queries) through soda.py, the same polite
 client as the summons pull: one request at a time, two seconds apart, Retry-After honored.
-The column list comes from the dataset's own metadata (/api/views/h9gi-nx95.json), never typed
-in here. The rows are filtered on the portal with $where number_of_cyclist_killed > 0
+Only the columns named in COLUMNS are asked for: the downloads are saved in public, so a column the
+City adds waits until somebody has read what is in it. The rows are filtered on the portal with $where number_of_cyclist_killed > 0
 (a `number` column in the metadata, "Number of cyclists killed").
 
 Socrata's `location` column (the "Latitude , Longitude pair") and :@computed_region_* columns are
-left out, as for the summonses: latitude and longitude carry the same point. Every other column
-is kept as published.
+left out: latitude and longitude carry the same point. The others are kept as published.
 
 Crash Mapper (BetaNYC/crash-mapper-nyc pipeline/fetch_soda.sh) pulls the whole dataset by date;
 this pull asks only for the rows the layer draws (a few hundred).
@@ -40,11 +39,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RAW = ROOT / "data/raw"
 DATASET = "h9gi-nx95"
 NAME = "Motor Vehicle Collisions - Crashes"
-NEVER = frozenset({"location"})
 REQUIRED = ("collision_id", "crash_date", "crash_time", "borough", "latitude", "longitude", "on_street_name",
             "cross_street_name", "off_street_name", "number_of_persons_injured", "number_of_persons_killed",
             "number_of_pedestrians_injured", "number_of_pedestrians_killed", "number_of_cyclist_injured",
             "number_of_cyclist_killed", "number_of_motorist_injured", "number_of_motorist_killed")
+COLUMNS = (*REQUIRED, "zip_code", *(f"contributing_factor_vehicle_{i}" for i in range(1, 6)),
+           "vehicle_type_code1", "vehicle_type_code2", *(f"vehicle_type_code_{i}" for i in range(3, 6)))
 WHERE = "number_of_cyclist_killed > 0"
 PAGE = 5000
 
@@ -54,7 +54,7 @@ def log(event: str, **kw) -> None:
 
 
 def select_columns(meta: dict) -> list[str]:
-    cols = [c for c in soda.columns(meta) if c not in NEVER]
+    cols = [c for c in soda.columns(meta) if c in COLUMNS]
     missing = [c for c in REQUIRED if c not in cols]
     if missing:
         raise SystemExit(f"{DATASET}: no column(s) {missing}; read the dataset's data dictionary before trusting it")

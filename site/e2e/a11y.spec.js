@@ -5,12 +5,12 @@
 // From SLAM's site/e2e/a11y.spec.js.
 import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
-import { emptyBasemap, openMap } from './helpers.js';
+import { emptyBasemap, openMap, standIns } from './helpers.js';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const BLOCKING = ['serious', 'critical'];
 
-test.beforeEach(({ page }) => emptyBasemap(page));
+test.beforeEach(async ({ page }) => { await emptyBasemap(page); await standIns(page, /boundaries|context/); });
 
 /** No serious or critical axe violation on the page as it is now. */
 async function expectNoViolations(page) {

@@ -1,9 +1,9 @@
 // When a data file does not come: the page says what did not load, "Try again" gets it, and nothing says a wrong
 // number meanwhile. Every file the site loads, one at a time.
 import { test, expect } from '@playwright/test';
-import { emptyBasemap, openMap } from './helpers.js';
+import { emptyBasemap, openMap, standIns } from './helpers.js';
 
-test.beforeEach(({ page }) => emptyBasemap(page));
+test.beforeEach(async ({ page }) => { await emptyBasemap(page); await standIns(page, /boundaries|context|retired|\.csv/); });
 
 /** Break one file, and mend it when asked. */
 async function broken(page, glob, mended) {
