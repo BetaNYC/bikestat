@@ -19,6 +19,7 @@ Output (site/static/data/, published with the site, never committed)
   summons/<year>.parquet   one row per summons; every field NYPD publishes except the plate number
                            and plate state, plus the districts each point falls in
   summons/<year>.csv       the fields of the CSV download, read only when someone presses the button
+  summons/<year>.bin       for a page of BikeStat 1.1 that is still open; 2.0 does not read it (#45)
   meta.json                dates, counts, codes, sources, what BetaNYC changed
   boundaries/<type>.geojson district outlines for the map (simplified for drawing only)
   routes/current.geojson, routes/retired.geojson   bike routes, fewer fields and lighter lines
@@ -259,7 +260,7 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
         print(f"::warning::no summonses at all in {', '.join(gaps)}")
     out = SITE / "summons"
     out.mkdir(parents=True, exist_ok=True)
-    for old in [*out.glob("*.parquet"), *out.glob("*.csv"), *(SITE / "packed").glob("summons-*.bin")]:
+    for old in [*out.glob("*.parquet"), *out.glob("*.csv"), *out.glob("*.bin"), *(SITE / "packed").glob("summons-*.bin")]:
         old.unlink()
     years = [r[0] for r in con.execute("SELECT DISTINCT year FROM summons ORDER BY 1").fetchall()]
     for y in years:
