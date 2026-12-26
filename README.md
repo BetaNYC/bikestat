@@ -302,7 +302,8 @@ small packed files from the Parquet and GeoJSON files the site publishes (`/data
 What the map loads is in `data/packed/`: one small file of counts per year and the bike routes, in the
 layout of [`map-core/packed.js`](map-core/packed.js). The browser counts them in memory
 (`site/src/lib/data/`). The Parquet and GeoJSON files next to them hold the same facts, for people. The
-CSV files are read only when someone presses the download button.
+CSV files are read only when someone presses the download button. For now there is also
+`summons/<year>.bin`, for people who still have BikeStat 1.1 open when 2.0 goes live (#45).
 
 The fetch scripts make one request at a time, at least two seconds apart, honor `Retry-After`,
 and skip a dataset whose `rowsUpdatedAt` has not changed (`--force` fetches anyway).

@@ -22,7 +22,7 @@ def problems(data: pathlib.Path, last: dict | None, accept_fewer: bool = False) 
     before = {int(y): sum(n.values()) for y, n in (last or {}).get("counts", {}).items()}
     out = [f"{y} is missing" for y in range(FIRST, max([FIRST, *total, *before]) + 1) if not total.get(y)]
     for y in total:
-        for name in (f"packed/summons-{y}.bin", f"summons/{y}.csv", f"summons/{y}.parquet"):
+        for name in (f"packed/summons-{y}.bin", f"summons/{y}.csv", f"summons/{y}.parquet", f"summons/{y}.bin"):
             if not (data / name).is_file() or not (data / name).stat().st_size:
                 out.append(f"{name} is missing or empty")
     for y, n in before.items():

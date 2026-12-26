@@ -433,6 +433,10 @@ class YearGapTest(unittest.TestCase):
         self.city(hist, of(2025, 2) + of(2026, 100, "EBIKE"))
         self.built()
         self.assertEqual(self.kinds["2026"], {"EBIKE": 100})
+        self.city(hist, of(2025, 2) + of(2026, 101, "EBIKE"))  # corrected, and the old rows are still in Year to Date
+        self.built()
+        self.assertEqual(self.kinds["2026"], {"EBIKE": 101})
+        self.city(hist, of(2025, 2) + of(2026, 100, "EBIKE"))
         self.city(ytd, [])
         self.assertEqual(self.built()[1], [])
         self.assertEqual(self.kinds["2026"], {"EBIKE": 100})
@@ -483,13 +487,27 @@ class PackedFilesTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             build.pack_routes.pack_routes([{"properties": {}, "geometry": {"type": "Point", "coordinates": [0, 0]}}], [])
 
-    def test_summonses(self):
+    def summonses(self):
         con = build.duckdb.connect()
         con.execute(f"""CREATE TABLE s AS SELECT *, month(violation_date) AS month FROM read_json('{self.SAMPLES / "summons.json"}',
           columns={{evnt_key: 'VARCHAR', violation_date: 'DATE', chg_law_cd: 'VARCHAR', violation_code: 'VARCHAR', veh_category: 'VARCHAR',
             rpt_owning_cmd: 'INTEGER', lat5: 'INTEGER', lon5: 'INTEGER', community_board: 'INTEGER', city_council: 'INTEGER',
             assembly: 'INTEGER', senate: 'INTEGER', nypd_precinct: 'INTEGER', neighborhood: 'VARCHAR'}})""")
-        self.same("summons.bin", build.pack_summons.encode_year(con, "SELECT * FROM s", 2026))
+        return con
+
+    def test_summonses(self):
+        self.same("summons.bin", build.pack_summons.encode_year(self.summonses(), "SELECT * FROM s", 2026))
+
+    def test_the_file_for_a_1_1_page(self):
+        """A 1.1 page that is still open asks for summons/<year>.bin. The checksum is of what 1.1's own packer (tag
+        release-1.1) made of these rows. #45 takes this out."""
+        with tempfile.TemporaryDirectory() as t:
+            con = self.summonses()
+            for c in ("violation_time", "city_nm", "x_coord_cd", "y_coord_cd", "latitude", "longitude", "juris_cd", "source_dataset"):
+                con.execute(f"ALTER TABLE s ADD COLUMN {c} INTEGER")
+            build.pack_summons.write_year_files(con, "SELECT * FROM s", 2026, pathlib.Path(t))
+            self.assertEqual(hashlib.sha256((pathlib.Path(t) / "summons/2026.bin").read_bytes()).hexdigest(),
+                             "7bb91bba8beaf1d7a9e90c23919915b0fca44d875dfba2cf64bd34fa7501da1e")
 
     def test_sizes_of_every_file_the_site_loads(self):
         with tempfile.TemporaryDirectory() as t:
