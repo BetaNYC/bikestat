@@ -26,16 +26,22 @@ export async function openMap(box, page) {
 
 	/** @type {import('maplibre-gl').Popup | null} */
 	let card = null;
-	function show(c) {
+	let pile = false; // the card is about a pile of summonses, so its numbers are for one filter
+	function show(c, ofPile = false) {
 		card?.remove();
 		const mine = openCard(map, c, () => { if (card === mine) { card = null; page.oncard(false); } });
 		card = mine;
+		pile = ofPile;
 		page.oncard(true);
 	}
+
+	/** The filter changed: what a pile's card says is not so any more. */
+	const closePile = () => { if (pile) card?.remove(); };
 
 	const drawing = {
 		/** The summonses. @param {boolean} [moved] only the map moved, not the filter */
 		async summonses(moved = false) {
+			if (!moved) closePile();
 			const turn = drawTurn.next(), p = filter();
 			// a move can end before the years are here (the camera flies to a picked area while they load)
 			const years = await page.summonses(p).catch(() => null); // the page says so
@@ -45,6 +51,7 @@ export async function openMap(box, page) {
 		},
 		/** The summonses for this filter could not load: draw none, not the ones from before. */
 		clear() {
+			closePile();
 			drawTurn.next();
 			layers.summonses.update([], filter());
 			page.onnote(layers.summonses.note);
@@ -100,7 +107,7 @@ export async function openMap(box, page) {
 		const area = f.geo !== 'citywide' && layers.area.at(e);
 		if (area && area !== f.identifier) { card?.remove(); page.onpick(area); return; }
 		const point = layers.summonses.tap(e, reach);
-		if (point) { if (point.html) show(point); return; }
+		if (point) { if (point.html) show(point, true); return; }
 		let route;
 		try { route = await layers.routes.tap(e, reach); } catch (err) {
 			problems.add('routeWords', 'The words about this bike route', err, () => tap({ lngLat: e.lngLat, point: map.project(e.lngLat) }));

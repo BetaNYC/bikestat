@@ -47,10 +47,11 @@ test('text at 200 percent: the legend, the tips and the buttons grow too, and no
 	for (const [width, height] of [[1440, 900], [390, 844]]) {
 		await page.setViewportSize({ width, height });
 		await openMap(page);
-		const sizes = () => page.evaluate(() => ['.legend, .legend-pill', '#map-tips', '.about-btn', '.maplibregl-popup-content'].map((s) => document.querySelector(s)).filter(Boolean).map((e) => parseFloat(getComputedStyle(e).fontSize)));
+		const sizes = () => page.evaluate(() => ['.legend, .legend-pill', '#map-tips', '.about-btn', '.tilt-btn', '.maplibregl-popup-content'].map((s) => document.querySelector(s)).filter(Boolean).map((e) => parseFloat(getComputedStyle(e).fontSize)));
 		const before = await sizes();
 		await big();
 		expect(await sizes()).toEqual(before.map((v) => 2 * v));
+		expect(await page.locator('.tilt-btn').evaluate((b) => b.scrollWidth <= b.clientWidth), `${width}: 3D fits its button`).toBe(true);
 		expect(await sideways(page), `${width}: scrolls sideways`).toBe(false);
 		expect(await overlaps(page), `${width}`).toEqual([]);
 	}

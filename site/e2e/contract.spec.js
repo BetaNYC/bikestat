@@ -92,7 +92,30 @@ test('17: a circle zooms in. 21: a chip opens its point’s card. 19: so does a 
 	await expect(card).toContainText(words);
 });
 
-test('23: a linked crash and ghost bike open one card, and one alone opens its own', async ({ page }) => {
+test('a pile’s card closes when the filter changes: its number is not so any more', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	await openMap(page, '/#/?lat=40.75&lng=-73.99&zoom=16');
+	const card = page.locator('.maplibregl-popup'), boxes = page.locator('.panel input[type=checkbox]:not([role=switch])');
+	const open = async () => {
+		await settled(page);
+		const at = await page.evaluate(() => {
+			const m = window.__bikestat_map, c = m.getCanvas(), r = c.getBoundingClientRect();
+			for (const f of m.queryRenderedFeatures({ layers: ['chip-0'] })) { const p = m.project(f.geometry.coordinates); if (document.elementFromPoint(r.x + p.x, r.y + p.y) === c) return { x: p.x, y: p.y }; }
+		});
+		await page.locator('.maplibregl-canvas').click({ position: at });
+		await expect(card).toContainText('at this NYPD point');
+	};
+	await open();
+	await boxes.first().press('Space'); // Safari does not focus a box on a click
+	await expect(card).toHaveCount(0);
+	await expect(boxes.first()).toBeFocused(); // the keyboard keeps its place
+	await open();
+	for (const box of await boxes.all()) await box.uncheck();
+	await expect(page.locator('.stats .big')).toHaveText(/^0/);
+	await expect(card).toHaveCount(0);
+});
+
+test('23: a linked crash and ghost bike open one card, and one alone opens its own', async ({ page, isMobile }) => {
 	const point = (coordinates, properties) => ({ type: 'Feature', geometry: { type: 'Point', coordinates }, properties });
 	const fc = (...features) => ({ json: { type: 'FeatureCollection', features } });
 	await page.route('**/data/context/cyclist_deaths.geojson', (route) => route.fulfill(fc(point([-73.99, 40.75], { collision_id: '7', crash_date: '2020-09-07', on_street_name: 'TEST STREET', number_of_cyclist_killed: '1', ghost_link: { ghost: 'node/5', method: 'nearby', distance_m: 20 } }))));
@@ -108,6 +131,8 @@ test('23: a linked crash and ghost bike open one card, and one alone opens its o
 	await tap(page, [-73.988, 40.752], 15); // a pin stands above its point
 	await expect(card).toContainText('Ghost bike for B Rider');
 	await expect(card).not.toContainText('killed');
+	if (!isMobile) { await page.locator('.panel input[type=checkbox]:not([role=switch])').first().check(); await expect(page.locator('.stats .big')).toHaveText(/[1-9]/); }
+	await expect(card).toContainText('Ghost bike for B Rider'); // not about a filter: it stays
 	await expect(page.locator('.maplibregl-ctrl-attrib-inner')).toContainText('OpenStreetMap contributors'); // 37
 });
 

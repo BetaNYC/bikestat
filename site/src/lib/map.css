@@ -1,5 +1,5 @@
 /* Cards and the 3D button: MapLibre makes them, so no component's own styles reach them. */
-.tilt-btn { font: 700 min(.75rem, 16px) var(--nys-font-family-ui) !important; color: #1f1f1f; }
+.tilt-btn { min-width: 1.9em; font: 700 .75rem/1 var(--nys-font-family-ui) !important; color: #1f1f1f; }
 .tilt-btn.on { background: var(--nys-color-theme) !important; color: #fff; }
 .pop.ctx { max-height: min(46vh, 420px); overflow-y: auto; }
 .pop.ctx .link { background: #fbeaec; border-left: 3px solid #c8102e; padding: 4px 6px; }
