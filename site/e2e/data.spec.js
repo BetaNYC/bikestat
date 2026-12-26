@@ -214,10 +214,39 @@ test('one month: a way back to the months before', async ({ page, isMobile }) =>
 	await expect(page.locator('#h-month')).toBeFocused();
 });
 
+test('one month, and no months before it: no button that does nothing', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	await page.route('**/data/meta.json', async (route) => { const response = await route.fetch(), notes = await response.json(); await route.fulfill({ response, json: { ...notes, max_month: `${notes.max_month.slice(0, 4)}-01` } }); });
+	await openMap(page);
+	await expect(page.locator('.stats')).toContainText(/One month: [\d,]+\./);
+	await expect(page.getByRole('button', { name: 'Go back to the months before' })).toHaveCount(0);
+});
+
+test('a damaged file: it says so plainly, and does not send people round in circles', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	const words = await page.request.get('/data/packed/route-words-current.bin');
+	await page.route('**/data/packed/routes-current.bin', (route) => route.fulfill({ response: words }));
+	await openMap(page);
+	const said = page.getByRole('alert');
+	await expect(said).toHaveText('The bike routes did not load right: the file is damaged. Try again');
+	await Promise.all([page.waitForResponse('**/data/meta.json'), said.getByRole('button').click()]);
+	await expect(said).toHaveText('The bike routes did not load right: the file is damaged. Try again');
+	await page.unroute('**/data/packed/routes-current.bin');
+	await said.getByRole('button').click();
+	await expect.poll(() => drawn(page, 'routes')).toBeGreaterThan(20_000);
+	await expect(said).toHaveCount(0);
+});
+
 test('the data was updated after the page was opened: it says so, and joins nothing', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same code runs on a phone');
 	const words = await page.request.get('/data/packed/route-words-current.bin');
-	await page.route('**/data/packed/routes-current.bin', (route) => route.fulfill({ response: words })); // not the file the notes tell of
+	await page.route('**/data/packed/routes-current.bin', (route) => { updated = true; return route.fulfill({ response: words }); }); // not the file the notes tell of
+	let updated = false;
+	await page.route('**/data/meta.json', async (route) => { // from before the update, until the routes are asked for
+		const response = await route.fetch(), notes = await response.json();
+		if (!updated) notes.sums['packed/routes-current.bin'] = 'from the build before';
+		await route.fulfill({ response, json: notes });
+	});
 	await openMap(page, '/#/?veh=BIKE');
 	const said = page.getByRole('alert');
 	await expect(said).toHaveText('The data was updated after you opened this page. Show the new data');

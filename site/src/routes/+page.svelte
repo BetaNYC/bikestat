@@ -6,7 +6,7 @@
 	import { dataFiles, latest } from '#lib/data/files.js';
 	import { makeCSV } from '#lib/data/csv.js';
 	import * as D from '#lib/drill.js';
-	import { GEO_LABEL, areaLabel, fmt, monthSpan } from '#lib/labels.js';
+	import { allAreas, areaLabel, fmt, monthSpan } from '#lib/labels.js';
 	import { problemList } from '#lib/problems.svelte.js';
 	import { focusOn, rememberOpen, wasOpen } from '#lib/remember.js';
 	import { MAP_HASH_KEY, readHash, writeHash } from '#lib/state.js';
@@ -35,7 +35,7 @@
 	let legendOpen = $state(true), filtersOpen = $state(true), tipsOpen = $state(true);
 	let note = $state(''), street = $state(''), cardOpen = $state(false);
 	let shown = $state({ deaths: 0, ghosts: 0, links: 0, houses: 0 }); // markers on the map, for the legend
-	let datePrev = /** @type {[string, string] | null} */ (null); // the months before a year or month was clicked
+	let datePrev = $state.raw(/** @type {[string, string] | null} */ (null)); // the months before a year or month was clicked
 
 	let mapEl;
 	/** @type {Awaited<ReturnType<typeof import('#lib/drawing.js').openMap>> | null} */
@@ -51,7 +51,7 @@
 	/** The years a filter covers: at once when they are here, else from the server. */
 	const summonses = (p, onProgress) => files.summons(p, meta.years, onProgress);
 	const percent = ({ done, total }) => (total ? `Loading… ${Math.floor((100 * done) / total)}%` : 'Loading…');
-	let place = $derived(!f ? '' : f.geo === 'citywide' ? 'Citywide' : !f.identifier ? `All ${GEO_LABEL[f.geo]}s` : areaLabel(f.geo, f.identifier, meta.boundaries));
+	let place = $derived(!f ? '' : f.geo === 'citywide' ? 'Citywide' : !f.identifier ? allAreas(f.geo) : areaLabel(f.geo, f.identifier, meta.boundaries));
 	let chips = $derived(f ? D.applied(f, meta) : []);
 
 	/** Put the filter and the map's place in the link. */
@@ -200,8 +200,14 @@
 		startMap();
 	}
 
+	let starting = false;
 	/** Put the map on the page, looking at `look`. Again when it, or every street map, did not load. */
 	async function startMap() {
+		if (starting) return; // both the map's and the street map's "Try again" come here
+		starting = true;
+		let kind = '';
+		/** Say it once the map is there: its "Try again" must not start another one in the middle of this one. */
+		const say = () => { if (kind === 'none') problems.add('street', 'The street map', null, startMap); else problems.clear('street'); };
 		if (map) { look = map.view(); map.remove(); map = null; }
 		const first = summonses(filter()).catch(() => {}); // refresh() says what went wrong
 		const base = chooseBasemap(); // asked while the map's code is on its way
@@ -210,14 +216,11 @@
 			const { openMap } = await import('#lib/drawing.js');
 			ready = await openMap(mapEl, {
 				street: base, files, meta, view: look, filter, summonses, problems, phone: () => phone,
-				onnote: (t) => { note = t; }, onstreet: (kind) => {
-					street = STREET_NOTE[kind];
-					if (kind === 'none') problems.add('street', 'The street map', null, startMap);
-					else problems.clear('street');
-				}, onshown: (n) => { Object.assign(shown, n); }, onmove: link,
+				onnote: (t) => { note = t; }, onstreet: (k) => { kind = k; street = STREET_NOTE[k]; if (!starting) say(); }, onshown: (n) => { Object.assign(shown, n); }, onmove: link,
 				oncard: (open) => { cardOpen = open; if (!open) keepFocus('.maplibregl-canvas'); }, onpick: (area) => setArea(f.geo, area)
 			});
-		} catch (e) { console.error(e); problems.add('map', 'The map', e, startMap); return; }
+		} catch (e) { console.error(e); problems.add('map', 'The map', e, startMap); return; } finally { starting = false; }
+		say();
 		problems.clear('map');
 		map = ready;
 		// on a phone the tips cover the bottom of the map: with them there first, the area is put clear of them
@@ -274,7 +277,7 @@
 			{#if f && meta}
 				<Filters {f} {meta} {areas} onlayer={() => toggle('ctx')} onstations={() => toggle('sh')} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} {saving} />
 				<hr />
-				{#if stats}<Stats s={stats} {loading} {gone} {f} {meta} {place} {chips} about={ABOUT} onabout={saveView}
+				{#if stats}<Stats s={stats} {loading} {gone} {f} {meta} {place} {chips} back={D.canGoBack(f, meta, datePrev)} about={ABOUT} onabout={saveView}
 					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
 					oncode={(k) => { D.pickCode(f, k); refresh(); }}
 					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}

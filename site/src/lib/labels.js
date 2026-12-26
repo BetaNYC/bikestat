@@ -50,6 +50,8 @@ export const GEO_LABEL = {
 	nypd_precinct: 'Police Precinct (where the point is)',
 	neighborhood: 'Neighborhood (NTA)'
 };
+/** "All Police Precincts (where the point is)" @param {string} geo */
+export const allAreas = (geo) => `All ${GEO_LABEL[geo].replace(/ \(|$/, 's$&')}`;
 
 /**
  * How one area reads in lists and headings. From Crash Mapper's areas.js (community boards, and

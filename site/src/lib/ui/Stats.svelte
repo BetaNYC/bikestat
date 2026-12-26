@@ -7,10 +7,10 @@
 	import { codeKey } from '../filters.js';
 	import { onlyVehicle, yearRange } from '../drill.js';
 
-	/** @type {{ s: any, loading: string, gone: boolean, f: any, meta: any, place: string, chips: { key: string, label: string }[],
+	/** @type {{ s: any, loading: string, gone: boolean, f: any, meta: any, place: string, chips: { key: string, label: string }[], back: boolean,
 	 *   onveh: (k: string) => void, oncode: (key: string) => void, onyear: (y: number) => void,
 	 *   onmonth: (y: number, m: number) => void, onclear: (key: string) => void, about: string, onabout: () => void }} */
-	let { s, loading, gone, f, meta, place, chips, onveh, oncode, onyear, onmonth, onclear, about, onabout } = $props();
+	let { s, loading, gone, f, meta, place, chips, back, onveh, oncode, onyear, onmonth, onclear, about, onabout } = $props();
 	const isYear = (y) => { const [a, b] = yearRange(y, meta); return f.startDate === a && f.endDate === b; };
 	const isMonth = (r) => f.startDate === f.endDate && f.startDate === `${r.y}-${String(r.m).padStart(2, '0')}`;
 	/** Enter or Space on an SVG bar acts as a click. */
@@ -83,7 +83,7 @@
 	<ul class="bars">
 		{#each s.years as r (r.k)}
 			<li><button type="button" class="pick" aria-pressed={isYear(r.k)} onclick={() => onyear(+r.k)}
-				title={isYear(r.k) ? 'Go back to the months before' : `Show only ${r.k}`}>
+				title={isYear(r.k) ? (back ? 'Go back to the months before' : `Showing only ${r.k}`) : `Show only ${r.k}`}>
 				<span class="lbl">{r.k}</span><span class="num">{fmt(r.n)}</span>
 				<span class="bar"><i style:width={`${pct(r.n, maxYear)}%`}></i></span></button></li>
 		{:else}<li class="none">None</li>{/each}
@@ -110,7 +110,7 @@
 		</svg>
 		<p class="hint">Highest month: {fmt(maxMonth)}. Hover a bar for its count; click or tap it to show only that month.</p>
 	{:else}
-		<p class="hint">One month: {fmt(months[0]?.n ?? 0)}. <button type="button" class="back" onclick={() => onmonth(months[0].y, months[0].m)}>Go back to the months before</button></p>
+		<p class="hint">One month: {fmt(months[0]?.n ?? 0)}.{#if back} <button type="button" class="back" onclick={() => onmonth(months[0].y, months[0].m)}>Go back to the months before</button>{/if}</p>
 	{/if}
 
 	<h3>Issuing command</h3>

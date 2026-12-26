@@ -56,3 +56,14 @@ test('text at 200 percent: the legend, the tips and the buttons grow too, and no
 		expect(await overlaps(page), `${width}`).toEqual([]);
 	}
 });
+
+test('text at 200 percent on a very small phone: the tips stay under the header, and can be closed', async ({ page }) => {
+	await page.setViewportSize({ width: 377, height: 580 });
+	await openMap(page);
+	await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+	const top = (sel) => page.locator(sel).evaluate((e) => e.getBoundingClientRect().top);
+	expect(await top('#map-tips')).toBeGreaterThanOrEqual(await top('.mapwrap'));
+	await page.locator('#map-tips').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+	await page.getByRole('button', { name: 'Hide map tips' }).click();
+	await expect(page.locator('#map-tips')).toHaveCount(0);
+});

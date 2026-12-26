@@ -73,6 +73,25 @@ test('neither answers: our layers without streets, it says so, and "Try again" g
 	await expect(page.locator('.maplibregl-canvas')).toHaveCount(1);
 });
 
+test('"Try again" pressed again and again while the street map is slow: one map', async ({ page }) => {
+	let down = true, go;
+	const held = new Promise((r) => { go = r; });
+	await page.route(/arcgis\.com|openfreemap\.org/, async (route) => { if (down) return route.abort(); await held; return route.fallback(); });
+	await openMap(page, '/#/?lat=40.75&lng=-73.99&zoom=13.5');
+	const again = page.getByRole('alert').getByRole('button');
+	await expect(again).toHaveText('Try again');
+	down = false;
+	await again.click();
+	await expect(again).toHaveText('Trying…');
+	await again.evaluate((b) => { b.click(); b.click(); });
+	await page.waitForTimeout(300);
+	go();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect.poll(() => drawn(page, 'chip-0')).toBeGreaterThan(10);
+	await expect(page.locator('.maplibregl-canvas')).toHaveCount(1);
+	await expect(page.locator('.maplibregl-control-container')).toHaveCount(1);
+});
+
 test('the City’s stops halfway and the backup does not answer: our layers stay, and it says so', async ({ page }) => {
 	await openMap(page);
 	await page.route(/arcgis\.com.*\.pbf$|openfreemap\.org/, (route) => route.abort());
