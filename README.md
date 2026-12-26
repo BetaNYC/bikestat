@@ -222,7 +222,8 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
   own code.
 - Left out the license plate number and plate state (`reg_plate_num`, `reg_state_cd`). They are
   never downloaded. Every other field NYPD publishes is kept, except Socrata's map-point column
-  (`latitude` and `longitude` hold the same point).
+  (`latitude` and `longitude` hold the same point). A field added later is not downloaded until somebody
+  has read what is in it (`COLUMNS` in `pipeline/fetch_summons.py`).
 - Where a summons is in both datasets, kept it once (the year-to-date copy).
 - Placed each point in the release 26c districts: inside a district first, then on its line; on a
   tie, the lowest `cartodb_id`. A borough is the borough of that community district.
