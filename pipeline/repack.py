@@ -32,7 +32,7 @@ def main(site: pathlib.Path) -> None:
             x["geometry"] = build.round_geom(x["geometry"], 6)
         f.write_text(json.dumps(doc, separators=(",", ":")))
     meta = json.loads((site / "meta.json").read_text())
-    meta["bytes"] = build.file_sizes(site)
+    meta.update(build.about_files(site))
     (site / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
     print(f"packed {len(years)} year(s) in {site}")
 

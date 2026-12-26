@@ -222,7 +222,8 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
   own code.
 - Left out the license plate number and plate state (`reg_plate_num`, `reg_state_cd`). They are
   never downloaded. Every other field NYPD publishes is kept, except Socrata's map-point column
-  (`latitude` and `longitude` hold the same point).
+  (`latitude` and `longitude` hold the same point). A field added later is not downloaded until somebody
+  has read what is in it (`COLUMNS` in `pipeline/fetch_summons.py`).
 - Where a summons is in both datasets, kept it once (the year-to-date copy).
 - Placed each point in the release 26c districts: inside a district first, then on its line; on a
   tie, the lowest `cartodb_id`. A borough is the borough of that community district.
@@ -374,6 +375,12 @@ GitHub Pages, published from Actions at <https://bikestat.beta.nyc>, with
 The saved data is in this repository's release named `data`, which does not expire. The newest five copies are
 kept. So a change to a page goes live without asking the City for anything, also when its servers are down. If
 a data run fails, the site stays as it is.
+
+Nothing is saved, and the run fails, when a year is missing or has lost more than a tenth of its summonses since the
+last copy (`scripts/check_data.py`), or when a file has a plate column (`scripts/no_plates.sh`). If NYPD really did
+take that many back, run "Build the data" by hand with "Save it even if...". Only `main` saves and publishes data.
+Once a year NYPD takes the finished year out of its year-to-date file, months before it is in the historic one: our
+last copy fills that gap (`pipeline/fetch_summons.py`), and the About page says so.
 
 **To change the data code** (`pipeline/`): after the merge, run "Build the data" by hand, or wait for Monday. A
 push alone only packs the saved data again (`pipeline/repack.py`).

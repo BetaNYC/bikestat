@@ -3,11 +3,12 @@
 // random filters and version 1.0's own SQL: scripts/parity.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as N from '../src/lib/data/summons.js';
 import { makeCSV, parseLine, pick } from '../src/lib/data/csv.js';
 import { readLines, readWords } from '../src/lib/data/routes.js';
-import { dataFiles } from '../src/lib/data/files.js';
+import { dataFiles, isOld } from '../src/lib/data/files.js';
 import { createLoader } from '../../map-core/load.js';
 import { CATEGORIES, lawGroup } from '../src/lib/filters.js';
 
@@ -136,5 +137,37 @@ test('loading: one request for a year, true progress, and a failed year can be a
 	down = false;
 	assert.equal((await files.summons(both, have)).length, 2);
 	assert.deepEqual(asked, ['/data/meta.json', '/data/packed/summons-2026.bin', '/data/packed/summons-2025.bin', '/data/packed/summons-2025.bin']);
-	assert.deepEqual(files.csv(both, have), [{ url: '/data/summons/2025.csv', size: undefined }, { url: '/data/summons/2026.csv', size: undefined }]);
+	assert.deepEqual(files.csv(both, have).map(({ url, size }) => ({ url, size })), [{ url: '/data/summons/2025.csv', size: undefined }, { url: '/data/summons/2026.csv', size: undefined }]);
+});
+
+test('files from two builds are never joined: not the years, not a route’s line and its words, not the CSV', async () => {
+	const sum = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16);
+	const csv = Buffer.from('evnt_key,violation_date,chg_law_cd,violation_code,veh_category,community_board,neighborhood\n1,2026-01-02,NYC,406B1,BIKE,101,Midtown\n');
+	const now = { 'packed/summons-2026.bin': file('summons.bin'), 'packed/routes-current.bin': file('routes.bin'), 'packed/route-words-current.bin': file('route-words.bin'),
+		'summons/2026.csv': csv, 'context/station_houses.geojson': Buffer.from('{"features":[]}') };
+	const later = Object.fromEntries(Object.keys(now).map((k) => [k, Buffer.from(k.endsWith('.bin') ? file(k.includes('words') ? 'routes.bin' : 'route-words.bin') : `${now[k]} `)]));
+	let kept, server; // the browser's own copies, and what the site has
+	const asked = [];
+	const real = globalThis.fetch;
+	const open = async () => {
+		const get = async (url, init) => {
+			const path = url.replace('/data/', '');
+			asked.push(`${path} ${init?.cache ?? ''}`.trim());
+			return path === 'meta.json' ? Response.json({ sums: Object.fromEntries(Object.entries(now).map(([k, b]) => [k, sum(b)])) }) : new Response((init?.cache === 'reload' ? server : kept)[path]);
+		};
+		globalThis.fetch = get; // makeCSV has a loader of its own
+		const files = dataFiles('/data/', createLoader({ fetch: get, wait: async () => {} }));
+		await files.meta();
+		return [() => files.summons(base, [2026]), () => files.routeLines('current'), () => files.routeWords('current'), () => files.stations(), () => makeCSV(files.csv(base, [2026]), base, (n) => n)];
+	};
+	try {
+		kept = server = now;
+		for (const ask of await open()) assert.ok(await ask());
+		assert.ok(asked.every((a) => !a.includes('reload')));
+		server = later; // the data was updated while the page was open
+		kept = later;
+		for (const ask of await open()) await assert.rejects(ask(), (e) => isOld(e));
+		server = now; // only the browser's copy was old: asked for again, past it
+		for (const ask of await open()) assert.ok(await ask());
+	} finally { globalThis.fetch = real; }
 });
