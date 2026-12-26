@@ -153,7 +153,9 @@ test('files from two builds are never joined: not the years, not a route’s lin
 		const get = async (url, init) => {
 			const path = url.replace('/data/', '');
 			asked.push(`${path} ${init?.cache ?? ''}`.trim());
-			return path === 'meta.json' ? Response.json({ sums: Object.fromEntries(Object.entries(init?.cache === 'reload' ? notes : now).map(([k, b]) => [k, sum(b)])) }) : new Response((init?.cache === 'reload' ? server : kept)[path]);
+			const tells = init?.cache === 'reload' ? notes : now, body = (init?.cache === 'reload' ? server : kept)[path];
+			if (path === 'meta.json') return Response.json(tells ? { sums: Object.fromEntries(Object.entries(tells).map(([k, b]) => [k, sum(b)])) } : {});
+			return new Response(body, { status: body ? 200 : 404 });
 		};
 		globalThis.fetch = get; // makeCSV has a loader of its own
 		const files = dataFiles('/data/', createLoader({ fetch: get, wait: async () => {} }));
@@ -167,7 +169,12 @@ test('files from two builds are never joined: not the years, not a route’s lin
 		server = notes = later; // the data was updated while the page was open
 		kept = later;
 		for (const ask of await open()) await assert.rejects(ask(), (e) => isOld(e));
-		notes = now; // no newer notes, and still the wrong files: damaged, and opening the page again would not help
+		notes = null; // BikeStat 1.1 was put back: no packed files, other lines and CSV files, and no checksums in its notes
+		kept = server = { 'summons/2026.csv': later['summons/2026.csv'], 'context/station_houses.geojson': later['context/station_houses.geojson'] };
+		for (const ask of await open()) await assert.rejects(ask(), (e) => isOld(e));
+		notes = now;
+		for (const ask of (await open()).slice(0, 3)) await assert.rejects(ask(), (e) => e.status === 404 && !isOld(e)); // gone, and nothing else changed
+		kept = server = later; // no newer notes, and still the wrong files: damaged, and opening the page again would not help
 		for (const ask of await open()) await assert.rejects(ask(), (e) => isOther(e) && !isOld(e));
 		server = now; // only the browser's copy was old: asked for again, past it
 		for (const ask of await open()) assert.ok(await ask());

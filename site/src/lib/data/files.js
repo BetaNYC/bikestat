@@ -6,10 +6,10 @@ import { readLines, readWords } from './routes.js';
 
 export { latest };
 
-/** The file is not the one meta.json tells of. `old`: the site has newer notes by now, so the data was updated after
- * the page was opened. If not, the file itself is wrong. */
+/** The file is not the one meta.json tells of. `old`: the site has other notes by now, so it was updated, or put back,
+ * after the page was opened. If not, the file itself is wrong. */
 class OtherFile extends Error { old = false; }
-/** Was the data updated? Then only opening the page again helps. @param {any} e */
+/** Was the site updated? Then only opening the page again helps. @param {any} e */
 export const isOld = (e) => isOther(e) && e.cause.old;
 /** Did a file come that is not the right one? @param {any} e */
 export const isOther = (e) => e?.cause instanceof OtherFile;
@@ -41,11 +41,21 @@ export function dataFiles(base, { load, loadAll } = createLoader()) {
 	async function check(path, bytes) {
 		// crypto.subtle is there on https and localhost only
 		if (!sums[path] || !globalThis.crypto?.subtle || await sumOf(bytes) === sums[path]) return;
-		const now = await fetch(`${base}meta.json`, { cache: 'reload' }).then((r) => r.json()).catch(() => null);
-		throw Object.assign(new OtherFile(path), { old: !!now?.sums && now.sums[path] !== sums[path] });
+		throw Object.assign(new OtherFile(path), { old: await changed(path) });
 	}
+	/** Does the site have another file there now, or none? BikeStat 1.1 has no checksums in its notes. @param {string} path */
+	async function changed(path) {
+		const now = await fetch(`${base}meta.json`, { cache: 'reload' }).then((r) => r.json()).catch(() => null);
+		return !!now && now.sums?.[path] !== sums[path];
+	}
+	/** Ask, past the browser's own copies too. A file that is gone, because the site changed, is an old one.
+	 * @template T @param {(init?: RequestInit) => Promise<T>} ask */
+	const current = (ask) => pastOld(ask).catch(async (e) => {
+		if (e?.status === 404 && await changed(e.url.slice(base.length))) e.cause = Object.assign(new OtherFile(e.url), { old: true });
+		throw e;
+	});
 	/** @param {string} path @param {(bytes: Uint8Array) => any} [read] @param {RequestInit} [init] @param {AbortSignal} [signal] */
-	const get = (path, read = readJSON, init, signal) => { const { url, as } = file(path, read); return pastOld((more) => load(url, { as, signal, init: { ...init, ...more } })); };
+	const get = (path, read = readJSON, init, signal) => { const { url, as } = file(path, read); return current((more) => load(url, { as, signal, init: { ...init, ...more } })); };
 
 	// On a slow line, what a person just picked must not share the line with the bike routes.
 	const here = new Set(); // what was picked and has come
@@ -78,7 +88,7 @@ export function dataFiles(base, { load, loadAll } = createLoader()) {
 		/** The summonses of the years a filter covers. @param {any} p @param {number[]} have @param {(p: import('../../../../map-core/load.js').Progress) => void} [onProgress] */
 		summons(p, have, onProgress) {
 			const paths = yearsBetween(p.startDate, p.endDate, have).map((y) => `packed/summons-${y}.bin`);
-			return first(paths, () => pastOld((init) => loadAll(paths.map((path) => ({ ...file(path, readYear), init })), onProgress)));
+			return first(paths, () => current((init) => loadAll(paths.map((path) => ({ ...file(path, readYear), init })), onProgress)));
 		},
 		/** The year files for a CSV download, each with its own check. @param {any} p @param {number[]} have */
 		csv: (p, have) => yearsBetween(p.startDate, p.endDate, have).map((y) => { const path = `summons/${y}.csv`; return { url: base + path, size: sizes[path], check: (/** @type {Uint8Array} */ bytes) => check(path, bytes) }; }),

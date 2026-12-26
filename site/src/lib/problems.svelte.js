@@ -18,7 +18,7 @@ export function problemList(fixed, reopen) {
 		/** @param {string} kind @param {string} what "The data" @param {any} e @param {() => any} again */
 		add(kind, what, e, again) {
 			// from another build than the page's notes: nothing else that loads now would fit either
-			if (all.old || isOld(e)) all = { old: { text: 'The data was updated after you opened this page.', again: once('old', reopen), button: 'Show the new data' } };
+			if (all.old || isOld(e)) all = { old: { text: 'The site was updated after you opened this page.', again: once('old', reopen), button: 'Reload the page' } };
 			else {
 				const text = isOther(e) ? `${what} did not load right: the file is damaged.` : `${what} could not load (${e?.status ? `HTTP ${e.status}` : 'no answer'}).`;
 				all = { ...all, [kind]: { text, again: once(kind, again) } };

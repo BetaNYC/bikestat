@@ -6,7 +6,7 @@
 	import { dataFiles, latest } from '#lib/data/files.js';
 	import { makeCSV } from '#lib/data/csv.js';
 	import * as D from '#lib/drill.js';
-	import { allAreas, areaLabel, fmt, monthSpan } from '#lib/labels.js';
+	import { allAreas, areaLabel, fmt, missingMonths, monthSpan } from '#lib/labels.js';
 	import { problemList } from '#lib/problems.svelte.js';
 	import { focusOn, rememberOpen, wasOpen } from '#lib/remember.js';
 	import { MAP_HASH_KEY, readHash, writeHash } from '#lib/state.js';
@@ -79,7 +79,8 @@
 		loading = '';
 		gone = false;
 		stats = { ...count(years, p), start: p.startDate, end: p.endDate };
-		status = `${fmt(stats.totals.n)} summonses`;
+		const missing = missingMonths(meta, p.startDate, p.endDate); // else the 0 looks like nobody got one
+		status = `${fmt(stats.totals.n)} summonses${missing && ` (NYPD has not posted ${missing} yet)`}`;
 		said = `${status}, ${place}, ${monthSpan(f.startDate, f.endDate)}`;
 		await map?.summonses();
 	}

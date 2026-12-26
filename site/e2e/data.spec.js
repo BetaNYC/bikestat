@@ -253,7 +253,7 @@ test('the data was updated after the page was opened: it says so, and joins noth
 	});
 	await openMap(page, '/#/?veh=BIKE');
 	const said = page.getByRole('alert');
-	await expect(said).toHaveText('The data was updated after you opened this page. Show the new data');
+	await expect(said).toHaveText('The site was updated after you opened this page. Reload the page');
 	expect(await drawn(page, 'routes')).toBe(0);
 	await page.unroute('**/data/packed/routes-current.bin');
 	await said.getByRole('button').click();
