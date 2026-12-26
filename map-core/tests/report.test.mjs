@@ -31,6 +31,12 @@ test('the page address: no # and no ? part, except the parameters a site names',
 test('a name or email never stops a report: missing is left out, too long is cut', () => {
 	assert.equal('contact' in reportBody({ ...base, name: undefined, email: null }), false);
 	assert.deepEqual(reportBody({ ...base, name: 'n'.repeat(120), email: 'e'.repeat(300) }).contact, { name: 'n'.repeat(100), email: 'e'.repeat(200) });
+	const sent = (name) => reportBody({ ...base, name }).contact.name;
+	assert.equal(sent('🚲'.repeat(60)), '🚲'.repeat(60), '60 characters, though JavaScript counts 120');
+	assert.equal(sent('🚲'.repeat(120)), '🚲'.repeat(100));
+	assert.equal(sent(`${'n'.repeat(98)}👩‍🚒 and more`), 'n'.repeat(98), 'an emoji made of three is kept whole or left out');
+	assert.equal(charCount(sent('ﷺ'.repeat(20))), 100, 'one letter that the server writes out as 18');
+	assert.equal(sent(' ﬁne '), 'ﬁne', 'short enough: sent as it was typed');
 });
 
 test('sending: what the answer means, and never an error', async () => {
