@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
 	// Let tailnet machine names (office-mac.taila9615a.ts.net) reach the dev and preview servers.
-	server: { allowedHosts: ['.ts.net'] },
+	server: { allowedHosts: ['.ts.net'], fs: { allow: ['..'] } }, // the shared core is one folder up (map-core)
 	preview: { allowedHosts: ['.ts.net'] },
 	plugins: [
 		sveltekit({

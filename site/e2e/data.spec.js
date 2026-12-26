@@ -67,7 +67,7 @@ test('the bike routes, and the words on their cards', async ({ page }) => {
 	await mendsWith(page, 'The bike routes', mend);
 	await expect.poll(() => drawn(page, 'routes')).toBeGreaterThan(20_000);
 	const tap = async () => {
-		await page.evaluate(() => window.__bikestat_map.once('idle'));
+		await page.evaluate(() => { const m = window.__bikestat_map; m.triggerRepaint(); return m.once('idle'); });
 		const p = await page.evaluate(() => {
 			const m = window.__bikestat_map, r = m.getCanvas().getBoundingClientRect();
 			for (let y = 150; y < r.height - 200; y += 3) for (let x = 60; x < r.width - 60; x += 3) if (m.queryRenderedFeatures([x, y], { layers: ['routes-I', 'routes-II'] }).length && document.elementFromPoint(r.x + x, r.y + y) === m.getCanvas()) return [x, y];

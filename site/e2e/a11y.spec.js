@@ -195,14 +195,14 @@ test('keyboard: closing a map card leaves focus on the map', async ({ page, isMo
 	await expect(page.locator('.maplibregl-canvas')).toBeFocused();
 });
 
-test('About the data: fits a 320 px screen, and the header never hides a heading or what has focus', async ({ page }) => {
+test('About the data: fits a 320 px screen, and the header never hides a heading or what has focus', async ({ page, browserName }) => {
 	await page.goto('/about/#sources');
 	await expect(page.locator('#sources')).toBeInViewport();
 	const under = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom);
 	await expect.poll(() => under(page.locator('#sources'))).toBeGreaterThanOrEqual(0);
 	await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); [...document.querySelectorAll('main a')].at(-1).focus(); });
 	for (let i = 0; i < 25; i++) {
-		await page.keyboard.press('Shift+Tab');
+		await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab'); // Safari's Tab skips links unless Alt is down
 		if (await page.evaluate(() => !!document.activeElement.closest('header'))) break;
 		expect(await under(page.locator(':focus'))).toBeGreaterThanOrEqual(0);
 	}

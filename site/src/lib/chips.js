@@ -27,6 +27,9 @@
 // (node_modules/@maplibre/maplibre-gl-style-spec/dist/latest.json): fill-extrusion-color, -base,
 // -height and -opacity are data-driven (meters for base and height); symbol-height-offset is a
 // data-driven layout property, "the height above the anchor, in meters, at which the symbol is placed".
+// The parts every BetaNYC map draws alike (when chips stand up, a disc's size, a full pile's mix) are in
+// map-core/piles.js.
+import { DISC_GAP_PX, DISC_HEIGHT_PX, discRing, discSize, metersPerPixel, mixChips as mix, unitHeight as unit } from '../../../map-core/piles.js';
 import { CATEGORIES } from './filters.js';
 import { CATEGORY } from './labels.js';
 import { ACTIVE } from './palettes.js';
@@ -103,59 +106,11 @@ export function colorExpr() {
 
 // ---- tilt and discs
 
-/** Tilt (degrees) at or above which chips stand up as 3D discs, and at or below which they lie flat
- * again; two numbers so a map held near the line does not flicker. MapLibre tilts to 60. */
-export const TILT_ON = 10;
-export const TILT_OFF = 5;
+export { DISC_REBUILD_ZOOM, TILT_OFF, TILT_ON, chipView, discRing, discSize, metersPerPixel } from '../../../map-core/piles.js';
 /** The 3D button tilts to this. */
 export const TILT_3D = 60;
 
-/** '3d' or 'flat' for a pitch, given what is shown now. */
-export function chipView(pitch, now = 'flat') {
-	if (pitch >= TILT_ON) return '3d';
-	if (pitch <= TILT_OFF) return 'flat';
-	return now;
-}
-
-const COS_NYC = Math.cos((40.7 * Math.PI) / 180);
-
-/** Meters per screen pixel at a zoom, in NYC: MapLibre's world is 512 px wide at zoom 0. */
-export function metersPerPixel(zoom) {
-	return (40075016.686 * COS_NYC) / (512 * 2 ** zoom);
-}
-
-/** Disc sizes in screen pixels at the zoom they are built for (Crash Mapper's: 10 px across, 2 px
- * thick, 1.5 px gap, so a full column is 42 px tall), turned into meters. Rebuilt when the zoom
- * moves by DISC_REBUILD_ZOOM. */
-export const DISC_RADIUS_PX = 5;
-export const DISC_HEIGHT_PX = 2;
-export const DISC_GAP_PX = 1.5;
-export const DISC_SIDES = 16;
-export const DISC_REBUILD_ZOOM = 0.5;
-
-/** {r, h, gap, step} in meters for discs built at `zoom`. */
-export function discSize(zoom) {
-	const m = metersPerPixel(zoom);
-	return { r: DISC_RADIUS_PX * m, h: DISC_HEIGHT_PX * m, gap: DISC_GAP_PX * m, step: (DISC_HEIGHT_PX + DISC_GAP_PX) * m };
-}
-
-/** A closed ring of `sides` points, radius `r` meters around [lon, lat]. */
-export function discRing(lon, lat, r, sides = DISC_SIDES) {
-	const dLat = r / 111320;
-	const dLon = dLat / Math.cos((lat * Math.PI) / 180);
-	const ring = [];
-	for (let j = 0; j < sides; j++) {
-		const a = (2 * Math.PI * j) / sides;
-		ring.push([lon + dLon * Math.cos(a), lat + dLat * Math.sin(a)]);
-	}
-	ring.push(ring[0]);
-	return ring;
-}
-
 const round2 = (v) => Math.round(v * 100) / 100;
-
-/** Height in meters of the total above a full column: just over its top disc. */
-export const columnTop = (zoom, cap = STACK_CAP) => round2(cap * discSize(zoom).step + 8 * metersPerPixel(zoom));
 
 /**
  * The color a disc face is drawn in, as MapLibre's fill-extrusion shader computes it with the
@@ -186,37 +141,9 @@ export const needsChipCount = (zoom, areaPicked) => zoom >= (areaPicked ? AREA_C
 
 // ---- chips
 
-/**
- * The categories of a stack's chips, bottom first, in CATEGORIES order. Up to the cap there is one
- * chip per summons. Past it, the cap's chips are shared out in proportion (largest remainder), so a
- * full stack shows the point's mix; a category with any summonses keeps at least one chip while
- * the cap allows.
- * @param {Record<string, number>} row counts by category code
- */
-export function mixChips(row, cap = STACK_CAP) {
-	const counts = CATEGORIES.map((c) => Math.max(0, +row[c] || 0));
-	const n = counts.reduce((a, b) => a + b, 0);
-	if (!n) return [];
-	let take;
-	if (n <= cap) take = counts;
-	else {
-		const present = counts.filter((k) => k > 0).length;
-		const floor1 = present <= cap;
-		const shares = counts.map((k) => (k * cap) / n);
-		take = shares.map((s, i) => (counts[i] && floor1 ? Math.max(1, Math.floor(s)) : Math.floor(s)));
-		let left = cap - take.reduce((a, b) => a + b, 0);
-		// too many after the one-chip floor: take back from the biggest
-		while (left < 0) {
-			const i = take.indexOf(Math.max(...take));
-			take[i]--; left++;
-		}
-		const order = shares.map((s, i) => [s - Math.floor(s), i]).filter(([, i]) => counts[i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
-		for (let j = 0; left > 0 && order.length; j = (j + 1) % order.length, left--) take[order[j][1]]++;
-	}
-	const out = [];
-	CATEGORIES.forEach((c, i) => { for (let j = 0; j < take[i]; j++) out.push(c); });
-	return out;
-}
+/** The categories of a stack's chips, bottom first, in CATEGORIES order: one for each summons up to the cap, and past it
+ * the pile's mix. @param {Record<string, any>} row counts by category code */
+export const mixChips = (row, cap = STACK_CAP) => mix(row, CATEGORIES, cap);
 
 const point = (lon, lat, properties) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties });
 
@@ -225,21 +152,6 @@ const point = (lon, lat, properties) => ({ type: 'Feature', geometry: { type: 'P
 export function stackChips(rows, cap = STACK_CAP) {
 	const features = [];
 	rows.forEach((r, k) => mixChips(r, cap).forEach((c, i) => features.push(point(r.lon, r.lat, { i, c, n: r.n, k }))));
-	return { type: 'FeatureCollection', features };
-}
-
-/** 3D stacks: one disc polygon per chip, base `b` and top `h` in meters. */
-export function stackDiscs(rows, zoom, cap = STACK_CAP) {
-	const { r, h, step } = discSize(zoom);
-	const features = [];
-	rows.forEach((row, k) => {
-		const ring = discRing(row.lon, row.lat, r);
-		mixChips(row, cap).forEach((c, i) => {
-			const b = i * step;
-			features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] },
-				properties: { i, c, n: row.n, k, b: round2(b), h: round2(b + h) } });
-		});
-	});
 	return { type: 'FeatureCollection', features };
 }
 
@@ -257,13 +169,8 @@ export function pointFeatures(rows, tops = null) {
 /** The tallest column in view is at most this many screen pixels, at the zoom it was built for. */
 export const MAX_COLUMN_PX = 300;
 
-/** Meters of column per summons at `zoom`: one disc and gap (as the flat chips) while the tallest
- * pile `maxN` fits in MAX_COLUMN_PX, less when it does not, so every column stays in proportion. */
-export function unitHeight(zoom, maxN) {
-	const { step } = discSize(zoom);
-	const cap = MAX_COLUMN_PX * metersPerPixel(zoom);
-	return maxN > 0 ? Math.min(step, cap / maxN) : step;
-}
+/** Meters of column per summons: one disc and gap while the tallest pile in view fits in MAX_COLUMN_PX, less when not. */
+export const unitHeight = (zoom, maxN) => unit(zoom, maxN, MAX_COLUMN_PX);
 
 /**
  * Tilted map: one column per point, its height in proportion to its count. A pile of up to
@@ -274,9 +181,9 @@ export function unitHeight(zoom, maxN) {
  */
 export function stackColumns(rows, zoom, cap = STACK_CAP, rim = RIM_3D) {
 	const maxN = rows.reduce((m, r) => Math.max(m, r.n), 0);
-	const unit = unitHeight(zoom, maxN);
+	const each = unitHeight(zoom, maxN);
 	const { r: radius } = discSize(zoom);
-	const thick = unit * (DISC_HEIGHT_PX / (DISC_HEIGHT_PX + DISC_GAP_PX));
+	const thick = each * (DISC_HEIGHT_PX / (DISC_HEIGHT_PX + DISC_GAP_PX));
 	const mpp = metersPerPixel(zoom);
 	const label = 8 * mpp;
 	const features = [], tops = [];
@@ -291,19 +198,19 @@ export function stackColumns(rows, zoom, cap = STACK_CAP, rim = RIM_3D) {
 				properties: { n: row.n, k, rim: 1, i: props.i, b: round2(Math.max(props.b, props.h - rim.thick * mpp)), h: props.h } });
 		};
 		if (row.n <= cap) {
-			mixChips(row, cap).forEach((c, i) => poly({ i, c, b: round2(i * unit), h: round2(i * unit + thick) }));
+			mixChips(row, cap).forEach((c, i) => poly({ i, c, b: round2(i * each), h: round2(i * each + thick) }));
 		} else {
 			let at = 0;
 			CATEGORIES.forEach((c, i) => {
 				const n = Math.max(0, +row[c] || 0);
 				if (!n) return;
-				poly({ i, c, b: round2(at * unit), h: round2((at + n) * unit) });
+				poly({ i, c, b: round2(at * each), h: round2((at + n) * each) });
 				at += n;
 			});
 		}
-		tops.push(round2(row.n * unit + label));
+		tops.push(round2(row.n * each + label));
 	});
-	return { fc: { type: 'FeatureCollection', features }, unit, tops };
+	return { fc: { type: 'FeatureCollection', features }, unit: each, tops };
 }
 
 /** A bold font the basemap's glyph server has: NYC OTI's style uses Source Sans Pro, OpenFreeMap's
