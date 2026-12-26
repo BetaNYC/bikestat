@@ -21,7 +21,7 @@ test('the panel works before the map is there, and the map catches up', async ({
 	await expect(said).toHaveText(/^[1-9][\d,]* summonses, Citywide, /);
 	const all = await said.innerText();
 	expect(await page.evaluate(() => 'maplibre' in window || !!document.querySelector('.maplibregl-canvas'))).toBe(false);
-	if (isMobile) await page.locator('.phonebar').click();
+	if (isMobile) await page.locator('.panel-show').click();
 	await page.getByRole('switch', { name: 'NYPD station houses' }).check();
 	await page.getByRole('checkbox', { name: 'MOPED' }).uncheck();
 	await expect(said).not.toHaveText(all);
@@ -47,7 +47,7 @@ test('the map’s code does not come: the total is there, and "Try again" gets t
 	await expect(page.locator('main > [role=status]')).toHaveText(/^[1-9][\d,]* summonses, Citywide, /);
 	const said = page.getByRole('alert');
 	await expect(said).toHaveText('The map could not load (no answer). Try again');
-	if (isMobile) await expect(page.locator('.phonebar')).toContainText('summonses');
+	if (isMobile) await expect(page.locator('.strip')).toContainText('summonses');
 	down = false;
 	await said.getByRole('button').click();
 	await expect(page.locator('#map-tips')).toBeVisible();
@@ -74,12 +74,12 @@ test('About, and back, before the map is there: the choices are kept', async ({ 
 	await page.goto('/#/?lat=40.75&lng=-73.99&zoom=15');
 	const said = page.locator('main > [role=status]');
 	await expect(said).toHaveText(/^[1-9][\d,]* summonses, Citywide, /);
-	if (isMobile) await page.locator('.phonebar').click();
+	if (isMobile) await page.locator('.panel-show').click();
 	await page.getByRole('checkbox', { name: 'MOPED' }).uncheck();
 	await expect(page).toHaveURL(/veh=BIKE%2CEBIKE%2CESCOOTER%2CDBIKE&lat=40.75000&lng=-73.99000&zoom=15$/, { timeout: 3000 });
 	const total = await said.innerText();
-	await page.getByRole('link', { name: 'About the data' }).click();
-	await page.getByRole('link', { name: 'Back to the map' }).first().click();
+	await page.getByRole('link', { name: 'About', exact: true }).click();
+	await page.getByRole('link', { name: 'Map', exact: true }).click();
 	await expect(said).toHaveText(total);
 	expect(await page.getByRole('checkbox', { name: 'MOPED', includeHidden: true }).isChecked()).toBe(false);
 });

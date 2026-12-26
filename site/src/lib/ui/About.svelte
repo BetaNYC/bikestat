@@ -33,7 +33,7 @@
 			with the total written above; past 12, the chips show the point's mix of vehicle types in proportion.</p>
 		<p>Press <strong>3D</strong> (or tilt the map) and each pile stands up as a column you can turn and look across. Its
 			height is its number of summonses, with no cap, scaled so the tallest column in view stays readable; the colors are
-			its vehicle types and the total is on top. Press <strong>2D</strong> to lay them flat again. When a view holds too many
+			its vehicle types and the total is on top. Press <strong>3D</strong> again to lay them flat. When a view holds too many
 			summonses to pile up, the map shows the grid and asks you to zoom in or pick fewer months.</p>
 		<p>Click a vehicle type, code, year or month in the totals to show only that, and click it again to go back.</p>
 

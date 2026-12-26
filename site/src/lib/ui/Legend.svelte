@@ -54,10 +54,9 @@
 {/if}
 
 <style>
-	.legend { position: absolute; left: 10px; top: 10px; z-index: 2; background: rgba(255, 255, 255, .95); border-radius: var(--nys-radius-md, 4px);
-		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: .8125rem; max-width: min(15rem, calc(100% - 20px));
-		max-height: calc(100% - 8.125rem); overflow-y: auto; } /* room for the tips under it */
-	@container (max-width: 960px) { .legend { max-height: calc(100% - 10.3125rem); } }
+	/* it shrinks, and scrolls, before anything else on the map does (+page.svelte) */
+	.legend { flex: 0 1 auto; min-width: 0; max-width: 15rem; max-height: 100%; overflow-y: auto; background: rgba(255, 255, 255, .95); border-radius: var(--nys-radius-md, 4px);
+		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: .8125rem; }
 	.legend p { margin: 0; }
 	.lg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
 	.lg-head h2 { margin: 0; font: 700 .875rem var(--nys-font-family-ui); }
@@ -66,7 +65,7 @@
 		font: 600 .8125rem var(--nys-font-family-ui); }
 	.lg-toggle:hover, .legend-pill:hover { background: #eef4f8; }
 	.lg-toggle:focus-visible, .legend-pill:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
-	.legend-pill { position: absolute; left: 10px; top: 10px; z-index: 2; min-height: 40px; padding: 0 14px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+	.legend-pill { min-height: 44px; padding: 0 14px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
 	.chev { flex: 0 0 12px; }
 	.lh { font-weight: 700; margin-top: 4px !important; }
 	.row { display: flex; align-items: center; gap: 8px; min-height: 22px; }
@@ -83,5 +82,5 @@
 	.mk :global(svg) { width: 18px; height: auto; max-height: 22px; }
 	.ret { cursor: pointer; min-height: 32px; }
 	.ret input { width: 18px; height: 18px; margin: 0; accent-color: var(--nys-color-theme); }
-	.legend.phone { font-size: .75rem; max-width: min(11.875rem, calc(100% - 20px)); padding: 6px 8px; }
+	.legend.phone { font-size: .75rem; max-width: 11.875rem; padding: 6px 8px; }
 </style>

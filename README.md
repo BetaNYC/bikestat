@@ -47,10 +47,12 @@ enforcement happens as about what people do.
   white edge over a light dim outside it.
 - A **Hide legend** button folds the legend into a **Show legend** pill. It starts open on a
   desktop and folded on a phone, and the device remembers the choice.
-- On a desktop, **Hide filters** at the top of the panel gives the map the full width. A **Show
-  filters** button at the top right of the map brings it back, next to the total and the applied
-  filters, which can still be cleared there. The device remembers the choice; the link does not
-  change. On a phone the panel stays the "Filters and totals" sheet, which Escape also closes.
+- The blue bar, the map's buttons (zoom in, zoom out, 3D) and the **Map options** panel are the same as
+  on SLAM and BoardStat (#49). The × closes the panel and a round **Map options** button at the bottom right
+  opens it. On a desktop, closing it gives the map the full width; the total and the applied filters
+  stay at the top right, where they can still be cleared. The device remembers the choice; the link does
+  not change. On a phone the panel starts closed and comes up over half of the map, which Escape also
+  closes; the total stays in the strip at the bottom.
 - The map tips at the bottom left (what the circles, chips or columns mean) close with their ×
   button ("Hide map tips"); a **Map tips** button in the same corner brings them back. The device
   remembers the choice. A notice that the backup street map is in use, or that no street map loaded, stays
@@ -59,8 +61,8 @@ enforcement happens as about what people do.
   and adds `neighborhood_label` ("Name (Borough)") next to it.
 - The view is kept in the URL, so a link opens the same filters. A link with a place and zoom opens there, also
   when it has an area; a link with only an area flies to it.
-- **About the data** is its own page, `/about/`, with a link back to the map (to the
-  same view). It holds the sources, what BetaNYC changed, the data dates, the context layer's
+- **About** in the bar opens "About the data", its own page, `/about/`. The **Map** tab there goes back to the
+  same view. It holds the sources, what BetaNYC changed, the data dates, the context layer's
   method, what an issuing command is, and how AI tools were used. The panel keeps one line,
   "Sources and what BetaNYC changed", linking there.
 - **Context layer, "Cyclist deaths and ghost bikes"** (one switch, off by default, kept in the
@@ -97,12 +99,13 @@ script: [`docs/summons-point-position.md`](docs/summons-point-position.md). How 
   and colored by vehicle type. A pile stops at 12 chips with the total written above; past 12, the
   chips show the point's mix of vehicle types in proportion. Where two totals would overlap, the
   bigger one is shown.
-- **3D:** the **3D** button under the zoom buttons tilts the map, and each pile stands up as a
+- **3D:** the **3D** button under the zoom buttons (blue when on) tilts the map, and each pile stands up as a
   column. Its height is its number of summonses, with no cap, so a pile of 400 is ten times as tall
   as a pile of 40. The height is scaled so the tallest column in view stays readable (at most about
   300 pixels); a pile of 12 or fewer is one disc per summons, and a bigger one is one band of color
   per vehicle type. The total is on top. Turn and tilt with a right-click drag (or Ctrl and drag),
-  Shift and the arrow keys, or two fingers. **2D** lays them flat again. A tilted link opens tilted.
+  Shift and the arrow keys, or two fingers. Pressing **3D** again lays them flat and
+  turns the map back north. A tilted link opens tilted.
 - **Too many to pile up** (flat: more than 40,000 chips in and around the view; 3D: more than
   12,000 points): the grid again, with a note to zoom in or pick fewer months.
 

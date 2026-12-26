@@ -61,13 +61,13 @@ test('b: one month of 2027, and the end of 2026 was never posted', async ({ page
 test('b: with the filters closed, a month that was never posted is not just a zero', async ({ page }) => {
 	await open(page, { ...JANUARY, gaps: ['2026-10', '2026-11', '2026-12'] }, '/#/?start=2026-10&end=2026-10');
 	const said = /^[\d,]+ summonses \(NYPD has not posted October 2026 yet\)/;
-	await page.getByRole('button', { name: 'Hide filters' }).click();
+	await page.getByRole('button', { name: 'Close map options' }).click();
 	await expect(page.locator('.fs-total')).toHaveText(said);
 	await expect(page.locator('.body > [role=status]')).toHaveText(said);
 	await page.setViewportSize({ width: 377, height: 700 });
-	await expect(page.locator('.phonebar')).toContainText(said);
+	await expect(page.locator('.strip')).toContainText(said);
 	await page.setViewportSize({ width: 1440, height: 900 });
-	await page.getByRole('button', { name: 'Show filters' }).click();
+	await page.getByRole('button', { name: 'Map options', exact: true }).click();
 	await presets(page).nth(0).click(); // January 2027
 	await expect(page.locator('.body > [role=status]')).toHaveText(/^[\d,]+ summonses, Citywide/);
 });

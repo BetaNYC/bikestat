@@ -275,7 +275,7 @@ async def wait_usable(pg, t0, limit):
                 draw_stats: ds ? { ...ds } : null,
             };
         }""")
-        bar = await pg.evaluate("/^[\\d,]+ summonses/.test(document.querySelector('.phonebar strong')?.textContent || '')")
+        bar = await pg.evaluate("/^[\\d,]+ summonses/.test(document.querySelector('.strip strong')?.textContent || '')")
         if total_s is None and (ok["has_total"] or bar):
             total_s = time.monotonic() - t0
         if ok["has_total"] and ok["tips_vis"]:
@@ -378,7 +378,7 @@ async def time_actions(pg, px, phone):
         if phone:
             vis = await pg.locator("#panel").is_visible()
             if not vis:
-                await pg.locator(".phonebar").click()
+                await pg.locator(".panel-show, .phonebar").click()
                 await pg.locator("#panel").wait_for(state="visible")
 
     async def current_total():
@@ -453,7 +453,7 @@ async def time_actions(pg, px, phone):
 
     # 5. Switch to 3D columns (close phone sheet first if open)
     if phone and await pg.locator("#panel").is_visible():
-        await pg.locator(".phonebar").click()
+        await pg.locator(".panel-show, .phonebar").click()
         await pg.locator("#panel").wait_for(state="hidden")
     # Ensure zoomed in to chips (>= 12.6) on CB 111
     await pg.evaluate("() => { window.__bikestat_map.jumpTo({ center: [-73.942, 40.796], zoom: 14 }); }")

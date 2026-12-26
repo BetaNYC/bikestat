@@ -35,10 +35,10 @@ test('the summonses', async ({ page, isMobile }) => {
 	const mend = await broken(page, '**/data/packed/summons-*.bin');
 	await page.goto('/');
 	await expect(page.getByRole('alert')).toBeVisible({ timeout: 20_000 });
-	if (isMobile) await expect(page.locator('.phonebar strong')).toHaveText('No total: the data could not load');
+	if (isMobile) await expect(page.locator('.strip strong')).toHaveText('No total: the data could not load');
 	await mendsWith(page, 'The data', mend);
 	await expect(page.locator('main > [role=status]')).toHaveText(/^[1-9][\d,]* summonses, Citywide, /);
-	if (isMobile) await expect(page.locator('.phonebar')).toBeFocused();
+	if (isMobile) await expect(page.locator('.panel-show')).toBeFocused();
 	else await expect(page.locator('#panel')).toBeFocused();
 });
 
@@ -50,7 +50,7 @@ test('years that do not come: never the old total next to the new dates', async 
 	const held = new Promise((r) => { go = r; });
 	const newest = await page.evaluate(() => performance.getEntriesByType('resource').find((e) => /summons-\d+\.bin/.test(e.name)).name.match(/(\d+)\.bin/)[1]);
 	await page.route('**/data/packed/summons-*.bin', async (route) => { await held; await route.fulfill({ status: 404, body: '' }); });
-	if (isMobile) await page.locator('.phonebar').click();
+	if (isMobile) await page.locator('.panel-show').click();
 	await page.getByRole('button', { name: String(newest - 1), exact: true }).click();
 	const lede = page.locator('.stats .lede');
 	await expect(lede).toContainText(/^Loading….* Citywide · January/);
@@ -101,7 +101,7 @@ test('the district lines: the total for a linked area does not need them', async
 	await expect(page.locator('main > [role=status]')).toHaveText(/^[1-9][\d,]* summonses, Manhattan, /);
 	await mendsWith(page, 'The district lines', mend);
 	expect(await drawn(page, 'area')).toBe(1);
-	if (isMobile) await page.locator('.phonebar').click();
+	if (isMobile) await page.locator('.panel-show').click();
 	await expect(page.getByRole('combobox', { name: 'Borough' })).toHaveValue('1');
 });
 

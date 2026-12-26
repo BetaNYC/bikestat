@@ -263,7 +263,7 @@ test('labels: a font each basemap serves, and plain notes for each mode', () => 
 	assert.match(C.drawNote('grid'), /Zoom in/);
 	assert.match(C.drawNote('dense', 'flat', 4200), /4,200 NYPD points.*fewer months/);
 	assert.match(C.drawNote('stacks', 'flat'), /one summons.*Press 3D/);
-	assert.match(C.drawNote('stacks', '3d'), /press 2D/);
+	assert.match(C.drawNote('stacks', '3d'), /press 3D again/);
 });
 
 test('chip zoom: chips from 12.6 (12.5 with an area), and 3D columns limited by points', () => {

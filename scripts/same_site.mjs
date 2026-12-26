@@ -59,7 +59,8 @@ async function look(browser, port, name, hash) {
 		const words = (sel) => [...document.querySelectorAll(sel)].map((e) => e.innerText.replace(/\s+/g, ' ')).join(' | ');
 		const { mode, view, points, drawn } = window.__bikestat_draw;
 		return {
-			panel: words('#panel'), legend: words('.legend'), tip: words('#map-tips'), said: words('main > [role=status]'), chips: words('.applied'),
+			panel: words('#panel').replace(/^\s*(Hide filters|Map options a prototype .*? other things) /, '').trim(), // its top changed in #49
+			legend: words('.legend'), tip: words('#map-tips'), said: words('main > [role=status]'), chips: words('.applied'),
 			link: location.hash, place: [r(c.lng), r(c.lat), r(m.getZoom()), r(m.getPitch()), r(m.getBearing())].join(' '),
 			drawing: { mode, view, points, drawn },
 			layers: m.getStyle().layers.filter((l) => l.source && l.source !== 'esri' && l.layout?.visibility !== 'none').map((l) => `${l.id}:${m.queryRenderedFeatures({ layers: [l.id] }).length}`).filter((l) => !l.endsWith(':0')).join(' ')

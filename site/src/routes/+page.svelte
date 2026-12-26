@@ -13,14 +13,15 @@
 	import Filters from '#lib/ui/Filters.svelte';
 	import Legend from '#lib/ui/Legend.svelte';
 	import MapTips from '#lib/ui/MapTips.svelte';
+	import MapTools from '#lib/ui/MapTools.svelte';
 	import Problems from '#lib/ui/Problems.svelte';
 	import Stats from '#lib/ui/Stats.svelte';
 	import Summary from '#lib/ui/Summary.svelte';
+	import TopBar from '#lib/ui/TopBar.svelte';
 
 	const files = dataFiles(asset('/data/'));
-	const LOGO = asset('/img/betanyc-logo.svg');
 	const ABOUT = resolve('/about/');
-	/** Save the map's view for this tab, so the About page's "Back to the map" returns to it. */
+	/** Save the map's view for this tab, so the About page's links to the map return to it. */
 	function saveView() { try { sessionStorage.setItem(MAP_HASH_KEY, location.hash); } catch { /* back goes to the default view */ } }
 
 	let meta = $state.raw(/** @type {any} */ (null));
@@ -33,18 +34,20 @@
 	let areas = $state.raw(/** @type {{ id: string, label: string }[]} */ ([])); // the list for the picked kind
 	let phone = $state(false), sheet = $state(false); // sheet: the phone's panel is open
 	let legendOpen = $state(true), filtersOpen = $state(true), tipsOpen = $state(true);
+	let panelOpen = $derived(phone ? sheet : filtersOpen);
 	let note = $state(''), street = $state(''), cardOpen = $state(false);
 	let shown = $state({ deaths: 0, ghosts: 0, links: 0, houses: 0 }); // markers on the map, for the legend
 	let datePrev = $state.raw(/** @type {[string, string] | null} */ (null)); // the months before a year or month was clicked
 
-	let mapEl;
+	let mapEl, creditEl;
+	let there = $state(false), tilted = $state(false); // the map is on the page; it is in 3D
 	/** @type {Awaited<ReturnType<typeof import('#lib/drawing.js').openMap>> | null} */
 	let map = null; // drawing.js, once it is here. The totals do not wait for it
 	let areaLines = /** @type {any} */ (null);
 	let look = /** @type {any} */ (null); // where the link says to look, until a picked area says otherwise
 	let gone = $state(false); // the numbers for this filter could not load
 	const totalsTurn = latest();
-	const problems = problemList(() => keepFocus(phone ? (sheet ? '#panel' : '.phonebar') : filtersOpen ? '#panel' : '.panel-show'), // "Try again" is gone
+	const problems = problemList(() => keepFocus(panelOpen ? '#panel' : '.panel-show'), // "Try again" is gone
 		async () => { await files.renew(); location.reload(); });
 
 	const filter = () => $state.snapshot(f);
@@ -52,6 +55,7 @@
 	const summonses = (p, onProgress) => files.summons(p, meta.years, onProgress);
 	const percent = ({ done, total }) => (total ? `Loading… ${Math.floor((100 * done) / total)}%` : 'Loading…');
 	let place = $derived(!f ? '' : f.geo === 'citywide' ? 'Citywide' : !f.identifier ? allAreas(f.geo) : areaLabel(f.geo, f.identifier, meta.boundaries));
+	let big = $derived(status.match(/^[\d,]+(?= )/)?.[0] ?? ''); // the number in it
 	let chips = $derived(f ? D.applied(f, meta) : []);
 
 	/** Put the filter and the map's place in the link. */
@@ -91,7 +95,7 @@
 		if (geo !== f.geo) { areaLines = null; areas = []; map?.area(null, '', false); } // the old lines and list are not of the new kind
 		[f.geo, f.identifier] = [geo, id];
 		if (id && fly) look = null;
-		if (phone && sheet && id) closeSheet();
+		if (phone && sheet && id) setPanel(false);
 		refresh(); // the total does not need the lines
 		if (load) {
 			let lines = null;
@@ -107,6 +111,7 @@
 		// on a phone the open legend covers most of the map, so picking an area folds it away (not
 		// remembered: the next visit opens it as the person left it)
 		if (id && areaLines && phone) legendOpen = false;
+		await tick(); // the map measures what sits over it
 		map?.area(areaLines, f.identifier, fly);
 	}
 
@@ -141,24 +146,21 @@
 		const changed = tick();
 		changed.then(() => { if (document.activeElement === document.body) focusOn(changed, sel); });
 	}
-	/** Close the phone's panel and put focus back on its button, so the keyboard keeps its place. */
-	function closeSheet() {
-		sheet = false;
-		/** @type {HTMLElement | null} */ (document.querySelector('.phonebar'))?.focus();
-	}
 	/** Escape closes the phone's panel, or a card on the map. In the search box, it clears the typed words first. */
 	function onEscape(e) {
 		if (e.key !== 'Escape' || (e.target.type === 'search' && e.target.value)) return;
-		if (phone && sheet) closeSheet();
+		if (phone && sheet) setPanel(false);
 		else map?.closeCard();
 	}
 	/** Open or close a box, remember it on this device, and move focus to the button that replaced the one pressed.
 	 * The link does not change. */
 	function setLegend(open) { legendOpen = open; rememberOpen('legend', open); focusOn(tick(), open ? '.lg-toggle' : '.legend-pill'); }
 	function setTips(open) { tipsOpen = open; rememberOpen('tips', open); focusOn(tick(), open ? '.note-close' : '.note-pill'); }
-	function setFilters(open) {
-		filtersOpen = open;
-		rememberOpen('filters', open);
+	/** On a phone the panel starts closed at each visit, so that is not remembered. */
+	function setPanel(open) {
+		if (phone) sheet = open;
+		else { filtersOpen = open; rememberOpen('filters', open); }
+		if (phone && open) map?.closeCard(); // the panel would cover half of it
 		const changed = tick();
 		changed.then(() => map?.resize()); // the map's box changed size
 		focusOn(changed, open ? '.panel-hide' : '.panel-show');
@@ -167,8 +169,7 @@
 	 * would put #panel where the filters are kept in the URL, and the page would reload without them. */
 	function skipToPanel(e) {
 		e.preventDefault();
-		if (phone) sheet = true;
-		else if (!filtersOpen) setFilters(true);
+		if (!panelOpen) setPanel(true);
 		focusOn(tick(), '#panel');
 	}
 	/** Clear one applied filter (or 'all'), from the totals or the floating summary. */
@@ -176,7 +177,7 @@
 		D.clearApplied(f, meta, k);
 		if (k !== 'veh' && k !== 'code') datePrev = null;
 		refresh();
-		keepFocus(phone || filtersOpen ? '.lede' : '.panel-show');
+		keepFocus(panelOpen ? '.lede' : '.panel-show');
 	}
 
 	onMount(() => {
@@ -209,21 +210,22 @@
 		let kind = '';
 		/** Say it once the map is there: its "Try again" must not start another one in the middle of this one. */
 		const say = () => { if (kind === 'none') problems.add('street', 'The street map', null, startMap); else problems.clear('street'); };
-		if (map) { look = map.view(); map.remove(); map = null; }
+		if (map) { look = map.view(); map.remove(); map = null; there = false; }
 		const first = summonses(filter()).catch(() => {}); // refresh() says what went wrong
 		const base = chooseBasemap(); // asked while the map's code is on its way
 		let ready;
 		try {
 			const { openMap } = await import('#lib/drawing.js');
-			ready = await openMap(mapEl, {
+			ready = await openMap(mapEl, creditEl, {
 				street: base, files, meta, view: look, filter, summonses, problems, phone: () => phone,
 				onnote: (t) => { note = t; }, onstreet: (k) => { kind = k; street = STREET_NOTE[k]; if (!starting) say(); }, onshown: (n) => { Object.assign(shown, n); }, onmove: link,
-				oncard: (open) => { cardOpen = open; if (!open) keepFocus('.maplibregl-canvas'); }, onpick: (area) => setArea(f.geo, area)
+				oncard: (open) => { cardOpen = open; if (!open) keepFocus('.maplibregl-canvas'); else sheet = false; }, ontilt: (on) => { tilted = on; }, onpick: (area) => setArea(f.geo, area)
 			});
 		} catch (e) { console.error(e); problems.add('map', 'The map', e, startMap); return; } finally { starting = false; }
 		say();
 		problems.clear('map');
 		map = ready;
+		there = true;
 		// on a phone the tips cover the bottom of the map: with them there first, the area is put clear of them
 		if (phone) { await map.summonses(); await tick(); }
 		map.area(areaLines, f.identifier, !look);
@@ -238,58 +240,61 @@
 <svelte:window onkeydown={onEscape} />
 <svelte:head><title>BikeStat - a prototype visualizing moving violations &amp; maybe other things</title></svelte:head>
 
-<a class="skip" href="#panel" onclick={skipToPanel}>Skip to filters and totals</a>
-<div class="app" class:phone>
-	<header class="top">
-		<a class="brand" href="https://beta.nyc" aria-label="BetaNYC"><img src={LOGO} alt="BetaNYC" width="88" height="30" /></a>
-		<div class="titles">
-			<h1>BikeStat</h1>
-			<p class="tag">a prototype visualizing moving violations &amp; maybe other things</p>
-		</div>
-		<a class="about-btn" href={ABOUT} data-sveltekit-reload onclick={saveView}>About the data</a>
-	</header>
+<a class="skip" href="#panel" onclick={skipToPanel}>Skip to map options</a>
+<div class="app" class:phone class:sheet={phone && sheet}>
+	<TopBar page="map" onabout={saveView} />
 
 	<main class="body">
 		<p class="vh" role="status">{said}</p>
-		<!-- the open phone panel covers the map, so the keyboard skips the map until it closes -->
-		<div class="mapwrap" inert={phone && sheet}>
+		<div class="mapwrap">
 			<div class="map" bind:this={mapEl} role="region" aria-label="Map of summonses and bike routes"></div>
-			{#if f}<Legend {f} {phone} {shown} open={legendOpen} onopen={setLegend} onretired={() => toggle('retired')} />{/if}
-			{#if phone ? !sheet : !filtersOpen}<Problems list={problems.list} floating />{/if}
-			{#if !phone && !filtersOpen && f}<Summary {f} {place} {chips} total={status} onshow={() => setFilters(true)} onclear={clearChip} />{/if}
-			<!-- On phones an open card would sit under the tips, so they step aside until it closes (Noel, 2026-12-04). -->
-			{#if !(phone && cardOpen)}<MapTips {note} {street} {phone} open={tipsOpen} onopen={setTips} />{/if}
+			<!-- What sits over the map, in rows that make room for each other: nothing here can cover anything else. -->
+			<div class="over">
+				<div class="hi">
+					{#if there}<MapTools {tilted} onzoom={(by) => map?.zoom(by)} ontilt={() => map?.tilt()} />{/if}
+					{#if f}<Legend {f} {phone} {shown} open={legendOpen} onopen={setLegend} onretired={() => toggle('retired')} />{/if}
+					{#if !phone && !filtersOpen && f}<Summary {f} {place} {chips} total={status} onclear={clearChip} />{/if}
+				</div>
+				<div class="lo">
+					<!-- On phones an open card would sit under the tips, so they step aside until it closes (Noel, 2026-12-04). -->
+					{#if !(phone && cardOpen)}<MapTips {note} {street} {phone} open={tipsOpen} onopen={setTips} />{/if}
+					<div class="foot">
+						<div class="credit maplibregl-ctrl-bottom-left" bind:this={creditEl}></div>
+						{#if !panelOpen}<button type="button" class="panel-show" aria-expanded="false" aria-controls="panel" onclick={() => setPanel(true)}>Map options</button>{/if}
+					</div>
+				</div>
+			</div>
+			{#if !panelOpen}<Problems list={problems.list} floating />{/if}
 		</div>
 
 		{#if phone && f}
-			<button class="phonebar" aria-expanded={sheet} aria-controls="panel" onclick={() => (sheet = !sheet)}>
-				<span><strong>{status}</strong><br /><small>{place} · {monthSpan(f.startDate, f.endDate)}</small></span>
-				<span class="pb-btn">{sheet ? 'Show map' : 'Filters and totals'}</span>
-			</button>
+			<p class="strip"><strong>{#if big}<b>{big}</b>{/if}{status.slice(big.length)}</strong><br /><small>{place} · {monthSpan(f.startDate, f.endDate)}</small></p>
 		{/if}
 
-		<aside id="panel" class="panel" class:open={sheet} class:hidden={!phone && !filtersOpen} aria-label="Filters and totals" tabindex="-1">
-			{#if !phone}
-				<button type="button" class="panel-hide" aria-expanded="true" aria-controls="panel" onclick={() => setFilters(false)}>
-					Hide filters <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-				</button>
-			{/if}
-			{#if !phone || sheet}<Problems list={problems.list} />{/if}
-			{#if f && meta}
-				<Filters {f} {meta} {areas} onlayer={() => toggle('ctx')} onstations={() => toggle('sh')} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} {saving} />
-				<hr />
-				{#if stats}<Stats s={stats} {loading} {gone} {f} {meta} {place} {chips} back={D.canGoBack(f, meta, datePrev)} about={ABOUT} onabout={saveView}
-					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
-					oncode={(k) => { D.pickCode(f, k); refresh(); }}
-					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
-					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh().then(() => keepFocus('#h-month')); }}
-					onclear={clearChip} />{:else}<p>{status}</p>{/if}
-				<hr />
-				<!-- The long sources note moved to the About page (Noel, 2026-12-04). -->
-				<p class="src"><a href={`${ABOUT}#sources`} data-sveltekit-reload onclick={saveView}>Sources and what BetaNYC changed</a></p>
-			{:else if !problems.list.length}
-				<p>Loading…</p>
-			{/if}
+		<aside id="panel" class="panel" class:hidden={!panelOpen} aria-label="Map options" tabindex="-1">
+			<div class="head">
+				<h2>Map options</h2>
+				<button type="button" class="panel-hide" aria-label="Close map options" aria-expanded="true" aria-controls="panel" onclick={() => setPanel(false)}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+			</div>
+			<div class="opts">
+				<p class="tag">a prototype visualizing moving violations &amp; maybe other things</p>
+				{#if panelOpen}<Problems list={problems.list} />{/if}
+				{#if f && meta}
+					<Filters {f} {meta} {areas} onlayer={() => toggle('ctx')} onstations={() => toggle('sh')} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} {saving} />
+					<hr />
+					{#if stats}<Stats s={stats} {loading} {gone} {f} {meta} {place} {chips} back={D.canGoBack(f, meta, datePrev)} about={ABOUT} onabout={saveView}
+						onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
+						oncode={(k) => { D.pickCode(f, k); refresh(); }}
+						onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
+						onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh().then(() => keepFocus('#h-month')); }}
+						onclear={clearChip} />{:else}<p>{status}</p>{/if}
+					<hr />
+					<!-- The long sources note moved to the About page (Noel, 2026-12-04). -->
+					<p class="src"><a href={`${ABOUT}#sources`} data-sveltekit-reload onclick={saveView}>Sources and what BetaNYC changed</a></p>
+				{:else if !problems.list.length}
+					<p>Loading…</p>
+				{/if}
+			</div>
 		</aside>
 	</main>
 </div>
@@ -298,43 +303,50 @@
 	.skip { position: absolute; left: 8px; top: -6rem; background: var(--nys-color-theme); color: #fff; padding: 8px 14px; z-index: 100; }
 	.skip:focus { top: 8px; }
 	.app { position: fixed; inset: 0; display: flex; flex-direction: column; }
-	.top { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 4px solid var(--nys-color-theme); background: #fff; z-index: 5; }
-	.brand { line-height: 0; }
-	.brand img { height: 30px; width: auto; display: block; }
-	.titles { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
-	h1 { margin: 0; font: 700 1.35rem/1.2 var(--nys-font-family-heading); color: var(--nys-color-theme-strong); }
-	.tag { margin: 0; font-size: .8125rem; color: var(--nys-color-text-weak); }
-	.about-btn { display: inline-flex; align-items: center; text-decoration: none; margin-left: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--nys-color-theme); border-radius: var(--nys-radius-md, 4px);
-		background: #fff; color: var(--nys-color-theme-strong); font: 600 .9375rem var(--nys-font-family-ui); cursor: pointer; white-space: nowrap; }
-	.body { flex: 1; min-height: 0; display: flex; position: relative; }
-	.mapwrap { flex: 1; position: relative; min-width: 0; container-type: size; } /* the tips and the legend go by the map's size, not the window's */
+	.body { flex: 1; min-height: 0; display: flex; position: relative; container: body / size; }
+	.mapwrap { flex: 1; position: relative; min-width: 0; container: mapwrap / size; } /* what sits over the map goes by the map's size, not the window's */
 	.map { position: absolute; inset: 0; }
-	.panel { width: 380px; flex: 0 0 380px; overflow-y: auto; padding: 16px; border-left: 1px solid var(--nys-color-neutral-100, #d0d0ce); background: #fff; }
+	/* The legend gives way first, down to the height of the three buttons beside it; then the tips. The credit and "Map options" never do. */
+	.over { position: absolute; inset: 10px calc(10px + var(--r)) 10px 10px; z-index: 2; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+	.hi { flex: none; display: flex; align-items: flex-start; gap: 10px; }
+	.hi:has(:global(.legend)) { flex: 0 1000 auto; min-height: 144px; }
+	.lo { flex: 0 1 auto; min-height: 0; margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+	.hi > :global(*), .lo > :global(:not(.foot)), .panel-show { pointer-events: auto; }
+	.foot { flex: none; align-self: stretch; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+	.credit { position: static; flex: 1 1 10rem; font: 11px/20px var(--nys-font-family-body); }
+	.credit :global(.maplibregl-ctrl-attrib.maplibregl-compact) { float: none; width: fit-content; margin: 0; }
+	.panel-show { margin-left: auto; min-height: 44px; padding: 0 18px; border: 2px solid var(--nys-color-theme); border-radius: 22px; background: #fff; color: var(--nys-color-theme);
+		font: 700 .9375rem/1.4 var(--nys-font-family-ui); box-shadow: 0 2px 8px rgba(0, 0, 0, .4); cursor: pointer; }
+	@container mapwrap (max-height: 360px) { .hi:has(:global(.legend)) { min-height: 4rem; } }
+
+	.panel { width: 380px; flex: 0 0 380px; display: flex; flex-direction: column; border-left: 3px solid var(--nys-color-theme); background: #fff; }
+	.opts { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; }
 	.panel.hidden { display: none; }
+	.head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--nys-color-neutral-100, #d0d0ce); }
+	h2 { margin: 0; color: var(--nys-color-theme); font: 700 1rem/1.25 var(--nys-font-family-heading); }
+	.panel-hide { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--nys-color-ink); cursor: pointer; }
+	.panel-hide svg { display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+	.panel-hide:focus-visible { outline-offset: -3px; }
+	.tag { margin: 10px 0 14px; font-size: .8125rem; color: var(--nys-color-text-weak); }
 	hr { border: 0; border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); margin: 20px 0; }
 	.src { font-size: .8125rem; line-height: 1.5; color: var(--nys-color-text-weak); }
 	.src a { color: var(--nys-color-link); }
-	.phone .top { padding: 6px 12px; gap: 8px; flex-wrap: wrap; } /* a second line only when the text is very big; so does .phonebar */
-	.phone .titles { flex: 1 1 6rem; }
-	.phone h1 { font-size: 1.15rem; }
-	.phone .tag { font-size: .75rem; }
-	.phone .about-btn { padding: 0 10px; font-size: .875rem; }
-	.phone .brand img { height: 24px; }
-	.phone .body { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+
+	/* A phone: the total in a strip under the map. The panel comes up over the map, half the screen at most, with the map's buttons above it and the total below. */
+	.phone .body { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); --sheet: min(50dvh, 100% - 164px); }
 	.phone .mapwrap, .phone .panel { grid-area: 1 / 1; }
-	.phone .panel { width: auto; border-left: 0; z-index: 6; display: none; padding: 16px; }
-	.phone .panel.open { display: block; }
-	.phonebar { grid-area: 2 / 1; min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px; border: 0;
-		border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); background: #fff; color: var(--nys-color-ink); font: .875rem var(--nys-font-family-ui);
-		text-align: left; cursor: pointer; }
-	.phonebar > :first-child { flex: 1 1 8rem; }
-	.phonebar small { color: var(--nys-color-text-weak); }
-	.pb-btn { flex: 0 0 auto; min-height: 44px; display: grid; place-items: center; padding: 0 12px; border-radius: var(--nys-radius-md, 4px);
-		background: var(--nys-color-theme); color: #fff; font-weight: 600; }
-	.panel-hide { display: flex; align-items: center; gap: 6px; min-height: 36px; margin: -4px 0 12px auto; padding: 0 12px; cursor: pointer;
-		border: 1px solid var(--nys-color-theme); border-radius: 18px; background: #fff; color: var(--nys-color-theme-strong);
-		font: 600 .875rem var(--nys-font-family-ui); }
-	.panel-hide:hover { background: #eef4f8; }
-	.panel-hide:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
-	.chev { flex: 0 0 12px; }
+	.phone .panel { z-index: 6; align-self: end; width: auto; height: var(--sheet); padding-right: var(--r); overflow: hidden; border: 0; border-top: 3px solid var(--nys-color-theme); border-radius: 12px 12px 0 0;
+		box-shadow: 0 -3px 14px rgba(0, 0, 0, .4); }
+	.phone .hi > :global(.tools) { order: 1; margin-left: auto; }
+	.sheet .over { bottom: calc(var(--sheet) + 10px); }
+	.sheet .lo { display: none; }
+	.strip { grid-area: 2 / 1; z-index: 6; margin: 0; padding: 6px calc(12px + var(--r)) 8px 12px; border-top: 3px solid var(--nys-color-theme); background: #fff; font-size: .9375rem; line-height: 1.4; }
+	.strip strong { font-weight: 600; }
+	.strip b { font: 700 1.25rem/1.25 var(--nys-font-family-heading); color: var(--nys-color-theme); }
+	.strip small { font-size: .8125rem; color: var(--nys-color-text-weak); }
+	/* No room for both, on a phone on its side or with very big text: the panel takes all of it, and the keyboard skips the map. */
+	@container body (max-height: 24rem) {
+		.phone .panel { height: 100%; }
+		.sheet .mapwrap { visibility: hidden; }
+	}
 </style>

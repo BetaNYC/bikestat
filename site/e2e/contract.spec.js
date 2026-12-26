@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 	await page.route('**/data/boundaries/borough.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [square('1', -74), square('3', -73.95)] } }));
 });
 const said = (page) => page.locator('main > [role=status]');
-const panel = async (page, isMobile) => { if (isMobile) await page.locator('.phonebar').click(); };
+const panel = async (page, isMobile) => { if (isMobile) await page.locator('.panel-show').click(); };
 const settled = (page) => page.evaluate(async () => { const m = window.__bikestat_map; do { m.triggerRepaint(); await m.once('idle'); } while (m.isMoving()); });
 /** Tap the map at a place, or some pixels above it. */
 const tap = async (page, lngLat, up = 0) => {
@@ -23,9 +23,13 @@ test('2: About, and back to the same view', async ({ page }) => {
 	await openMap(page, '/#/?start=2026-03&end=2026-04&lat=40.75&lng=-73.99&zoom=15');
 	await expect(page).toHaveURL(/zoom=15/);
 	const link = page.url();
-	await page.getByRole('link', { name: 'About the data' }).click();
-	await expect(page.getByRole('heading', { name: 'About the data' })).toBeVisible();
-	await page.getByRole('link', { name: 'Back to the map' }).first().click();
+	for (const back of ['Back to the map', 'Map']) {
+		await page.getByRole('link', { name: 'About', exact: true }).click();
+		await expect(page.getByRole('heading', { name: 'About the data' })).toBeVisible();
+		await page.getByRole('link', { name: back, exact: true }).click();
+		await expect(page).toHaveURL(link);
+	}
+	await page.getByRole('link', { name: 'Map', exact: true }).click(); // the tab of this page: nothing is lost
 	await expect(page).toHaveURL(link);
 	await expect(said(page)).toHaveText(/March 2026 to April 2026/);
 });
@@ -145,7 +149,7 @@ test('28, 29, 30: the legend, the panel and the tips open and close, and this de
 	const wide = () => page.evaluate(() => window.__bikestat_map.getCanvas().clientWidth);
 	const before = await wide();
 	if (!isMobile) {
-		await page.getByRole('button', { name: 'Hide filters' }).click();
+		await page.getByRole('button', { name: 'Close map options' }).click();
 		await expect.poll(wide).toBe(before + 380);
 		await expect(page.locator('.fs-total')).toHaveText(/^[\d,]+ summonses\s*Citywide · January \d{4}/);
 	}
@@ -174,21 +178,60 @@ test('44: the preview card and the noindex tag. 45: BetaNYC’s blue and fonts',
 	const png = await (await page.request.get('/img/social-card.png')).body();
 	expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
 	await page.goto('/');
-	const h1 = await page.locator('h1').evaluate((e) => [getComputedStyle(e).fontFamily, getComputedStyle(document.querySelector('.top')).borderBottomColor]);
+	const h1 = await page.locator('h1').evaluate((e) => [getComputedStyle(e).fontFamily, getComputedStyle(document.querySelector('.top')).backgroundColor]);
 	expect(h1[0]).toMatch(/Poppins|Roboto/);
 	expect(h1[1]).toBe('rgb(35, 89, 168)');
 });
 
-test('47: zoom, compass and 3D buttons', async ({ page }) => {
+test('47: zoom and 3D buttons, and 3D off turns the map back north', async ({ page }) => {
 	await openMap(page, '/#/?lat=40.75&lng=-73.99&zoom=13&pitch=40&bearing=30');
 	const at = () => page.evaluate(() => { const m = window.__bikestat_map; return [m.getZoom(), m.getPitch(), m.getBearing()].map(Math.round); });
 	expect(await at()).toEqual([13, 40, 30]);
 	await page.getByRole('button', { name: 'Zoom in' }).click();
 	await expect.poll(at).toEqual([14, 40, 30]);
-	await page.locator('.maplibregl-ctrl-compass').click();
+	const tilt = page.getByRole('button', { name: '3D', exact: true });
+	await expect(tilt).toHaveAttribute('aria-pressed', 'true'); // the link opened tilted
+	await tilt.click();
 	await expect.poll(at).toEqual([14, 0, 0]);
-	await page.getByRole('button', { name: /^3D/ }).click();
+	await expect(tilt).toHaveAttribute('aria-pressed', 'false');
+	await tilt.click();
 	await expect.poll(at).toEqual([14, 60, 0]);
-	await page.getByRole('button', { name: /^2D/ }).click();
-	await expect.poll(at).toEqual([14, 0, 0]);
+	await page.getByRole('button', { name: 'Zoom out' }).click();
+	await expect.poll(at).toEqual([13, 60, 0]);
+	await page.evaluate(() => window.__bikestat_map.jumpTo({ pitch: 0, bearing: 30 })); // turned but flat, as two fingers can
+	await tilt.click();
+	await expect.poll(at).toEqual([13, 60, 30]);
+	await tilt.click();
+	await expect.poll(at).toEqual([13, 0, 0]);
+});
+
+test('#49: the bar, the buttons and the panel are where BetaNYC’s other maps have them', async ({ page, isMobile }) => {
+	const box = (sel) => page.locator(sel).first().evaluate((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return [x, y, width, height].map(Math.round); });
+	const bar = () => page.evaluate(() => { const c = (s) => getComputedStyle(document.querySelector(s)); return [c('.top').backgroundColor, c('.top nav a').color, c('.top nav [aria-current]').borderBottomColor, document.querySelector('.top nav [aria-current]').textContent]; });
+	const tall = isMobile ? 86 : 52, wide = isMobile ? 390 : 1440;
+	await page.goto('/about/');
+	expect(await box('.top')).toEqual([0, 0, wide, tall]);
+	expect(await bar()).toEqual(['rgb(35, 89, 168)', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)', 'About']);
+	await expect(page.locator('meta[name=description]')).toHaveAttribute('content', /a prototype visualizing moving violations & maybe other things/);
+	await openMap(page);
+	expect(await box('.top')).toEqual([0, 0, wide, tall]);
+	expect(await bar()).toEqual(['rgb(35, 89, 168)', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)', 'Map']);
+	await expect(page.locator('.top nav a')).toHaveText(['Map', 'About']);
+	const x = isMobile ? 336 : 10;
+	for (const i of [0, 1, 2]) expect(await page.locator('.tools button').nth(i).evaluate((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); })).toEqual([x, tall + 10 + 50 * i, 44, 44]);
+	const pill = page.getByRole('button', { name: 'Map options', exact: true });
+	if (!isMobile) await page.getByRole('button', { name: 'Close map options' }).click();
+	const right = await pill.evaluate((e) => { const r = e.getBoundingClientRect(), m = document.querySelector('.mapwrap').getBoundingClientRect(); return [m.right - r.right, m.bottom - r.bottom, r.height].map(Math.round); });
+	expect(right).toEqual([10, 10, 44]);
+	await pill.click();
+	await expect(page.locator('#panel h2').first()).toHaveText('Map options');
+	await expect(page.locator('#panel .tag')).toHaveText('a prototype visualizing moving violations & maybe other things');
+	await expect(page.getByRole('button', { name: 'Close map options' })).toBeFocused();
+	if (isMobile) { // the total, the map's buttons and the panel are all in sight
+		await expect(page.locator('.strip')).toBeInViewport({ ratio: 1 });
+		await page.getByRole('checkbox', { name: 'MOPED' }).uncheck();
+		await expect(page.locator('.strip')).toContainText(/^[\d,]+ summonses/);
+		await page.getByRole('button', { name: 'Zoom in' }).click();
+		await expect(page.locator('#panel')).toBeVisible();
+	}
 });

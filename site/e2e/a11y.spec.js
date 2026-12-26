@@ -23,7 +23,7 @@ async function expectNoViolations(page) {
 test('axe: map, panel open and hidden', async ({ page, isMobile }) => {
 	await openMap(page);
 	await expectNoViolations(page); // desktop: panel open; phone: panel hidden
-	await page.locator(isMobile ? '.phonebar' : '.panel-hide').click();
+	await page.locator(isMobile ? '.panel-show' : '.panel-hide').click();
 	await expect(page.locator('#panel')).toBeVisible({ visible: isMobile });
 	await expectNoViolations(page);
 });
@@ -50,7 +50,7 @@ test('the map credit is not covered by the map tip', async ({ page }) => {
 test('keyboard: Escape closes the phone panel and focus goes back to its button', async ({ page, isMobile }) => {
 	test.skip(!isMobile, 'the desktop panel is not a sheet over the map');
 	await openMap(page);
-	const bar = page.locator('.phonebar');
+	const bar = page.locator('.panel-show');
 	await bar.focus();
 	await page.keyboard.press('Enter');
 	await expect(page.locator('#panel')).toBeVisible();
@@ -79,36 +79,62 @@ test('keyboard: the skip link lands in the panel, open or closed, and keeps the 
 
 test('keyboard: Tab never reaches what the phone panel covers', async ({ page, isMobile }) => {
 	test.skip(!isMobile, 'the desktop panel is not a sheet over the map');
+	const about = page.locator('.top nav a').last(); // the last thing before the map
+	// Tab from there through the page: some of each stop must be in sight
+	const stops = async () => {
+		const out = [];
+		await about.focus();
+		for (let i = 0; i < 80; i++) {
+			await page.keyboard.press('Tab');
+			const at = await page.evaluate(() => {
+				const a = document.activeElement;
+				if (!a || a === document.body) return null;
+				const r = a.getBoundingClientRect(), seen = [.1, .3, .5, .7, .9].some((v) => [.1, .5, .9].some((h) => { const e = document.elementFromPoint(r.x + r.width * h, r.y + r.height * v); return e && (a.contains(e) || a.closest('label')?.contains(e)); }));
+				return { what: a.className || a.tagName, map: !!a.closest('.mapwrap'), seen };
+			});
+			if (!at) break;
+			out.push(at);
+		}
+		return out;
+	};
 	await openMap(page);
-	await page.locator('.phonebar').click();
+	await page.locator('.panel-show').click();
 	await expect(page.locator('#panel')).toBeVisible();
-	await page.locator('.about-btn').focus(); // the last thing before the map
-	await page.keyboard.press('Tab');
-	await expect(page.locator('.phonebar')).toBeFocused();
-	await page.keyboard.press('Shift+Tab');
-	await expect(page.locator('.about-btn')).toBeFocused();
+	const half = await stops();
+	expect(half.length).toBeGreaterThan(20);
+	expect(half.filter((s) => !s.seen)).toEqual([]);
+	expect(half.filter((s) => s.map).length).toBeGreaterThan(3); // the map and its buttons, above the panel
+	// a phone on its side: the panel takes all of the map's room
+	await page.setViewportSize({ width: 667, height: 375 });
+	const full = await stops();
+	expect(full.filter((s) => s.map || !s.seen)).toEqual([]);
+	await page.keyboard.press('Escape');
+	await expect(page.locator('.panel-show')).toBeFocused();
 });
 
 /** One made-up borough, so a pull request does not download the district lines. */
 const stubBorough = (page) => page.route('**/data/boundaries/borough.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [
 	{ type: 'Feature', properties: { identifier: '5' }, geometry: { type: 'Polygon', coordinates: [[[-74, 40.7], [-73.9, 40.7], [-73.9, 40.8], [-74, 40.8], [-74, 40.7]]] } }] } }));
 
-test('phone: picking an area closes the panel, focus goes back to its button, and the button shows all its words', async ({ page, isMobile }) => {
+test('phone: picking an area closes the panel, focus goes back to its button, and the strip shows all its words', async ({ page, isMobile }) => {
 	test.skip(!isMobile, 'picking an area leaves the desktop panel open');
 	await stubBorough(page);
 	await page.setViewportSize({ width: 320, height: 568 });
 	await openMap(page);
-	const bar = page.locator('.phonebar');
+	const bar = page.locator('.panel-show');
 	await bar.click();
 	await page.getByRole('button', { name: 'Borough', exact: true }).click();
 	await page.getByRole('combobox', { name: 'Borough' }).selectOption('5');
 	await expect(page.locator('#panel')).toBeHidden();
 	await expect(bar).toBeFocused();
-	await expect(bar).toContainText(/\d summonses.*Staten Island/);
-	// the longest names wrap to four lines or more: the bar grows, and none of the words stick out of it
-	const out = await bar.evaluate((el) => {
+	const strip = page.locator('.strip');
+	await expect(strip).toContainText(/\d summonses.*Staten Island/);
+	// the longest names wrap to more lines: the strip grows, and none of the words stick out of it
+	const out = await strip.evaluate((el) => {
 		el.querySelector('small').textContent = 'The Battery-Governors Island-Ellis Island-Liberty Island (Manhattan) · January 2026 to September 2026';
-		const b = el.getBoundingClientRect(), t = el.querySelector('span').getBoundingClientRect();
+		const words = document.createRange();
+		words.selectNodeContents(el);
+		const b = el.getBoundingClientRect(), t = words.getBoundingClientRect();
 		return Math.max(b.top - t.top, t.bottom - b.bottom);
 	});
 	expect(out).toBeLessThanOrEqual(0);
@@ -211,9 +237,13 @@ test('About the data: fits a 320 px screen, and the header never hides a heading
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test('the 3D button is called what it shows', async ({ page, isMobile }) => {
+test('the 3D button is called what it shows, and says if it is on', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same button on a phone');
 	await openMap(page);
-	await page.getByRole('button', { name: /^3D/ }).click();
-	await expect(page.getByRole('button', { name: /^2D/ })).toHaveText('2D');
+	const tilt = page.getByRole('button', { name: '3D', exact: true });
+	await expect(tilt).toHaveAttribute('aria-pressed', 'false');
+	await tilt.click();
+	await expect(tilt).toHaveAttribute('aria-pressed', 'true');
+	await expect(tilt).toHaveText('3D');
+	await expect(tilt).toHaveCSS('background-color', 'rgb(35, 89, 168)');
 });

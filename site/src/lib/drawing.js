@@ -1,25 +1,26 @@
 // Draws the page's filter on the map: gets the files a layer needs, gives them to it, and says what did not load.
 // This module brings MapLibre with it, so the page loads it apart: the totals do not wait for the map.
 import { chooseBackup } from './basemap.js';
+import { TILT_3D, TILT_OFF } from './chips.js';
 import { latest } from './data/files.js';
 import { addLayers, makeMap, openCard } from './map.js';
 
 /**
  * Open the map and keep it in step.
- * @param {HTMLElement} box
+ * @param {HTMLElement} box @param {HTMLElement} credit where the map's credit goes
  * @param {{
  *   street: Promise<{ kind: 'city' | 'fallback', style: any }>, files: ReturnType<typeof import('./data/files.js').dataFiles>, meta: any, view: any, phone: () => boolean,
  *   filter: () => any, summonses: (p: any) => Promise<any[]>, problems: { add: Function, clear: Function },
  *   onnote: (text: string) => void, onstreet: (kind: 'city' | 'fallback' | 'switched' | 'none') => void, onshown: (n: any) => void, oncard: (open: boolean) => void,
- *   onpick: (area: string) => void, onmove: () => void
+ *   onpick: (area: string) => void, onmove: () => void, ontilt: (tilted: boolean) => void
  * }} page street: chooseBasemap(), asked before this module was here. filter: what is set now. summonses: the years it covers. on...: what the page wants to hear.
  */
-export async function openMap(box, page) {
+export async function openMap(box, credit, page) {
 	const { files, filter, problems } = page;
 	box.replaceChildren(); // a try before may have left half a map
 	const chosen = await page.street, street = chosen.kind === 'city' ? chosen : await chooseBackup();
 	page.onstreet(street.kind);
-	const map = makeMap(box, street, page.view, { phone: page.phone(), onswitch: page.onstreet });
+	const map = makeMap(box, street, page.view, { phone: page.phone(), onswitch: page.onstreet }, credit);
 	await new Promise((ok) => map.once('style.load', ok)); // not 'load', which waits for every street map tile
 	const layers = await addLayers(map, street.kind, { words: files.routeWords, names: page.meta.boundaries });
 	const drawTurn = latest(), tapTurn = latest();
@@ -37,6 +38,9 @@ export async function openMap(box, page) {
 
 	/** The filter changed: what a pile's card says is not so any more. */
 	const closePile = () => { if (pile) card?.remove(); };
+
+	const tilted = () => map.getPitch() > TILT_OFF;
+	page.ontilt(tilted());
 
 	const drawing = {
 		/** The summonses. @param {boolean} [moved] only the map moved, not the filter */
@@ -94,6 +98,10 @@ export async function openMap(box, page) {
 			return { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
 		},
 		closeCard: () => card?.remove(),
+		/** @param {1 | -1} by */
+		zoom: (by) => (by > 0 ? map.zoomIn() : map.zoomOut()),
+		/** The 3D button: tilt the map, or lay it flat and turn it back north. */
+		tilt: () => map.easeTo(tilted() ? { pitch: 0, bearing: 0, duration: 600 } : { pitch: TILT_3D, duration: 600 }),
 		resize: () => map.resize(),
 		remove: () => map.remove()
 	};
@@ -123,18 +131,19 @@ export async function openMap(box, page) {
 	// pitch fires all through a tilt, so the chips stand up as soon as it is steep enough; zoomend makes the discs fit
 	for (const what of /** @type {const} */ (['pitch', 'zoomend'])) map.on(what, (e) => {
 		if (/** @type {any} */ (e).probe) return;
+		page.ontilt(tilted());
 		layers.summonses.tilt();
 		page.onnote(layers.summonses.note);
 	});
 	return drawing;
 }
 
-/** Room a picked area leaves for what sits over the map: the legend (top left), the zoom and 3D buttons (top right),
- * the tips (bottom). The filters panel is beside the map, not over it. @param {HTMLElement} box @param {boolean} phone */
+/** Room a picked area leaves for what sits over the map: the buttons and the legend (at the top), the tips, the credit
+ * and "Map options" (at the bottom). The panel is beside the map, not over it. @param {HTMLElement} box @param {boolean} phone */
 function room(box, phone) {
-	const tips = /** @type {HTMLElement | null} */ (document.querySelector('.mapwrap .note, .mapwrap .note-min'));
-	const bottom = tips ? box.clientHeight - tips.offsetTop + 8 : 40;
-	if (phone) return { top: 64, left: 16, right: 56, bottom };
-	const legend = /** @type {HTMLElement | null} */ (document.querySelector('section.legend'));
-	return { top: 56, left: legend ? legend.offsetLeft + legend.offsetWidth + 24 : 40, right: 64, bottom };
+	const at = box.getBoundingClientRect(), edge = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+	const low = edge('.mapwrap .lo');
+	const bottom = low?.height ? at.bottom - low.top + 8 : 40;
+	if (phone) return { top: 64, left: 16, right: 64, bottom };
+	return { top: 56, left: Math.max(edge('.tools')?.right ?? 0, edge('section.legend')?.right ?? 0) - at.left + 24, right: 24, bottom };
 }

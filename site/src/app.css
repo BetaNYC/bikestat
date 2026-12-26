@@ -13,6 +13,9 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #fff; color: var(--nys-color-ink); font: 400 1rem/1.5 var(--nys-font-family-body); }
+/* A closed iPhone Duo: Safari's own buttons can sit on the right 84px of the page, so nothing to tap or read goes there (as on BetaNYC's other maps). */
+:root { --r: 0px; }
+@media (device-width: 466px) and (min-width: 450px) and (max-width: 500px) { :root { --r: 84px; } }
 :focus-visible { outline: 3px solid var(--nys-color-focus); outline-offset: 2px; }
 .maplibregl-canvas:focus-visible { outline-offset: -3px; } /* the map cuts off anything outside its edge */
 .vh { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
