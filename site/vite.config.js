@@ -16,6 +16,9 @@ export default defineConfig({
 			// an accessibility warning from Svelte (a click on something the keyboard cannot reach) stops the build
 			onwarn(w, warn) { if (w.code.startsWith('a11y')) throw new Error(`${w.code}: ${w.message} (${w.filename})`); warn(w); },
 			adapter: adapter(),
+			// app.html names data/meta.json. A build with no data, as in the first pull request check, still works
+			// (deploy.yml checks that the data is there); any other missing file stops the build.
+			prerender: { handleHttpError: ({ path, message }) => { if (!path.endsWith('/data/meta.json')) throw new Error(message); console.warn(message); } },
 			// The site is served from the root of bikestat.beta.nyc, so BASE_PATH is unset (''). Set it only to serve from a subpath.
 			paths: { base: process.env.BASE_PATH ?? '' }
 		})
