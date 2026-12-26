@@ -251,6 +251,12 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     n, dmin, dmax, mapped = con.execute(
         "SELECT count(*), min(violation_date), max(violation_date), count(*) FILTER (WHERE has_geom) FROM summons").fetchone()
     print(f"summonses {n:,}  dates {dmin} .. {dmax}  mapped {mapped:,}")
+    # Months with none at all, between the first and the last: NYPD can start a new year before it gave out the end of
+    # the old one. The page says so, because a zero would look like nobody got a summons.
+    gaps = [r[0] for r in con.execute("""SELECT strftime(unnest(generate_series(date_trunc('month', min(violation_date)), max(violation_date), INTERVAL 1 MONTH)), '%Y-%m') AS ym
+      FROM summons EXCEPT SELECT strftime(violation_date, '%Y-%m') FROM summons ORDER BY ym""").fetchall()]
+    if gaps:
+        print(f"::warning::no summonses at all in {', '.join(gaps)}")
     out = SITE / "summons"
     out.mkdir(parents=True, exist_ok=True)
     for old in [*out.glob("*.parquet"), *out.glob("*.csv"), *(SITE / "packed").glob("summons-*.bin")]:
@@ -276,7 +282,7 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     return {"rows": n, "mapped": mapped, "min_date": str(dmin), "max_date": str(dmax),
             "min_month": str(dmin)[:7], "max_month": str(dmax)[:7], "years": years, "sizes_mb": sizes,
             "counts": counts, "codes": codes, "commands": commands, "unplaced": unplaced, "summons_sources": sources,
-            "history": HIST in files, "points_merged": len(moved), "kept_years": kept_years}
+            "history": HIST in files, "points_merged": len(moved), "kept_years": kept_years, "gaps": gaps}
 
 
 def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
