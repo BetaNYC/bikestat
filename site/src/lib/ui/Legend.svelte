@@ -55,15 +55,15 @@
 
 <style>
 	.legend { position: absolute; left: 10px; top: 10px; z-index: 2; background: rgba(255, 255, 255, .95); border-radius: var(--nys-radius-md, 4px);
-		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: 13px; max-width: 240px;
-		max-height: calc(100% - 130px); overflow-y: auto; } /* room for the tips under it */
-	@container (max-width: 960px) { .legend { max-height: calc(100% - 165px); } }
+		box-shadow: 0 1px 4px rgba(0, 0, 0, .25); padding: 8px 12px; font-size: .8125rem; max-width: min(15rem, calc(100% - 20px));
+		max-height: calc(100% - 8.125rem); overflow-y: auto; } /* room for the tips under it */
+	@container (max-width: 960px) { .legend { max-height: calc(100% - 10.3125rem); } }
 	.legend p { margin: 0; }
 	.lg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
-	.lg-head h2 { margin: 0; font: 700 14px var(--nys-font-family-ui); }
+	.lg-head h2 { margin: 0; font: 700 .875rem var(--nys-font-family-ui); }
 	.lg-toggle, .legend-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; cursor: pointer;
 		border: 1px solid var(--nys-color-theme); border-radius: 16px; background: #fff; color: var(--nys-color-theme-strong);
-		font: 600 13px var(--nys-font-family-ui); }
+		font: 600 .8125rem var(--nys-font-family-ui); }
 	.lg-toggle:hover, .legend-pill:hover { background: #eef4f8; }
 	.lg-toggle:focus-visible, .legend-pill:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
 	.legend-pill { position: absolute; left: 10px; top: 10px; z-index: 2; min-height: 40px; padding: 0 14px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
@@ -73,7 +73,7 @@
 	.dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid; flex: 0 0 12px; }
 	.dot.grid { opacity: .75; }
 	.chip { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px; margin: 0 1.5px; box-shadow: 0 0 0 1px #fff, 0 0 0 2px rgba(0, 0, 0, .25); }
-	.legend .sub { font-size: 12px; color: #4a4d4f; margin: 2px 0 !important; line-height: 1.3; }
+	.legend .sub { font-size: .75rem; color: #4a4d4f; margin: 2px 0 !important; line-height: 1.3; }
 	.ln { width: 24px; flex: 0 0 24px; border-top: 3px solid; }
 	.ln.dash { border-top-style: dashed; }
 	.ln.gw { border-top: 8px solid #9fd8b0; }
@@ -83,5 +83,5 @@
 	.mk :global(svg) { width: 18px; height: auto; max-height: 22px; }
 	.ret { cursor: pointer; min-height: 32px; }
 	.ret input { width: 18px; height: 18px; margin: 0; accent-color: var(--nys-color-theme); }
-	.legend.phone { font-size: 12px; max-width: 190px; padding: 6px 8px; }
+	.legend.phone { font-size: .75rem; max-width: min(11.875rem, calc(100% - 20px)); padding: 6px 8px; }
 </style>

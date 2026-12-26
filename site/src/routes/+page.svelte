@@ -1,7 +1,7 @@
 <script>
 	import { onMount, tick } from 'svelte';
 	import { asset, resolve } from '$app/paths';
-	import { chooseBasemap } from '#lib/basemap.js';
+	import { STREET_NOTE, chooseBasemap } from '#lib/basemap.js';
 	import { stats as count } from '#lib/data/summons.js';
 	import { dataFiles, latest } from '#lib/data/files.js';
 	import { makeCSV } from '#lib/data/csv.js';
@@ -41,8 +41,11 @@
 	/** @type {Awaited<ReturnType<typeof import('#lib/drawing.js').openMap>> | null} */
 	let map = null; // drawing.js, once it is here. The totals do not wait for it
 	let areaLines = /** @type {any} */ (null);
+	let look = /** @type {any} */ (null); // where the link says to look, until a picked area says otherwise
+	let gone = $state(false); // the numbers for this filter could not load
 	const totalsTurn = latest();
-	const problems = problemList(() => keepFocus(phone ? (sheet ? '#panel' : '.phonebar') : filtersOpen ? '#panel' : '.panel-show')); // "Try again" is gone
+	const problems = problemList(() => keepFocus(phone ? (sheet ? '#panel' : '.phonebar') : filtersOpen ? '#panel' : '.panel-show'), // "Try again" is gone
+		async () => { await files.renew(); location.reload(); });
 
 	const filter = () => $state.snapshot(f);
 	/** The years a filter covers: at once when they are here, else from the server. */
@@ -52,10 +55,11 @@
 	let chips = $derived(f ? D.applied(f, meta) : []);
 
 	/** Put the filter and the map's place in the link. */
-	function link() { if (map) history.replaceState(null, '', writeHash(filter(), map.view())); }
+	function link() { history.replaceState(null, '', writeHash(filter(), map ? map.view() : look)); }
 
 	/** The filter changed: count again, then draw. */
 	async function refresh() {
+		link(); // at once: somebody may open About, and come back, before there is a total or a map
 		const turn = totalsTurn.next(), p = filter();
 		const mine = () => totalsTurn.isLatest(turn);
 		const slow = setTimeout(() => { if (mine()) status = loading = 'Loading…'; }, 100); // years already here never flash
@@ -65,27 +69,33 @@
 		} catch (e) {
 			if (!mine()) return;
 			loading = status = 'No total: the data could not load';
+			gone = true;
+			map?.clear();
 			problems.add('summons', 'The data', e, refresh);
 			return;
 		} finally { clearTimeout(slow); }
 		if (!mine()) return;
 		problems.clear('summons');
 		loading = '';
-		stats = count(years, p);
+		gone = false;
+		stats = { ...count(years, p), start: p.startDate, end: p.endDate };
 		status = `${fmt(stats.totals.n)} summonses`;
 		said = `${status}, ${place}, ${monthSpan(f.startDate, f.endDate)}`;
 		await map?.summonses();
-		link();
 	}
 
-	/** Set the kind of area, and optionally one of them. */
-	async function setArea(geo, id = '') {
-		if (geo !== f.geo || !areas.length) {
-			if (geo !== f.geo) f.identifier = ''; // the old area is not one of the new kind; a filter can be pressed while the lines load
-			f.geo = geo;
+	/** Set the kind of area, and optionally one of them. `fly`: go there. */
+	async function setArea(geo, id = '', fly = true) {
+		const load = geo !== f.geo || !areas.length;
+		if (geo !== f.geo) { areaLines = null; areas = []; map?.area(null, '', false); } // the old lines and list are not of the new kind
+		[f.geo, f.identifier] = [geo, id];
+		if (id && fly) look = null;
+		if (phone && sheet && id) closeSheet();
+		refresh(); // the total does not need the lines
+		if (load) {
 			let lines = null;
 			if (geo !== 'citywide') {
-				try { lines = await files.areas(geo); } catch (e) { if (f.geo === geo) problems.add('areas', 'The district lines', e, () => setArea(geo, f.identifier)); }
+				try { lines = await files.areas(geo); } catch (e) { if (f.geo === geo) problems.add('areas', 'The district lines', e, () => setArea(geo, f.identifier, fly)); }
 				if (f.geo !== geo) return; // another kind was picked meanwhile
 			}
 			if (lines || geo === 'citywide') problems.clear('areas');
@@ -93,13 +103,10 @@
 			areas = (lines?.features ?? []).map(({ properties: { identifier } }) => ({ id: String(identifier), label: areaLabel(geo, identifier, meta.boundaries) }))
 				.sort((a, b) => (isNaN(+a.id) || isNaN(+b.id) ? a.label.localeCompare(b.label) : +a.id - +b.id));
 		}
-		f.identifier = id; // the total does not need the lines
 		// on a phone the open legend covers most of the map, so picking an area folds it away (not
 		// remembered: the next visit opens it as the person left it)
 		if (id && areaLines && phone) legendOpen = false;
-		map?.area(areaLines, id, true);
-		if (phone && sheet && id) closeSheet();
-		refresh();
+		map?.area(areaLines, f.identifier, fly);
 	}
 
 	/** Turn a layer on or off. @param {'ctx' | 'sh' | 'retired'} key */
@@ -138,10 +145,11 @@
 		sheet = false;
 		/** @type {HTMLElement | null} */ (document.querySelector('.phonebar'))?.focus();
 	}
-	/** Escape closes the phone's panel. In the search box, Escape clears the typed words first. */
+	/** Escape closes the phone's panel, or a card on the map. In the search box, it clears the typed words first. */
 	function onEscape(e) {
-		if (e.key !== 'Escape' || !phone || !sheet || (e.target.type === 'search' && e.target.value)) return;
-		closeSheet();
+		if (e.key !== 'Escape' || (e.target.type === 'search' && e.target.value)) return;
+		if (phone && sheet) closeSheet();
+		else map?.closeCard();
 	}
 	/** Open or close a box, remember it on this device, and move focus to the button that replaced the one pressed.
 	 * The link does not change. */
@@ -186,29 +194,35 @@
 		try { meta = await files.meta(); } catch (e) { problems.add('meta', 'The data', e, start); return; }
 		problems.clear('meta');
 		const { f: linked, view } = readHash(location.hash, meta);
-		f = linked;
+		[f, look] = [linked, view];
 		if (f.geo === 'citywide') refresh();
-		else setArea(f.geo, f.identifier);
-		startMap(view);
+		else setArea(f.geo, f.identifier, !view);
+		startMap();
 	}
 
-	async function startMap(view) {
+	/** Put the map on the page, looking at `look`. Again when it, or every street map, did not load. */
+	async function startMap() {
+		if (map) { look = map.view(); map.remove(); map = null; }
 		const first = summonses(filter()).catch(() => {}); // refresh() says what went wrong
 		const base = chooseBasemap(); // asked while the map's code is on its way
 		let ready;
 		try {
 			const { openMap } = await import('#lib/drawing.js');
 			ready = await openMap(mapEl, {
-				street: base, files, meta, view, filter, summonses, problems, phone: () => phone,
-				onnote: (t) => { note = t; }, onstreet: (t) => { street = t; }, onshown: (n) => { Object.assign(shown, n); }, onmove: link,
+				street: base, files, meta, view: look, filter, summonses, problems, phone: () => phone,
+				onnote: (t) => { note = t; }, onstreet: (kind) => {
+					street = STREET_NOTE[kind];
+					if (kind === 'none') problems.add('street', 'The street map', null, startMap);
+					else problems.clear('street');
+				}, onshown: (n) => { Object.assign(shown, n); }, onmove: link,
 				oncard: (open) => { cardOpen = open; if (!open) keepFocus('.maplibregl-canvas'); }, onpick: (area) => setArea(f.geo, area)
 			});
-		} catch (e) { console.error(e); problems.add('map', 'The map', e, () => startMap(view)); return; }
+		} catch (e) { console.error(e); problems.add('map', 'The map', e, startMap); return; }
 		problems.clear('map');
 		map = ready;
 		// on a phone the tips cover the bottom of the map: with them there first, the area is put clear of them
 		if (phone) { await map.summonses(); await tick(); }
-		map.area(areaLines, f.identifier, true);
+		map.area(areaLines, f.identifier, !look);
 		await map.summonses();
 		link();
 		map.context();
@@ -260,11 +274,11 @@
 			{#if f && meta}
 				<Filters {f} {meta} {areas} onlayer={() => toggle('ctx')} onstations={() => toggle('sh')} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} {saving} />
 				<hr />
-				{#if stats}<Stats s={stats} {loading} {f} {meta} {place} {chips} about={ABOUT} onabout={saveView}
+				{#if stats}<Stats s={stats} {loading} {gone} {f} {meta} {place} {chips} about={ABOUT} onabout={saveView}
 					onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
 					oncode={(k) => { D.pickCode(f, k); refresh(); }}
 					onyear={(y) => { datePrev = D.pickYear(f, y, meta, datePrev); refresh(); }}
-					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh(); keepFocus('#h-month'); }}
+					onmonth={(y, m) => { datePrev = D.pickMonth(f, y, m, meta, datePrev); refresh().then(() => keepFocus('#h-month')); }}
 					onclear={clearChip} />{:else}<p>{status}</p>{/if}
 				<hr />
 				<!-- The long sources note moved to the About page (Noel, 2026-12-04). -->
@@ -277,7 +291,7 @@
 </div>
 
 <style>
-	.skip { position: absolute; left: 8px; top: -60px; background: var(--nys-color-theme); color: #fff; padding: 8px 14px; z-index: 100; }
+	.skip { position: absolute; left: 8px; top: -6rem; background: var(--nys-color-theme); color: #fff; padding: 8px 14px; z-index: 100; }
 	.skip:focus { top: 8px; }
 	.app { position: fixed; inset: 0; display: flex; flex-direction: column; }
 	.top { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 4px solid var(--nys-color-theme); background: #fff; z-index: 5; }
@@ -285,35 +299,37 @@
 	.brand img { height: 30px; width: auto; display: block; }
 	.titles { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
 	h1 { margin: 0; font: 700 1.35rem/1.2 var(--nys-font-family-heading); color: var(--nys-color-theme-strong); }
-	.tag { margin: 0; font-size: 13px; color: var(--nys-color-text-weak); }
+	.tag { margin: 0; font-size: .8125rem; color: var(--nys-color-text-weak); }
 	.about-btn { display: inline-flex; align-items: center; text-decoration: none; margin-left: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--nys-color-theme); border-radius: var(--nys-radius-md, 4px);
-		background: #fff; color: var(--nys-color-theme-strong); font: 600 15px var(--nys-font-family-ui); cursor: pointer; white-space: nowrap; }
+		background: #fff; color: var(--nys-color-theme-strong); font: 600 .9375rem var(--nys-font-family-ui); cursor: pointer; white-space: nowrap; }
 	.body { flex: 1; min-height: 0; display: flex; position: relative; }
 	.mapwrap { flex: 1; position: relative; min-width: 0; container-type: size; } /* the tips and the legend go by the map's size, not the window's */
 	.map { position: absolute; inset: 0; }
 	.panel { width: 380px; flex: 0 0 380px; overflow-y: auto; padding: 16px; border-left: 1px solid var(--nys-color-neutral-100, #d0d0ce); background: #fff; }
 	.panel.hidden { display: none; }
 	hr { border: 0; border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); margin: 20px 0; }
-	.src { font-size: 13px; line-height: 1.5; color: var(--nys-color-text-weak); }
+	.src { font-size: .8125rem; line-height: 1.5; color: var(--nys-color-text-weak); }
 	.src a { color: var(--nys-color-link); }
-	.phone .top { padding: 6px 12px; gap: 8px; }
+	.phone .top { padding: 6px 12px; gap: 8px; flex-wrap: wrap; } /* a second line only when the text is very big; so does .phonebar */
+	.phone .titles { flex: 1 1 6rem; }
 	.phone h1 { font-size: 1.15rem; }
-	.phone .tag { font-size: 12px; }
-	.phone .about-btn { padding: 0 10px; font-size: 14px; }
+	.phone .tag { font-size: .75rem; }
+	.phone .about-btn { padding: 0 10px; font-size: .875rem; }
 	.phone .brand img { height: 24px; }
 	.phone .body { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
 	.phone .mapwrap, .phone .panel { grid-area: 1 / 1; }
 	.phone .panel { width: auto; border-left: 0; z-index: 6; display: none; padding: 16px; }
 	.phone .panel.open { display: block; }
-	.phonebar { grid-area: 2 / 1; min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px; border: 0;
-		border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); background: #fff; color: var(--nys-color-ink); font: 14px var(--nys-font-family-ui);
+	.phonebar { grid-area: 2 / 1; min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px; border: 0;
+		border-top: 1px solid var(--nys-color-neutral-100, #d0d0ce); background: #fff; color: var(--nys-color-ink); font: .875rem var(--nys-font-family-ui);
 		text-align: left; cursor: pointer; }
+	.phonebar > :first-child { flex: 1 1 8rem; }
 	.phonebar small { color: var(--nys-color-text-weak); }
 	.pb-btn { flex: 0 0 auto; min-height: 44px; display: grid; place-items: center; padding: 0 12px; border-radius: var(--nys-radius-md, 4px);
 		background: var(--nys-color-theme); color: #fff; font-weight: 600; }
 	.panel-hide { display: flex; align-items: center; gap: 6px; min-height: 36px; margin: -4px 0 12px auto; padding: 0 12px; cursor: pointer;
 		border: 1px solid var(--nys-color-theme); border-radius: 18px; background: #fff; color: var(--nys-color-theme-strong);
-		font: 600 14px var(--nys-font-family-ui); }
+		font: 600 .875rem var(--nys-font-family-ui); }
 	.panel-hide:hover { background: #eef4f8; }
 	.panel-hide:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
 	.chev { flex: 0 0 12px; }

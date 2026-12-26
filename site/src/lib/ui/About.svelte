@@ -217,9 +217,9 @@
 </div>
 
 <style>
-	.about { line-height: 1.6; font-size: 16px; overflow-wrap: anywhere; }
+	.about { line-height: 1.6; font-size: 1rem; overflow-wrap: anywhere; }
 	h2 { font: 700 1.2rem var(--nys-font-family-heading); margin: 2rem 0 .4rem; color: var(--nys-color-theme-strong); scroll-margin-top: 16px; }
 	a { color: var(--nys-color-link); }
 	code { font-size: .92em; }
-	.small { font-size: 14px; color: var(--nys-color-text-weak); margin-top: 2rem; }
+	.small { font-size: .875rem; color: var(--nys-color-text-weak); margin-top: 2rem; }
 </style>

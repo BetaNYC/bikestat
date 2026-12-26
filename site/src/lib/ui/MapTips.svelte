@@ -24,24 +24,24 @@
 {/if}
 
 <style>
-	.note { position: absolute; left: 10px; bottom: 28px; z-index: 2; margin: 0; max-width: min(520px, calc(100% - 20px)); font-size: 12.5px;
+	.note { position: absolute; left: 10px; bottom: 28px; z-index: 2; margin: 0; max-width: min(520px, calc(100% - 20px)); font-size: .78125rem;
 		background: rgba(255, 255, 255, .92); padding: 4px 8px; border-radius: 4px; }
 	.note { display: flex; align-items: flex-start; gap: 6px; padding-right: 2px !important; }
 	.note p { margin: 0; }
-	.note-close { flex: 0 0 28px; width: 28px; height: 28px; margin: -2px 0 -2px 0; padding: 0; border: 0; border-radius: 4px; background: none;
-		color: #1f1f1f; font: 700 18px/1 var(--nys-font-family-ui); cursor: pointer; }
+	.note-close { flex: 0 0 1.75rem; width: 1.75rem; height: 1.75rem; margin: -2px 0 -2px 0; padding: 0; border: 0; border-radius: 4px; background: none;
+		color: #1f1f1f; font: 700 1.125rem/1 var(--nys-font-family-ui); cursor: pointer; }
 	.note-close:hover { background: #e9edf0; }
 	.note-min { position: absolute; left: 10px; bottom: 28px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
 		max-width: min(520px, calc(100% - 20px)); }
-	.note-alert { margin: 0; font-size: 12.5px; background: rgba(255, 255, 255, .92); padding: 4px 8px; border-radius: 4px; }
+	.note-alert { margin: 0; font-size: .78125rem; background: rgba(255, 255, 255, .92); padding: 4px 8px; border-radius: 4px; }
 	.note-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px 0 8px; cursor: pointer;
 		border: 1px solid var(--nys-color-theme); border-radius: 16px; background: #fff; color: var(--nys-color-theme-strong);
-		font: 600 13px var(--nys-font-family-ui); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+		font: 600 .8125rem var(--nys-font-family-ui); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
 	.note-pill:hover { background: #eef4f8; }
-	.note-pill .i { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--nys-color-theme);
-		color: #fff; font: 700 12px/1 Georgia, serif; font-style: italic; }
+	.note-pill .i { display: inline-grid; place-items: center; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--nys-color-theme);
+		color: #fff; font: 700 .75rem/1 Georgia, serif; font-style: italic; }
 	.note-close:focus-visible, .note-pill:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
-	.note.phone { font-size: 12px; }
+	.note.phone { font-size: .75rem; }
 	/* a narrow map: the credit wraps to two lines (10px up, 44px tall), so the tips sit above it */
 	@container (max-width: 960px) { .note, .note-min { bottom: 62px; } }
 </style>

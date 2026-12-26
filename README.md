@@ -53,10 +53,12 @@ enforcement happens as about what people do.
   change. On a phone the panel stays the "Filters and totals" sheet, which Escape also closes.
 - The map tips at the bottom left (what the circles, chips or columns mean) close with their ×
   button ("Hide map tips"); a **Map tips** button in the same corner brings them back. The device
-  remembers the choice. A notice that the backup street map is in use stays visible either way.
+  remembers the choice. A notice that the backup street map is in use, or that no street map loaded, stays
+  visible either way.
 - Download the summonses in view as CSV. It keeps NYPD's fields and the `neighborhood` NTA name,
   and adds `neighborhood_label` ("Name (Borough)") next to it.
-- The view is kept in the URL, so a link opens the same filters.
+- The view is kept in the URL, so a link opens the same filters. A link with a place and zoom opens there, also
+  when it has an area; a link with only an area flies to it.
 - **About the data** is its own page, `/about/`, with a link back to the map (to the
   same view). It holds the sources, what BetaNYC changed, the data dates, the context layer's
   method, what an issuing command is, and how AI tools were used. The panel keeps one line,

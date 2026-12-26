@@ -55,7 +55,7 @@
 		<div class="dates" role="group" aria-labelledby="h-dates">
 			{#each [['startDate', 'From'], ['endDate', 'To']] as [which, word]}
 				<label>{word} month
-					<select value={+f[which].slice(5, 7)} onchange={(e) => setDate(which, 'month', e.currentTarget.value)}>
+					<select value={+f[which].slice(5, 7)} onchange={(e) => { setDate(which, 'month', e.currentTarget.value); e.currentTarget.value = String(+f[which].slice(5, 7)); }}><!-- a month the data does not have becomes the nearest one: show that -->
 						{#each MONTH_NAMES as name, i}<option value={i + 1}>{name}</option>{/each}
 					</select>
 				</label>
@@ -156,23 +156,22 @@
 	section { display: flex; flex-direction: column; gap: var(--nys-space-100); }
 	h2 { font: 700 var(--nys-font-size-md, 1rem) / 1.3 var(--nys-font-family-heading); margin: 0; color: var(--nys-color-ink); }
 	.hint { margin: 0; font-size: var(--nys-font-size-sm, .875rem); color: var(--nys-color-text-weak, #4a4d4f); line-height: 1.45; }
-	.dates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--nys-space-100); }
+	.dates, .geo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(9rem, 50% - var(--nys-space-100)), 1fr)); gap: var(--nys-space-100); } /* two by two; one by one when the text is very big */
 	label { display: flex; flex-direction: column; gap: 4px; font-size: var(--nys-font-size-sm, .875rem); font-weight: 600; }
 	select, .area-q { min-height: 44px; padding: 0 8px; border: 1px solid var(--nys-color-neutral-600, #62666a); border-radius: var(--nys-radius-md, 4px);
-		background: #fff; color: var(--nys-color-ink); font: 400 16px var(--nys-font-family-ui); max-width: 100%; }
+		background: #fff; color: var(--nys-color-ink); font: 400 1rem var(--nys-font-family-ui); max-width: 100%; }
 	.chips { display: flex; flex-wrap: wrap; gap: var(--nys-space-100); }
 	.chip, .opt { min-height: 44px; padding: 0 12px; border: 1px solid var(--nys-color-theme); border-radius: var(--nys-radius-md, 4px);
-		background: #fff; color: var(--nys-color-theme-strong); font: 600 15px var(--nys-font-family-ui); cursor: pointer; text-align: left; }
+		background: #fff; color: var(--nys-color-theme-strong); font: 600 .9375rem var(--nys-font-family-ui); cursor: pointer; text-align: left; }
 	.chip:hover, .opt:hover { background: var(--nys-color-theme-weaker); }
 	.opt[aria-pressed='true'] { background: var(--nys-color-theme); color: #fff; }
 	.opt.wide { width: 100%; text-align: center; }
-	.geo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--nys-space-100); }
-	.geo-grid .opt { font-size: 14px; line-height: 1.2; padding: 6px 10px; }
+	.geo-grid .opt { font-size: .875rem; line-height: 1.2; padding: 6px 10px; }
 	.veh { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 	.veh li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-	.check { flex-direction: row; align-items: center; gap: 8px; min-height: 40px; font-weight: 500; font-size: 15px; cursor: pointer; }
+	.check { flex-direction: row; align-items: center; gap: 8px; min-height: 40px; font-weight: 500; font-size: .9375rem; cursor: pointer; }
 	.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--nys-color-theme); }
-	.linkish { border: 0; background: none; padding: 6px 4px; font: 500 14px var(--nys-font-family-ui); color: var(--nys-color-link);
+	.linkish { border: 0; background: none; padding: 6px 4px; font: 500 .875rem var(--nys-font-family-ui); color: var(--nys-color-link);
 		text-decoration: underline; cursor: pointer; align-self: flex-start; min-height: 32px; }
 	#code { width: 100%; }
 </style>

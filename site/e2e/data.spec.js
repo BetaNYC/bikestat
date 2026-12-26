@@ -134,3 +134,97 @@ test('the CSV download', async ({ page, isMobile }) => {
 	await expect(said).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Download these summonses (CSV)' })).toBeVisible();
 });
+
+test('another kind of area while a year is on its way: the total is for what the page says', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	const area = (id) => ({ type: 'Feature', properties: { identifier: id }, geometry: { type: 'Polygon', coordinates: [[[-74, 40.7], [-73.9, 40.7], [-73.9, 40.8], [-74, 40.8], [-74, 40.7]]] } });
+	await page.route('**/data/boundaries/borough.geojson', (route) => route.fulfill({ json: fc(area('3')) }));
+	const newest = (await (await page.request.get('/data/meta.json')).json()).max_month.slice(0, 4), cube = await page.request.get(`/data/packed/summons-${newest}.bin`);
+	let year, lines;
+	const [yearHeld, linesHeld] = [new Promise((r) => { year = r; }), new Promise((r) => { lines = r; })];
+	await standIns(page, /summons-/);
+	await openMap(page, '/#/?geo=borough&id=3');
+	const said = page.locator('main > [role=status]'), big = page.locator('.stats .big');
+	const brooklyn = await big.textContent();
+	await page.route('**/data/packed/summons-*.bin', async (route) => { await yearHeld; await route.fulfill({ response: cube }); });
+	await page.route('**/data/boundaries/city_council.geojson', async (route) => { await linesHeld; await route.fulfill({ json: fc(area('9')) }); });
+	await page.getByRole('button', { name: 'All years' }).click();
+	await page.getByRole('button', { name: 'City Council District', exact: true }).click();
+	await expect(page.locator('.pick select option')).toHaveText(['All (click the map to pick one)']); // not the boroughs
+	expect(await drawn(page, 'area')).toBe(0);
+	year();
+	await expect(said).toHaveText(/, All City Council Districts, /);
+	const all = await big.textContent();
+	await page.getByRole('button', { name: 'Citywide', exact: true }).click();
+	await expect(said).toHaveText(/, Citywide, /);
+	await expect(big).toHaveText(all); // every district is the whole city
+	expect(all).not.toBe(brooklyn);
+	lines();
+});
+
+test('a year that does not come: no zeros, no rows and no circles from the year before', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	await openMap(page);
+	const newest = (await (await page.request.get('/data/meta.json')).json()).max_month.slice(0, 4);
+	const rows = page.locator('.stats .bars li, .stats .mbar');
+	const before = await rows.count();
+	expect(await drawn(page, 'summons')).toBeGreaterThan(10);
+	let go;
+	const held = new Promise((r) => { go = r; });
+	await page.route('**/data/packed/summons-*.bin', async (route) => { await held; await route.fulfill({ status: 404, body: '' }); });
+	await page.getByRole('button', { name: String(newest - 1), exact: true }).click();
+	await expect(page.locator('.stats .lede')).toContainText('Loading…');
+	await expect(page.locator('.mbar').first()).toHaveAttribute('aria-label', new RegExp(`^January ${newest}: [1-9]`)); // still the old ones, faded, and named as such
+	go();
+	await expect(page.locator('.stats .lede')).toContainText('No total: the data could not load', { timeout: 15_000 });
+	await expect(rows).toHaveCount(0);
+	await expect(page.locator('.stats')).not.toContainText(/: 0|None/);
+	await expect.poll(() => drawn(page, 'summons')).toBe(0);
+	await page.getByRole('button', { name: `${newest} so far`, exact: true }).click();
+	await expect(rows).toHaveCount(before);
+	await expect.poll(() => drawn(page, 'summons')).toBeGreaterThan(10);
+});
+
+test('switched off while it loads, and then it fails: nothing to say', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	await openMap(page);
+	let go;
+	const held = new Promise((r) => { go = r; });
+	for (const f of ['context/station_houses.geojson', 'context/ghost_bikes.geojson', 'context/cyclist_deaths.geojson', 'packed/routes-retired.bin']) await page.route(`**/data/${f}`, async (route) => { await held; await route.fulfill({ status: 404, body: '' }); });
+	const boxes = [page.getByRole('switch', { name: 'NYPD station houses' }), page.getByRole('switch', { name: 'Cyclist deaths and ghost bikes' }), page.getByRole('checkbox', { name: 'Retired routes' })];
+	for (const b of boxes) await b.check();
+	for (const b of boxes) await b.uncheck();
+	go();
+	await page.waitForTimeout(1000);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	for (const b of boxes) await b.check(); // on, and it fails: said. Off again: not said any more
+	await expect(page.getByRole('alert')).toHaveCount(3);
+	for (const b of boxes) await b.uncheck();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('one month: a way back to the months before', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	await openMap(page);
+	const total = await page.locator('.stats .big').textContent();
+	await page.locator('.mbar').first().click();
+	await expect(page.locator('.stats')).toContainText(/One month: [\d,]+\./);
+	await page.getByRole('button', { name: 'Go back to the months before' }).click();
+	await expect(page.locator('.stats .big')).toHaveText(total);
+	await expect(page.locator('#h-month')).toBeFocused();
+});
+
+test('the data was updated after the page was opened: it says so, and joins nothing', async ({ page, isMobile }) => {
+	test.skip(isMobile, 'the same code runs on a phone');
+	const words = await page.request.get('/data/packed/route-words-current.bin');
+	await page.route('**/data/packed/routes-current.bin', (route) => route.fulfill({ response: words })); // not the file the notes tell of
+	await openMap(page, '/#/?veh=BIKE');
+	const said = page.getByRole('alert');
+	await expect(said).toHaveText('The data was updated after you opened this page. Show the new data');
+	expect(await drawn(page, 'routes')).toBe(0);
+	await page.unroute('**/data/packed/routes-current.bin');
+	await said.getByRole('button').click();
+	await expect.poll(() => drawn(page, 'routes').catch(() => 0)).toBeGreaterThan(20_000);
+	await expect(said).toHaveCount(0);
+	await expect(page).toHaveURL(/veh=BIKE&/);
+});

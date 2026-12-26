@@ -2,11 +2,12 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { CITY_SERVICE_URL } from '../src/lib/basemap.js';
-import { emptyBasemap } from './helpers.js';
+import { emptyBasemap, openMap, standIns } from './helpers.js';
 
 const area = (id, x) => ({ type: 'Feature', properties: { identifier: id }, geometry: { type: 'Polygon', coordinates: [[[x, 40.7], [x + 0.05, 40.7], [x + 0.05, 40.75], [x, 40.75], [x, 40.7]]] } });
 test.beforeEach(async ({ page }) => {
 	await emptyBasemap(page);
+	await standIns(page, /boundaries|context/);
 	await page.route('**/data/boundaries/borough.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [area('1', -74), area('3', -73.95)] } }));
 });
 const camera = (page) => page.evaluate(() => { const m = window.__bikestat_map, c = m.getCenter(); return [c.lng, c.lat, m.getZoom()]; });
@@ -27,7 +28,7 @@ test('the panel works before the map is there, and the map catches up', async ({
 	await page.getByRole('button', { name: 'Borough', exact: true }).click();
 	await page.getByRole('combobox', { name: 'Borough' }).selectOption('3');
 	await expect(said).toHaveText(/^[1-9][\d,]* summonses, Brooklyn, /);
-	expect(new URL(page.url()).hash).toBe(''); // the link says where the map is, so it waits for one
+	expect(new URL(page.url()).hash).toMatch(/geo=borough&id=3&veh=BIKE%2CEBIKE%2CESCOOTER%2CDBIKE&sh=1$/); // what is set, and no place on the map yet
 	const total = await said.innerText();
 	await page.route('**/data/context/station_houses.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { precinct: '1' }, geometry: { type: 'Point', coordinates: [-73.92, 40.72] } }] } }));
 
@@ -55,8 +56,30 @@ test('the map’s code does not come: the total is there, and "Try again" gets t
 });
 
 test('a link to one place keeps it, though the total was there first', async ({ page }) => {
-	await page.goto('/#/?start=2026-03&end=2026-04&geo=borough&id=3&lat=40.75&lng=-73.99&zoom=15&pitch=40&bearing=20');
-	await expect(page.locator('main > [role=status]')).toHaveText(/summonses, Brooklyn, March 2026 to April 2026/);
+	await page.goto('/#/?start=2026-03&end=2026-04&geo=borough&id=1&lat=40.75&lng=-73.99&zoom=15&pitch=40&bearing=20');
+	await expect(page.locator('main > [role=status]')).toHaveText(/summonses, Manhattan, March 2026 to April 2026/);
 	await expect(page.locator('#map-tips')).toBeVisible();
-	await expect(page).toHaveURL(/start=2026-03&end=2026-04&geo=borough&id=3&lat=.*&pitch=40&bearing=20/);
+	await expect.poll(() => page.evaluate(() => window.__bikestat_map.queryRenderedFeatures({ layers: ['area-fill'] }).length)).toBeGreaterThan(0);
+	await page.waitForTimeout(900); // a flight takes 600 ms
+	await expect(page).toHaveURL(/start=2026-03&end=2026-04&geo=borough&id=1&lat=40.75000&lng=-73.99000&zoom=15&pitch=40&bearing=20$/);
+	await page.goto('/about/');
+	await page.goto('/#/?geo=borough&id=1'); // only the area: the map goes there
+	await expect(page.locator('#map-tips')).toBeVisible();
+	await expect.poll(async () => Math.abs((await camera(page))[0] + 73.975)).toBeLessThan(0.03);
+	await expect.poll(async () => (await camera(page))[2]).toBeGreaterThan(11);
+});
+
+test('About, and back, before the map is there: the choices are kept', async ({ page, isMobile }) => {
+	for (const maps of [`${CITY_SERVICE_URL}/resources/styles/root.json`, 'https://tiles.openfreemap.org/**']) await page.route(maps, () => {}); // never answer
+	await page.goto('/#/?lat=40.75&lng=-73.99&zoom=15');
+	const said = page.locator('main > [role=status]');
+	await expect(said).toHaveText(/^[1-9][\d,]* summonses, Citywide, /);
+	if (isMobile) await page.locator('.phonebar').click();
+	await page.getByRole('checkbox', { name: 'MOPED' }).uncheck();
+	await expect(page).toHaveURL(/veh=BIKE%2CEBIKE%2CESCOOTER%2CDBIKE&lat=40.75000&lng=-73.99000&zoom=15$/, { timeout: 3000 });
+	const total = await said.innerText();
+	await page.getByRole('link', { name: 'About the data' }).click();
+	await page.getByRole('link', { name: 'Back to the map' }).first().click();
+	await expect(said).toHaveText(total);
+	expect(await page.getByRole('checkbox', { name: 'MOPED', includeHidden: true }).isChecked()).toBe(false);
 });

@@ -4,7 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './map.css';
 // MapLibre 6 runs its worker as a separate module (same fix as Crash Mapper and SLAM v2).
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import { FALLBACK_STYLE_URL, basemapSwitcher, carryOverlays } from './basemap.js';
+import { basemapSwitcher, carryOverlays, chooseBackup } from './basemap.js';
 import { TILT_3D, TILT_OFF, labelFont } from './chips.js';
 import { keepImages } from './layers/common.js';
 import { areaLayer } from './layers/area.js';
@@ -43,8 +43,8 @@ class TiltControl {
 
 /**
  * Put a map on the page.
- * @param {HTMLElement} container @param {{kind: 'city' | 'fallback', style: any}} base chooseBasemap()
- * @param {any} view where to look: the link's, or null @param {{phone: boolean, onswitch: () => void}} o onswitch: the backup street map took over
+ * @param {HTMLElement} container @param {{kind: 'city' | 'fallback' | 'none', style: any}} base chooseBasemap(), or chooseBackup()
+ * @param {any} view where to look: the link's, or null @param {{phone: boolean, onswitch: (kind: 'switched' | 'none') => void}} o onswitch: the backup street map took over, or there is none
  */
 export function makeMap(container, base, view, { phone, onswitch }) {
 	const map = new maplibregl.Map({
@@ -55,10 +55,20 @@ export function makeMap(container, base, view, { phone, onswitch }) {
 	// The compass shows the turn and tilt, and resets both when pressed.
 	map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
 	map.addControl(new TiltControl(), 'top-right');
-	const street = basemapSwitcher(base.kind, () => {
-		onswitch();
+	/** The backup's style can come and its tiles not: then there is no street map either. @param {any} style */
+	const watchBackup = (style) => {
+		let done = false; // a tile came, or it was said
+		const its = (e) => !done && e.sourceId && e.sourceId in style.sources;
+		map.on('data', (e) => { if (/** @type {any} */ (e).tile && its(e)) done = true; });
+		map.on('error', (e) => { if (its(e)) { done = true; onswitch('none'); } });
+	};
+	if (base.kind === 'fallback') watchBackup(base.style);
+	const street = basemapSwitcher(base.kind, async () => {
+		const backup = await chooseBackup();
+		onswitch(backup.kind === 'none' ? 'none' : 'switched');
+		watchBackup(backup.style);
 		const carry = carryOverlays(Object.keys(base.style.sources ?? {})); // all but the City's own
-		map.setStyle(FALLBACK_STYLE_URL, { diff: false, transformStyle: (prev, next) => {
+		map.setStyle(backup.style, { diff: false, transformStyle: (prev, next) => {
 			const out = carry(prev, next);
 			for (const l of out.layers) if (TOTALS.includes(l.id)) l.layout = { ...l.layout, 'text-font': labelFont('fallback') };
 			return out;
@@ -70,7 +80,7 @@ export function makeMap(container, base, view, { phone, onswitch }) {
 	return map;
 }
 
-/** Every layer, on the map in order and empty. @param {maplibregl.Map} map @param {'city' | 'fallback'} street @param {{words: any, names: any}} o files.routeWords, meta.boundaries */
+/** Every layer, on the map in order and empty. @param {maplibregl.Map} map @param {'city' | 'fallback' | 'none'} street @param {{words: any, names: any}} o files.routeWords, meta.boundaries */
 export async function addLayers(map, street, { words, names }) {
 	const layers = { area: areaLayer(map), routes: routesLayer(map, words), summonses: summonsesLayer(map, { names }), context: contextLayer(map), stations: stationsLayer(map) };
 	layers.area.add();

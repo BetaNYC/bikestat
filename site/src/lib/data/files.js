@@ -44,6 +44,8 @@ export function dataFiles(base, { load, loadAll } = createLoader()) {
 	return {
 		/** meta.json: dates, codes, sources, and the size of every other file. */
 		meta: () => load(`${base}meta.json`).then((m) => { sizes = m.bytes ?? {}; sums = m.sums ?? {}; return m; }),
+		/** Get the notes past the browser's own copy, before the page is opened again. */
+		renew: () => fetch(`${base}meta.json`, { cache: 'reload' }).catch(() => {}),
 		/** The summonses of the years a filter covers. @param {any} p @param {number[]} have @param {(p: import('../../../../map-core/load.js').Progress) => void} [onProgress] */
 		summons: (p, have, onProgress) => pastOld((init) => loadAll(yearsBetween(p.startDate, p.endDate, have).map((y) => ({ ...file(`packed/summons-${y}.bin`, readYear), init })), onProgress)),
 		/** The year files for a CSV download, each with its own check. @param {any} p @param {number[]} have */

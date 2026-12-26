@@ -1,11 +1,12 @@
 // The lines of the contract (docs/reviews/2026-12-25-speed-review.md, appendix A) that no other test covers. The
 // number in each name is the line.
 import { test, expect } from '@playwright/test';
-import { emptyBasemap, openMap } from './helpers.js';
+import { emptyBasemap, openMap, standIns } from './helpers.js';
 
 const square = (id, x) => ({ type: 'Feature', properties: { identifier: id }, geometry: { type: 'Polygon', coordinates: [[[x, 40.7], [x + 0.05, 40.7], [x + 0.05, 40.76], [x, 40.76], [x, 40.7]]] } });
 test.beforeEach(async ({ page }) => {
 	await emptyBasemap(page);
+	await standIns(page, /boundaries|context|summons-/);
 	await page.route('**/data/boundaries/borough.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [square('1', -74), square('3', -73.95)] } }));
 });
 const said = (page) => page.locator('main > [role=status]');
@@ -41,6 +42,9 @@ test('4, 5: months and years stay inside the data and in order, and the presets'
 	expect(await dates()).toEqual([month, year, month, year].map(String));
 	await page.getByLabel('To month').selectOption('1'); // before the first: both move
 	expect(await dates()).toEqual([1, year, 1, year].map(String));
+	await page.getByLabel('To month').selectOption('12'); // the data ends before it: the box says so too
+	await page.getByLabel('To month').selectOption('12');
+	expect(await dates()).toEqual([1, year, month, year].map(String));
 	for (const [name, want] of [[`${year - 1}`, [1, year - 1, 12, year - 1]], ['All years', [from[1], from[0], month, year]], [`${year} so far`, [1, year, month, year]]]) {
 		await page.getByRole('button', { name, exact: true }).click();
 		expect(await dates(), name).toEqual(want.map(String));
@@ -74,7 +78,8 @@ test('17: a circle zooms in. 21: a chip opens its point’s card. 19: so does a 
 	const words = /^\D*[1-9][\d,]* summons(es)? at this NYPD point.*\d{4}-\d\d-\d\d.*Vehicle type.*Violation code.*(Precinct|Council District)/s;
 	await expect(card).toContainText(words);
 	if (isMobile) await expect(page.locator('#map-tips')).toHaveCount(0); // 30: the tips step aside for a card
-	await card.getByRole('button').click();
+	await page.keyboard.press('Escape');
+	await expect(card).toHaveCount(0);
 	await expect(page.locator('#map-tips')).toBeVisible();
 	await page.getByRole('button', { name: /^3D/ }).click();
 	await expect.poll(() => page.evaluate(() => window.__bikestat_draw.view)).toBe('3d');

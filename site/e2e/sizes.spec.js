@@ -2,9 +2,10 @@
 // error, with the panel open and closed.
 import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
-import { emptyBasemap, openMap } from './helpers.js';
+import { emptyBasemap, openMap, standIns } from './helpers.js';
 
 test.beforeEach(({ page, isMobile }) => { test.skip(isMobile, 'it sets its own sizes'); return emptyBasemap(page); });
+test.beforeEach(({ page }) => standIns(page, /context/));
 test.beforeEach(({ page }) => page.route('**/data/context/*.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [] } })));
 
 /** Pairs of things on the page that overlap, of those that are there and seen. */
@@ -40,3 +41,17 @@ for (const [width, height] of [[377, 580], [390, 844], [466, 678], [669, 820], [
 		} else await check('panel hidden');
 	});
 }
+
+test('text at 200 percent: the legend, the tips and the buttons grow too, and nothing covers anything', async ({ page }) => {
+	const big = () => page.addStyleTag({ content: 'html { font-size: 200%; }' });
+	for (const [width, height] of [[1440, 900], [390, 844]]) {
+		await page.setViewportSize({ width, height });
+		await openMap(page);
+		const sizes = () => page.evaluate(() => ['.legend, .legend-pill', '#map-tips', '.about-btn', '.maplibregl-popup-content'].map((s) => document.querySelector(s)).filter(Boolean).map((e) => parseFloat(getComputedStyle(e).fontSize)));
+		const before = await sizes();
+		await big();
+		expect(await sizes()).toEqual(before.map((v) => 2 * v));
+		expect(await sideways(page), `${width}: scrolls sideways`).toBe(false);
+		expect(await overlaps(page), `${width}`).toEqual([]);
+	}
+});

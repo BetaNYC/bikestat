@@ -50,7 +50,7 @@
 	.brand img { height: 30px; width: auto; display: block; }
 	.name { margin: 0; font: 700 1.35rem/1.2 var(--nys-font-family-heading); color: var(--nys-color-theme-strong); }
 	.back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--nys-color-theme);
-		border-radius: var(--nys-radius-md, 4px); background: #fff; color: var(--nys-color-theme-strong); font: 600 15px var(--nys-font-family-ui);
+		border-radius: var(--nys-radius-md, 4px); background: #fff; color: var(--nys-color-theme-strong); font: 600 .9375rem var(--nys-font-family-ui);
 		text-decoration: none; white-space: nowrap; }
 	.top .back { margin-left: auto; }
 	.back:hover { background: var(--nys-color-theme-weaker); }
@@ -61,7 +61,7 @@
 		.top { padding: 6px 12px; gap: 8px; }
 		.brand img { height: 24px; }
 		.name { font-size: 1.15rem; }
-		.back { padding: 0 10px; font-size: 14px; }
+		.back { padding: 0 10px; font-size: .875rem; }
 		.top .back { white-space: normal; }
 	}
 </style>

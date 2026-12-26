@@ -22,17 +22,17 @@
 
 <style>
 	/* left of MapLibre's zoom, compass and 3D buttons */
-	.fsum { position: absolute; top: 10px; right: 56px; z-index: 3; max-width: 300px; display: flex; flex-direction: column; align-items: flex-end;
+	.fsum { position: absolute; top: 10px; right: 56px; z-index: 3; max-width: 18.75rem; display: flex; flex-direction: column; align-items: flex-end;
 		gap: 6px; }
 	.fs-total { margin: 0; background: rgba(255, 255, 255, .95); padding: 6px 10px; border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
-		font-size: 13px; line-height: 1.35; text-align: right; }
+		font-size: .8125rem; line-height: 1.35; text-align: right; }
 	.fs-total small { color: #4a4d4f; }
 	.fs-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-	.fs-chip { min-height: 30px; padding: 0 10px; font-size: 12.5px; background: #e5eef5; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+	.fs-chip { min-height: 30px; padding: 0 10px; font-size: .78125rem; background: #e5eef5; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
 	.fs-chip.clear { background: var(--nys-color-theme); color: #fff; }
 	.chev { flex: 0 0 12px; }
 	.panel-show, .fs-chip { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 1px solid var(--nys-color-theme); border-radius: 18px;
-		color: var(--nys-color-theme-strong); font: 600 14px var(--nys-font-family-ui); }
+		color: var(--nys-color-theme-strong); font: 600 .875rem var(--nys-font-family-ui); }
 	.panel-show { min-height: 36px; padding: 0 12px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
 	.panel-show:hover { background: #eef4f8; }
 	.panel-show:focus-visible, .fs-chip:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }

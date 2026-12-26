@@ -1,6 +1,6 @@
 // Draws the page's filter on the map: gets the files a layer needs, gives them to it, and says what did not load.
 // This module brings MapLibre with it, so the page loads it apart: the totals do not wait for the map.
-import { SWITCH_NOTE } from './basemap.js';
+import { chooseBackup } from './basemap.js';
 import { latest } from './data/files.js';
 import { addLayers, makeMap, openCard } from './map.js';
 
@@ -10,16 +10,16 @@ import { addLayers, makeMap, openCard } from './map.js';
  * @param {{
  *   street: Promise<{ kind: 'city' | 'fallback', style: any }>, files: ReturnType<typeof import('./data/files.js').dataFiles>, meta: any, view: any, phone: () => boolean,
  *   filter: () => any, summonses: (p: any) => Promise<any[]>, problems: { add: Function, clear: Function },
- *   onnote: (text: string) => void, onstreet: (text: string) => void, onshown: (n: any) => void, oncard: (open: boolean) => void,
+ *   onnote: (text: string) => void, onstreet: (kind: 'city' | 'fallback' | 'switched' | 'none') => void, onshown: (n: any) => void, oncard: (open: boolean) => void,
  *   onpick: (area: string) => void, onmove: () => void
  * }} page street: chooseBasemap(), asked before this module was here. filter: what is set now. summonses: the years it covers. on...: what the page wants to hear.
  */
 export async function openMap(box, page) {
 	const { files, filter, problems } = page;
 	box.replaceChildren(); // a try before may have left half a map
-	const street = await page.street;
-	page.onstreet(street.kind === 'city' ? '' : 'The City street map did not load, so a backup map is shown.');
-	const map = makeMap(box, street, page.view, { phone: page.phone(), onswitch: () => page.onstreet(SWITCH_NOTE) });
+	const chosen = await page.street, street = chosen.kind === 'city' ? chosen : await chooseBackup();
+	page.onstreet(street.kind);
+	const map = makeMap(box, street, page.view, { phone: page.phone(), onswitch: page.onstreet });
 	await new Promise((ok) => map.once('style.load', ok)); // not 'load', which waits for every street map tile
 	const layers = await addLayers(map, street.kind, { words: files.routeWords, names: page.meta.boundaries });
 	const drawTurn = latest(), tapTurn = latest();
@@ -43,12 +43,18 @@ export async function openMap(box, page) {
 			layers.summonses.update(years, p, moved);
 			page.onnote(layers.summonses.note);
 		},
+		/** The summonses for this filter could not load: draw none, not the ones from before. */
+		clear() {
+			drawTurn.next();
+			layers.summonses.update([], filter());
+			page.onnote(layers.summonses.note);
+		},
 		/** The bike routes, or the retired ones when they are switched on. @param {'current' | 'retired'} kind */
 		async routes(kind) {
 			const wanted = () => kind === 'current' || filter().retired, what = `routes-${kind}`;
-			if (!wanted()) { layers.routes.remove(kind); return; }
+			if (!wanted()) { layers.routes.remove(kind); problems.clear(what); return; }
 			let lines;
-			try { lines = await files.routeLines(kind); } catch (e) { problems.add(what, kind === 'current' ? 'The bike routes' : 'The retired bike routes', e, () => drawing.routes(kind)); return; }
+			try { lines = await files.routeLines(kind); } catch (e) { if (wanted()) problems.add(what, kind === 'current' ? 'The bike routes' : 'The retired bike routes', e, () => drawing.routes(kind)); return; }
 			problems.clear(what);
 			if (!wanted()) return; // switched off while it loaded
 			layers.routes.update(kind, lines);
@@ -56,17 +62,17 @@ export async function openMap(box, page) {
 		},
 		/** Deaths and ghost bikes: every one of them when the switch is on, whatever the filters. */
 		async context() {
-			if (!filter().ctx) { page.onshown(layers.context.remove()); return; }
+			if (!filter().ctx) { page.onshown(layers.context.remove()); problems.clear('context'); return; }
 			let both;
-			try { both = await Promise.all([files.deaths(), files.ghosts()]); } catch (e) { problems.add('context', 'The context layer', e, drawing.context); return; }
+			try { both = await Promise.all([files.deaths(), files.ghosts()]); } catch (e) { if (filter().ctx) problems.add('context', 'The context layer', e, drawing.context); return; }
 			problems.clear('context');
 			if (filter().ctx) page.onshown(layers.context.update(both[0], both[1]));
 		},
 		/** Station houses: every one of them when the switch is on, whatever the filters. */
 		async stations() {
-			if (!filter().sh) { page.onshown({ houses: layers.stations.remove() }); return; }
+			if (!filter().sh) { page.onshown({ houses: layers.stations.remove() }); problems.clear('stations'); return; }
 			let houses;
-			try { houses = await files.stations(); } catch (e) { problems.add('stations', 'The station houses', e, drawing.stations); return; }
+			try { houses = await files.stations(); } catch (e) { if (filter().sh) problems.add('stations', 'The station houses', e, drawing.stations); return; }
 			problems.clear('stations');
 			if (filter().sh) page.onshown({ houses: layers.stations.update(houses) });
 		},
@@ -80,7 +86,9 @@ export async function openMap(box, page) {
 			const c = map.getCenter();
 			return { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
 		},
-		resize: () => map.resize()
+		closeCard: () => card?.remove(),
+		resize: () => map.resize(),
+		remove: () => map.remove()
 	};
 
 	/** Open the card for what was tapped. The first of these wins: a marker, a station house, another area, a summons
