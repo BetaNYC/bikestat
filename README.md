@@ -224,7 +224,8 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
   never downloaded. Every other field NYPD publishes is kept, except Socrata's map-point column
   (`latitude` and `longitude` hold the same point). A field added later is not downloaded until somebody
   has read what is in it (`COLUMNS` in `pipeline/fetch_summons.py`).
-- Where a summons is in both datasets, kept it once (the year-to-date copy).
+- Took each year whole from one place: the historic dataset if it has that year, else the year-to-date
+  one, else our last copy of it (`choose_years` in `pipeline/build.py`). They are never mixed.
 - Placed each point in the release 26c districts: inside a district first, then on its line; on a
   tie, the lowest `cartodb_id`. A borough is the borough of that community district.
 - Summonses with no usable location are counted but not mapped.
@@ -378,7 +379,8 @@ a data run fails, the site stays as it is.
 
 Nothing is saved, and the run fails, when a year is missing or has lost more than a tenth of its summonses since the
 last copy (`scripts/check_data.py`), or when a file has a plate column (`scripts/no_plates.sh`). If NYPD really did
-take that many back, run "Build the data" by hand with "Save it even if...". Only `main` saves and publishes data.
+take that many back, run "Build the data" by hand with "Use what NYPD has now...". It is for fewer summonses, never
+for a year that is all gone. Only `main` saves and publishes data.
 Once a year NYPD takes the finished year out of its year-to-date file, months before it is in the historic one: our
 last copy fills that gap (`pipeline/fetch_summons.py`), and the About page says so.
 

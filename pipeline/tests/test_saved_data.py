@@ -14,11 +14,10 @@ GH = r"""#!/usr/bin/env bash
 set -euo pipefail
 [ ! -e "$FAKE/down" ] || { echo "HTTP 503" >&2; exit 1; }
 case "$1 $2" in
-  api*status=*) s=${2##*status=}; ls "$FAKE/runs/${s%%&*}" 2>/dev/null || true; exit ;; # the runs in one state
-  api*/runs*) exit ;; # the newest runs: all done long ago
+  api*/runs*|"api --paginate") exec python3 "$FAKE/bin/runs.py" "$@" ;;
   api*/deploy.yml) cat "$FAKE/state"; exit ;;
   workflow*) echo "$*" >> "$FAKE/log"; exit ;;
-  "run cancel") rm "$FAKE"/runs/*/"$3"; exit ;;
+  "run cancel") printf completed > "$FAKE/runs/$3"; exit ;;
 esac
 [ "$1" = release ]
 case $2 in
@@ -31,6 +30,24 @@ esac
 """
 
 
+# The runs of deploy.yml, newest first, as GitHub gives them: in pages, and only one state if that was asked. The folder
+# runs/ has a file for each, named by its id, with its state in it. "waiting then in_progress" is a run that starts at the
+# worst moment: right after the answer that would have had it.
+RUNS = r"""
+import json, os, pathlib, re, subprocess, sys
+args = sys.argv[1:]
+url = next(a for a in args if "/runs" in a)
+state = re.search(r"status=(\w+)", url)
+files = sorted((pathlib.Path(os.environ["FAKE"]) / "runs").glob("*"), key=lambda f: -int(f.name))
+runs = [{"id": int(f.name), "status": f.read_text().split(" then ")[0]} for f in files]
+runs = [r for r in runs if not state or r["status"] == state[1]]
+for i in range(0, len(runs) if "--paginate" in args else 1, 100):
+    subprocess.run(["jq", "-r", args[args.index("--jq") + 1]], input=json.dumps({"workflow_runs": runs[i:i + 100]}), text=True, check=True)
+for f in files:
+    later = f.read_text().split(" then ")[-1]
+    if not state or later == state[1]:
+        f.write_text(later)
+"""
 YEARS = {y: 1000 for y in range(2018, 2027)}
 
 
@@ -58,6 +75,8 @@ class WithGitHub(unittest.TestCase):
         (self.dir / "bin").mkdir()
         (self.dir / "bin/gh").write_text(GH)
         (self.dir / "bin/gh").chmod(0o755)
+        (self.dir / "bin/runs.py").write_text(RUNS)
+        (self.dir / "runs").mkdir()
         self.data = self.dir / "data"
         self.src = self.dir / "src"
         (self.src / "deep").mkdir(parents=True)
@@ -128,7 +147,7 @@ class SavedDataTest(WithGitHub):
         whole = self.saved()
         for years, why in (({2026: 1000}, "2018 is missing"), ({**YEARS, 2021: 0}, "2021 is missing"),
                            ({**YEARS, 2025: 899}, "2025 has 899 summonses, and 1,000"),
-                           ({y: n for y, n in YEARS.items() if y < 2026}, "2026 has 0 summonses, and 1,000")):
+                           ({y: n for y, n in YEARS.items() if y < 2026}, "2026 is missing")):
             bad = self.dir / f"bad{len(years)}{sum(years.values())}"
             make_data(bad, years)
             for _ in range(2):
@@ -138,6 +157,9 @@ class SavedDataTest(WithGitHub):
         self.assertEqual(self.saved(), whole)
         # a person looked, and says it is right. A year that is gone is still refused
         self.assertNotEqual(self.run_script("saved_data.sh", "save", "site-data", self.dir / "bad11000", ACCEPT_FEWER="true").returncode, 0)
+        gone = self.dir / f"bad8{8000}"  # the newest one, too
+        self.assertIn("2026 is missing", self.run_script("saved_data.sh", "save", "site-data", gone, ACCEPT_FEWER="true").stderr)
+        self.assertEqual(self.saved(), whole)
         make_data(self.dir / "fewer", {**YEARS, 2025: 899})
         self.assertEqual(self.run_script("saved_data.sh", "save", "site-data", self.dir / "fewer", ACCEPT_FEWER="true").returncode, 0)
         # a few corrections, and a new year, are fine
@@ -149,6 +171,13 @@ class SavedDataTest(WithGitHub):
         r = self.run_script("check_data.py", self.src)
         self.assertEqual(r.returncode, 1)
         self.assertIn("packed/summons-2020.bin", r.stderr)
+
+    def test_one_measure_of_far_fewer(self):
+        """The pipeline swaps in our own copy of a year at the same point as this check would stop it."""
+        keep = [re.search(r"^KEEP = (\S+)", (ROOT / f).read_text(), re.M)[1] for f in ("scripts/check_data.py", "pipeline/fetch_summons.py")]
+        self.assertEqual(keep[0], keep[1])
+        for name in ("Build data", "Save the built data and the raw downloads"):
+            self.assertIn("ACCEPT_FEWER: ${{ inputs.accept_fewer }}", (ROOT / ".github/workflows/data.yml").read_text().split(f"- name: {name}\n")[1].split("- name:")[0])
 
     def test_only_main_saves(self):
         for kind in ("site-data", "raw"):
@@ -196,15 +225,28 @@ class WorkflowStepsTest(WithGitHub):
 
     def test_the_undo_stops_every_run_however_many_newer_ones_there_are(self):
         for i, state in enumerate(("queued", "in_progress", "waiting", "pending", "requested")):
-            (self.dir / "runs" / state).mkdir(parents=True)
-            (self.dir / "runs" / state / str(100 + i)).touch()
+            (self.dir / "runs" / str(100 + i)).write_text(state)
+        for i in range(1000, 1250):
+            (self.dir / "runs" / str(i)).write_text("completed")
         r = self.run_step("put-back.yml", "Turn off the build workflow, and stop its runs")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("workflow disable deploy.yml", self.log.read_text())
-        self.assertEqual([p for p in (self.dir / "runs").glob("*/*")], [])
+        self.assertEqual({f.read_text() for f in (self.dir / "runs").iterdir()}, {"completed"})
+
+    def test_the_undo_finds_a_run_that_starts_while_it_asks(self):
+        for start in ("waiting then in_progress", "queued then in_progress", "in_progress then waiting", "pending then queued"):
+            (self.dir / "runs/7").write_text(start)
+            r = self.run_step("put-back.yml", "Turn off the build workflow, and stop its runs")
+            self.assertEqual((r.returncode, (self.dir / "runs/7").read_text()), (0, "completed"), start)
+
+    def test_the_undo_does_not_say_it_worked_while_a_run_goes_on(self):
+        (self.dir / "bin/gh").write_text(GH.replace('printf completed > "$FAKE/runs/$3"', "true"))
+        (self.dir / "runs/7").write_text("in_progress")
+        r = self.run_step("put-back.yml", "Turn off the build workflow, and stop its runs")
+        self.assertEqual((r.returncode, r.stderr), (1, "a run of deploy.yml did not stop\n"))
 
     def test_the_undo_stops_when_github_does_not_say_what_runs(self):
-        (self.dir / "bin/gh").write_text(GH.replace("api*status=*)", "api*status=in_progress*) exit 1 ;;\n  api*status=*)"))
+        (self.dir / "bin/gh").write_text(GH.replace('exec python3 "$FAKE/bin/runs.py" "$@"', "exit 1"))
         self.assertNotEqual(self.run_step("put-back.yml", "Turn off the build workflow, and stop its runs").returncode, 0)
 
     def test_new_data_starts_a_publish_only_when_publishing_is_on(self):

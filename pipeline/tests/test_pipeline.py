@@ -330,41 +330,91 @@ class YearGapTest(unittest.TestCase):
         self.con.execute("INSTALL spatial; LOAD spatial;")
         self.stamp = 0
 
-    def city(self, ds, rows):
-        """The City's file now holds these rows [(key, date)], and we fetch it."""
+    def city(self, ds, rows, kind="BIKE"):
+        """The City's file now holds these rows [(key, date) or (key, date, kind)], and we fetch it."""
         self.stamp += 1
         meta = {**meta_with(*SUMMONS_COLS, id=ds, name=fetch_summons.DATASETS[ds]), "rowsUpdatedAt": self.stamp}
-        values = {"violation_code": "406B1", "veh_category": "BIKE", "latitude": "40.7849", "longitude": "-73.9466"}
-        page = "\n".join([",".join(SUMMONS_COLS), *(",".join({**values, "evnt_key": k, "violation_date": d}.get(c, "") for c in SUMMONS_COLS) for k, d in rows)])
+        values = {"violation_code": "406B1", "latitude": "40.7849", "longitude": "-73.9466"}
+        page = "\n".join([",".join(SUMMONS_COLS), *(",".join({**values, "evnt_key": k, "violation_date": d, "veh_category": (*v, kind)[0]}.get(c, "")
+                                                             for c in SUMMONS_COLS) for k, d, *v in rows)])
         curl = FakeCurl([(200, b, self.HEAD) for b in (json.dumps(meta).encode(), json.dumps([{"n": str(len(rows))}]).encode(), page.encode())])
         t = FakeTime()
         fetch_summons.fetch(soda.Portal(None, sleep=t.sleep, clock=t.clock, run=curl), ds)
 
     def built(self):
         meta = build.build_summons(self.con)
+        self.kinds = meta["counts"]
         return {int(y): sum(n.values()) for y, n in meta["counts"].items()}, list(meta["kept_years"])
 
+    @staticmethod
+    def of(y, n, *kind):
+        return [(f"{y}-{i}", f"{y}-{i % 12 + 1:02d}-05", *kind) for i in range(n)]
+
     def test_the_year_in_neither_file_stays_until_historic_has_it(self):
-        ytd, hist = "57p3-pdcj", "bme5-7ty4"
-        of = lambda y, n: [(f"{y}-{i}", f"{y}-{i % 12 + 1:02d}-05") for i in range(n)]  # noqa: E731
+        ytd, hist, of = "57p3-pdcj", "bme5-7ty4", self.of
         self.city(hist, of(2025, 30))
         self.city(ytd, of(2026, 20))
         self.assertEqual(self.built(), ({2025: 30, 2026: 20}, []))
         self.city(ytd, of(2026, 24))  # an ordinary update
         self.assertEqual(self.built(), ({2025: 30, 2026: 24}, []))
         self.city(ytd, [])  # January: nothing in it yet
-        self.assertEqual(self.built(), ({2025: 30, 2026: 24}, []))
+        self.assertEqual(self.built(), ({2025: 30, 2026: 24}, ["2026"]))
         self.city(ytd, of(2027, 5))  # 2026 is in neither
         self.assertEqual(self.built(), ({2025: 30, 2026: 24, 2027: 5}, ["2026"]))
-        self.city(ytd, of(2027, 9) + of(2026, 2) + [("late", "2026-12-31")])  # still, and three late rows of 2026: one is new
-        self.assertEqual(self.built(), ({2025: 30, 2026: 25, 2027: 9}, ["2026"]))
+        self.city(ytd, of(2027, 9) + of(2026, 2) + [("late", "2026-12-31")])  # still, and three late rows of 2026, not mixed in
+        self.assertEqual(self.built(), ({2025: 30, 2026: 24, 2027: 9}, ["2026"]))
+        self.city(ytd, of(2027, 9))  # the late rows are gone: our copy is still the whole one
+        self.assertEqual(self.built(), ({2025: 30, 2026: 24, 2027: 9}, ["2026"]))
         self.city(hist, of(2025, 30) + of(2026, 23))  # NYPD took one back
-        self.assertEqual(self.built()[0][2027], 9)
-        self.assertEqual(self.built()[1], [], "Historic has it: the copy is not used any more")
+        self.assertEqual(self.built(), ({2025: 30, 2026: 23, 2027: 9}, []), "Historic has it: the copy is not used any more")
         self.city(ytd, of(2027, 12))
         self.assertEqual(self.built(), ({2025: 30, 2026: 23, 2027: 12}, []))
         self.city(hist, [])  # the City's mistake: our copy stays
-        self.assertEqual(self.built(), ({2025: 30, 2026: 23, 2027: 12}, []))
+        self.assertEqual(self.built(), ({2025: 30, 2026: 23, 2027: 12}, ["2025", "2026"]))
+
+    def test_a_year_is_never_a_mix_of_old_and_new(self):
+        ytd, hist, of = "57p3-pdcj", "bme5-7ty4", self.of
+        self.city(hist, of(2025, 2))
+        self.city(ytd, of(2026, 100))
+        self.city(ytd, of(2027, 4))
+        self.city(hist, of(2025, 2) + of(2026, 101, "EBIKE"))  # corrected
+        self.built()
+        self.assertEqual(self.kinds["2026"], {"EBIKE": 101})
+        self.city(hist, of(2025, 2) + of(2026, 35, "EBIKE"))  # and then most of it is gone
+        self.assertEqual(self.built()[1], ["2026"])
+        self.assertEqual(self.kinds["2026"], {"EBIKE": 101}, "our last whole copy, not the one from before it")
+
+    def test_historic_wins_over_a_year_to_date_that_is_empty_or_has_the_same_year(self):
+        ytd, hist, of = "57p3-pdcj", "bme5-7ty4", self.of
+        self.city(ytd, of(2026, 100))
+        self.city(hist, of(2025, 2) + of(2026, 1, "MOPED"))  # one stray row is not the year
+        self.built()
+        self.assertEqual(self.kinds["2026"], {"BIKE": 100})
+        self.city(hist, of(2025, 2) + of(2026, 100, "EBIKE"))
+        self.built()
+        self.assertEqual(self.kinds["2026"], {"EBIKE": 100})
+        self.city(ytd, [])
+        self.assertEqual(self.built()[1], [])
+        self.assertEqual(self.kinds["2026"], {"EBIKE": 100})
+
+    def test_a_drop_a_person_accepts_is_the_citys_rows_only_and_stays(self):
+        ytd, hist, of = "57p3-pdcj", "bme5-7ty4", self.of
+        self.city(hist, of(2025, 2))
+        self.city(ytd, of(2026, 100))
+        self.city(ytd, of(2027, 4))
+        self.addCleanup(os.environ.pop, "ACCEPT_FEWER", None)
+        os.environ["ACCEPT_FEWER"] = "true"
+        self.assertEqual(self.built(), ({2025: 2, 2026: 100, 2027: 4}, ["2026"]), "all gone is never accepted")
+        del os.environ["ACCEPT_FEWER"]
+        self.city(hist, of(2025, 2) + of(2026, 49, "EBIKE"))
+        self.built()
+        self.assertEqual(self.kinds["2026"], {"BIKE": 100}, "nobody looked yet")
+        os.environ["ACCEPT_FEWER"] = "true"
+        self.assertEqual(self.built()[1], [])
+        self.assertEqual(self.kinds["2026"], {"EBIKE": 49})
+        del os.environ["ACCEPT_FEWER"]  # the next Monday
+        self.built()
+        self.assertEqual(self.kinds["2026"], {"EBIKE": 49})
 
     def test_an_empty_first_answer_stops(self):
         with self.assertRaisesRegex(SystemExit, "no copy from before"):
