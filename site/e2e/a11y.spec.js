@@ -3,33 +3,14 @@
 // work from the keyboard and on a small screen (#22, #26, #29). Any serious or critical axe violation
 // fails; lesser ones print.
 // From SLAM's site/e2e/a11y.spec.js.
-import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
-import { CITY_SERVICE_URL } from '../src/lib/basemap.js';
+import { emptyBasemap, openMap, standIns } from './helpers.js';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const BLOCKING = ['serious', 'critical'];
-const STYLE = readFileSync(new URL('../tests/fixtures/city_basemap_root.json', import.meta.url), 'utf8');
-const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
-// The street map is the City's own style with empty tiles, so a pull request never waits on the
-// City's server. axe cannot read the map's canvas anyway; the credit comes from the style.
-test.beforeEach(async ({ page }) => {
-	await page.route(`${CITY_SERVICE_URL}/**`, (route) => {
-		const url = route.request().url();
-		if (url.endsWith('.png')) return route.fulfill({ contentType: 'image/png', body: PIXEL });
-		if (url.endsWith('.pbf')) return route.fulfill({ contentType: 'application/x-protobuf', body: '' });
-		return route.fulfill({ json: url.endsWith('root.json') ? JSON.parse(STYLE) : {} });
-	});
-});
-
-/** Open the map and wait for the totals and the map tip, the last things to appear. */
-async function openMap(page, path = '/') {
-	await page.goto(path);
-	await expect(page.locator('#map-tips')).toBeVisible({ timeout: 20_000 });
-	await expect(page.locator('.stats .big')).toHaveText(/\d/);
-}
+test.beforeEach(async ({ page }) => { await emptyBasemap(page); await standIns(page, /boundaries|context/); });
 
 /** No serious or critical axe violation on the page as it is now. */
 async function expectNoViolations(page) {

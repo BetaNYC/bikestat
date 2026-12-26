@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as D from '../src/lib/drill.js';
 import { defaults } from '../src/lib/state.js';
-import { CATEGORIES } from '../src/lib/sql.js';
+import { CATEGORIES } from '../src/lib/filters.js';
 
 const meta = { min_month: '2018-03', max_month: '2026-09' };
 const fresh = () => defaults(meta);

@@ -222,8 +222,10 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
   own code.
 - Left out the license plate number and plate state (`reg_plate_num`, `reg_state_cd`). They are
   never downloaded. Every other field NYPD publishes is kept, except Socrata's map-point column
-  (`latitude` and `longitude` hold the same point).
-- Where a summons is in both datasets, kept it once (the year-to-date copy).
+  (`latitude` and `longitude` hold the same point). A field added later is not downloaded until somebody
+  has read what is in it (`COLUMNS` in `pipeline/fetch_summons.py`).
+- Took each year whole from one place: the historic dataset if it has that year, else the year-to-date
+  one, else our last copy of it (`choose_years` in `pipeline/build.py`). They are never mixed.
 - Placed each point in the release 26c districts: inside a district first, then on its line; on a
   tie, the lowest `cartodb_id`. A borough is the borough of that community district.
 - Summonses with no usable location are counted but not mapped.
@@ -291,6 +293,16 @@ npm test
 npm run dev                          # or: npm run build && npm run preview
 ```
 
+No need to ask the City for anything just to work on the site: `uv run pipeline/repack.py` makes the
+small packed files from the Parquet and GeoJSON files the site publishes (`/data/...`), once they are in
+`site/static/data`.
+
+What the map loads is in `data/packed/`: one small file of counts per year and the bike routes, in the
+layout of [`map-core/packed.js`](map-core/packed.js). The browser counts them in memory
+(`site/src/lib/data/`). The Parquet and GeoJSON files next to them hold the same facts, for people. The
+CSV files are read only when someone presses the download button. For now there is also
+`summons/<year>.bin`, for people who still have BikeStat 1.1 open when 2.0 goes live (#45).
+
 The fetch scripts make one request at a time, at least two seconds apart, honor `Retry-After`,
 and skip a dataset whose `rowsUpdatedAt` has not changed (`--force` fetches anyway).
 `fetch_station_houses.py` makes one request to NYPD's precincts page and downloads PAD (about 709
@@ -309,6 +321,9 @@ uv run --no-project --with "duckdb>=1.1,<3" python -m unittest discover -s pipel
 cd site && npm test && npm run build
 npx playwright install chromium      # once
 npm run test:a11y                    # needs the data (step 1) and a fresh build
+ALL_BROWSERS=1 npm run test:a11y     # also in Firefox and WebKit (npx playwright install firefox webkit)
+cd .. && node scripts/parity.mjs     # the same numbers as version 1.0's SQL, for 2,000 random filters
+node scripts/same_site.mjs OLD NEW   # two builds side by side: 33 links, every word, the picture, the CSV
 ```
 
 `npm run test:a11y` opens the built site in a browser and runs [axe](https://github.com/dequelabs/axe-core)

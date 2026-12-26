@@ -1,15 +1,14 @@
 <script>
 	// The filter panel. Boundary picking follows Crash Mapper's "Filter by Boundary" (Filters.svelte):
 	// choose a type, then click an area on the map or choose it from the list.
-	import { CATEGORIES } from './sql.js';
+	import { CATEGORIES, codeMenu } from './filters.js';
 	import { categoryLabel, codeLabel, GEO_LABEL, MONTH_NAMES, matchesArea } from './labels.js';
-	import { codeMenu } from './sql.js';
 	import { LAYER_LABEL, LAYER_SCOPE } from './context.js';
 	import * as SH from './stations.js';
 
 	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[], onlayer: () => void, onstations: () => void,
-	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void }} */
-	let { f, meta, areas, onlayer, onstations, onchange, onarea, ondownload } = $props();
+	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void, saving?: string }} saving: what the download button says while the file is made */
+	let { f, meta, areas, onlayer, onstations, onchange, onarea, ondownload, saving = '' } = $props();
 	// typed words narrow the area list; every word must be in the label, borough included
 	let areaQ = $state('');
 	let shownAreas = $derived(areaQ ? areas.filter((a) => matchesArea(a.label, areaQ)) : areas);
@@ -43,7 +42,7 @@
 	function only(c) { for (const k of CATEGORIES) f.vehicles[k] = k === c; onchange(); }
 	function all() { for (const k of CATEGORIES) f.vehicles[k] = true; onchange(); }
 	// Picked code stays in the menu even when the dates leave it with no rows.
-	// The same list whatever the filters (sql.js codeMenu). A code from a link that the data does
+	// The same list whatever the filters (filters.js codeMenu). A code from a link that the data does
 	// not have stays in the menu, so the menu shows what is picked.
 	let menu = $derived(codeMenu(meta.codes));
 	let codeOptions = $derived(f.code && !menu.some((c) => c.key === f.code)
@@ -148,7 +147,7 @@
 
 	<section>
 		<h2>Data</h2>
-		<button class="opt wide" onclick={ondownload}>Download these summonses (CSV)</button>
+		<button class="opt wide" onclick={ondownload} aria-disabled={!!saving}>{saving || 'Download these summonses (CSV)'}</button>
 	</section>
 </div>
 

@@ -1,5 +1,5 @@
 // Words shown for codes. Only what a source says, or the code itself.
-import { lawGroup } from './sql.js';
+import { lawGroup } from './filters.js';
 import { ACTIVE } from './palettes.js';
 
 /**
@@ -29,7 +29,7 @@ export function categoryLabel(code) {
  * Traffic Law NYC = Local New York City Traffic Rules". */
 export const LAW = { VTL: 'NYS Vehicle and Traffic Law', NYC: 'NYC Traffic Rules' };
 
-/** "NYC 406B1" or "NYCTRR 406B1" -> "406B1 · NYC Traffic Rules" (lawGroup in sql.js). No
+/** "NYC 406B1" or "NYCTRR 406B1" -> "406B1 · NYC Traffic Rules" (lawGroup in filters.js). No
  * description: NYPD publishes none for the codes. */
 export function codeLabel(law, code) {
 	const g = lawGroup(law);

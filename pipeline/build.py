@@ -7,13 +7,19 @@ Build BikeStat's data files from the raw downloads.
 
 Inputs
   data/raw/57p3-pdcj/part-*.csv      summonses, year to date (fetch_summons.py)
+  data/raw/summons-kept/<year>/      our last whole copy of a year that NYPD's files do not have, or hardly, now
+                                     (fetch_summons.py)
   data/raw/bme5-7ty4/part-*.csv      summonses, 2018 to last year (optional: without it, YTD only)
   data/raw/mzxg-pwib/*.geojson       NYC DOT bike routes, Current and Retired (fetch_routes.py)
   data/reference/boundaries_wkb/     NYC Planning district lines, release 26c (fetch_boundaries.py)
 
 Output (site/static/data/, published with the site, never committed)
+  packed/*.bin             what the map loads: summonses by year (pack_summons.py) and bike routes
+                           (pack_routes.py), the same facts as the files below in far fewer bytes
   summons/<year>.parquet   one row per summons; every field NYPD publishes except the plate number
                            and plate state, plus the districts each point falls in
+  summons/<year>.csv       the fields of the CSV download, read only when someone presses the button
+  summons/<year>.bin       for a page of BikeStat 1.1 that is still open; 2.0 does not read it (#45)
   meta.json                dates, counts, codes, sources, what BetaNYC changed
   boundaries/<type>.geojson district outlines for the map (simplified for drawing only)
   routes/current.geojson, routes/retired.geojson   bike routes, fewer fields and lighter lines
@@ -23,21 +29,27 @@ Output (site/static/data/, published with the site, never committed)
 What BetaNYC changes, in order (also written to meta.json `modified` for the About text):
   1. Only veh_category BIKE, EBIKE, ESCOOTER, DBIKE, MOPED (filtered on the portal).
   2. reg_plate_num and reg_state_cd are never downloaded (fetch_summons.py) and, as a second
-     guard, this script stops if either column is in its input.
-  3. A summons in both datasets (same evnt_key) is kept once, the year-to-date copy.
+     guard, this script stops if its input has any column that is not in fetch_summons.COLUMNS.
+  3. Each year comes whole from one place (choose_years): the historic dataset if it has that year, else the
+     year-to-date one, else our last copy. A summons (evnt_key) is counted once.
   4. Points outside New York City's box, or at 0/0, are kept as rows but not mapped.
   5. Each mapped point is placed in NYC Planning's 26c districts (community district, council,
      Assembly, Senate, NTA, police precinct). Socrata's computed region columns are not used.
 """
 import argparse
+import hashlib
 import json
+import os
 import pathlib
+import shutil
 import sys
 
 import duckdb
 
 import context
 import fetch_station_houses
+import fetch_summons
+import pack_routes
 import pack_summons
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -99,16 +111,37 @@ def load_boundaries(con: duckdb.DuckDBPyConnection) -> None:
           FROM read_csv('{REF / (tbl + '.csv')}', all_varchar=true)""")
 
 
-def raw_sql(files: dict[str, list[pathlib.Path]]) -> str:
-    """Both datasets as text, one row per evnt_key (the year-to-date copy wins)."""
-    parts = []
-    for ds, fs in files.items():
-        lst = "[" + ", ".join(f"'{f}'" for f in fs) + "]"
-        rank = 1 if ds == YTD else 0
-        parts.append(f"SELECT *, '{ds}' AS source_dataset, {rank} AS _rank FROM read_csv({lst}, all_varchar=true, header=true, union_by_name=true)")
-    union = " UNION ALL BY NAME ".join(parts)
-    return f"""SELECT * EXCLUDE (_rank) FROM ({union})
-      QUALIFY row_number() OVER (PARTITION BY evnt_key ORDER BY _rank DESC) = 1"""
+def choose_years(con: duckdb.DuckDBPyConnection, accept_fewer: bool) -> dict[str, str]:
+    """Make the table `raw` from `every` (each file we have, with its source): each year whole from one source, never
+    a mix. Historic if it has the year, else Year to Date. If that is far fewer than our last copy
+    (fetch_summons.fewer), our copy, unless a person accepts the drop. A year that is all gone is never accepted.
+    Returns {year: when our copy is from} for the years taken from it, and deletes the copies nobody needs now."""
+    counts: dict[str, dict[str, int]] = {}
+    for y, src, n in con.execute("SELECT left(violation_date, 4), src, count(*) FROM every GROUP BY ALL ORDER BY ALL").fetchall():
+        counts.setdefault(y, {})[src] = n
+    chosen, kept_years = [], {}
+    for y, n in counts.items():
+        hist, ytd, ours = n.get(HIST, 0), n.get(YTD, 0), n.get("kept", 0)
+        src = HIST if hist and not fetch_summons.fewer(hist, ytd) else YTD
+        city = n.get(src, 0)
+        if ours and fetch_summons.fewer(city, ours):
+            if city and accept_fewer:
+                print(f"::warning::{y}: NYPD's {city:,} summonses, not the {ours:,} in our last copy, as a person accepted")
+            else:
+                print(f"::warning::{y}: NYPD's files have {city:,} summonses now and our last copy has {ours:,}, so our copy is used")
+                src = "kept"
+                kept_years[y] = json.loads((RAW / fetch_summons.KEPT / y / "fetch.json").read_text())["rowsUpdatedAt"]
+        if ours and src != "kept":
+            shutil.rmtree(RAW / fetch_summons.KEPT / y)
+        chosen.append((y, src))
+    con.execute("CREATE OR REPLACE TEMP TABLE chosen (y VARCHAR, src VARCHAR)")
+    if chosen:
+        con.executemany("INSERT INTO chosen VALUES (?, ?)", chosen)
+    # NYPD can move a summons to another year: then it can be in two of them, and NYPD's own row wins
+    con.execute(f"""CREATE OR REPLACE TABLE raw AS SELECT every.* EXCLUDE (src)
+      FROM every JOIN chosen ON chosen.y IS NOT DISTINCT FROM left(violation_date, 4) AND chosen.src = every.src
+      QUALIFY row_number() OVER (PARTITION BY evnt_key ORDER BY CASE every.src WHEN '{YTD}' THEN 0 WHEN '{HIST}' THEN 1 ELSE 2 END) = 1""")
+    return kept_years
 
 
 def clean_sql() -> str:
@@ -185,11 +218,14 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     files = {k: v for k, v in files.items() if v}
     if YTD not in files:
         sys.exit(f"no raw files in {RAW / YTD}; run pipeline/fetch_summons.py first")
-    con.execute(f"CREATE OR REPLACE TABLE raw AS {raw_sql(files)}")
-    cols = {r[0] for r in con.execute("DESCRIBE raw").fetchall()}
-    leaked = [c for c in PLATES if c in cols]
-    if leaked:
-        sys.exit(f"raw input has {leaked}; plates must never be downloaded (fetch_summons.py NEVER)")
+    kept = [(json.loads((f.parent / "fetch.json").read_text())["dataset"], "kept", [f]) for f in sorted((RAW / fetch_summons.KEPT).glob("*/part-*.csv"))]
+    con.execute("CREATE OR REPLACE TEMP TABLE every AS " + " UNION ALL BY NAME ".join(
+        f"SELECT *, '{ds}' AS source_dataset, '{src}' AS src FROM read_csv({[str(f) for f in fs]}, all_varchar=true, header=true, union_by_name=true)"
+        for ds, src, fs in [*((ds, ds, fs) for ds, fs in files.items()), *kept]))
+    extra = sorted({r[0] for r in con.execute("DESCRIBE every").fetchall()} - {*fetch_summons.COLUMNS, "source_dataset", "src"})
+    if extra:
+        sys.exit(f"raw input has {extra}, which fetch_summons.py never asks for; it may hold plates")
+    kept_years = choose_years(con, os.environ.get("ACCEPT_FEWER") == "true")
     bad = con.execute(f"SELECT DISTINCT veh_category FROM raw WHERE veh_category NOT IN {CATEGORIES}").fetchall()
     if bad:
         sys.exit(f"raw input has other vehicle categories {bad}; the portal filter did not hold")
@@ -216,15 +252,21 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     n, dmin, dmax, mapped = con.execute(
         "SELECT count(*), min(violation_date), max(violation_date), count(*) FILTER (WHERE has_geom) FROM summons").fetchone()
     print(f"summonses {n:,}  dates {dmin} .. {dmax}  mapped {mapped:,}")
+    # Months with none at all, between the first and the last: NYPD can start a new year before it gave out the end of
+    # the old one. The page says so, because a zero would look like nobody got a summons.
+    gaps = [r[0] for r in con.execute("""SELECT strftime(unnest(generate_series(date_trunc('month', min(violation_date)), max(violation_date), INTERVAL 1 MONTH)), '%Y-%m') AS ym
+      FROM summons EXCEPT SELECT strftime(violation_date, '%Y-%m') FROM summons ORDER BY ym""").fetchall()]
+    if gaps:
+        print(f"::warning::no summonses at all in {', '.join(gaps)}")
     out = SITE / "summons"
     out.mkdir(parents=True, exist_ok=True)
-    for old in list(out.glob("*.parquet")) + list(out.glob("*.bin")) + list(out.glob("*.csv")):
+    for old in [*out.glob("*.parquet"), *out.glob("*.csv"), *out.glob("*.bin"), *(SITE / "packed").glob("summons-*.bin")]:
         old.unlink()
     years = [r[0] for r in con.execute("SELECT DISTINCT year FROM summons ORDER BY 1").fetchall()]
     for y in years:
         con.execute(f"""COPY (SELECT * FROM summons WHERE year = {y} ORDER BY violation_date, evnt_key)
           TO '{out / f'{y}.parquet'}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)""")
-        pack_summons.write_year_files(con, f"SELECT * FROM summons WHERE year = {y}", y, out)
+        pack_summons.write_year_files(con, f"SELECT * FROM summons WHERE year = {y}", y, SITE)
     sizes = {y: round((out / f"{y}.parquet").stat().st_size / 1e6, 2) for y in years}
     print(f"wrote {out}/<year>.parquet: {sizes} MB")
     counts = {}
@@ -241,11 +283,12 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     return {"rows": n, "mapped": mapped, "min_date": str(dmin), "max_date": str(dmax),
             "min_month": str(dmin)[:7], "max_month": str(dmax)[:7], "years": years, "sizes_mb": sizes,
             "counts": counts, "codes": codes, "commands": commands, "unplaced": unplaced, "summons_sources": sources,
-            "history": HIST in files, "points_merged": len(moved)}
+            "history": HIST in files, "points_merged": len(moved), "kept_years": kept_years, "gaps": gaps}
 
 
 def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
-    """Outlines for the map, dissolved by identifier, simplified for drawing (as Crash Mapper)."""
+    """Outlines for the map, dissolved by identifier, simplified for drawing (as Crash Mapper) to about
+    10 m, with coordinates rounded to 6 decimals (about 10 cm), so the files stay small."""
     bdir = SITE / "boundaries"
     bdir.mkdir(parents=True, exist_ok=True)
     for key, (tbl, _) in BOUNDARIES.items():
@@ -253,16 +296,16 @@ def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
           WITH u AS (SELECT CAST(identifier AS VARCHAR) AS id, ST_Union_Agg(geom) AS g FROM {tbl} GROUP BY 1)
           SELECT id, ST_AsGeoJSON(ST_SimplifyPreserveTopology(g, 0.0001)) FROM u ORDER BY 1""").fetchall()
         fc = {"type": "FeatureCollection", "features": [
-            {"type": "Feature", "properties": {"identifier": i}, "geometry": json.loads(g)} for i, g in rows]}
+            {"type": "Feature", "properties": {"identifier": i}, "geometry": round_geom(json.loads(g), 6)} for i, g in rows]}
         (bdir / f"{key}.geojson").write_text(json.dumps(fc, separators=(",", ":")))
     # Boroughs: the community districts by their first digit (101 -> 1, Manhattan), so a borough on
-    # this map is exactly the community districts in it (sql.js areaWhere).
+    # this map is exactly the community districts in it (data/summons.js).
     rows = con.execute("""
       WITH u AS (SELECT CAST(CAST(identifier AS INTEGER) // 100 AS VARCHAR) AS id, ST_Union_Agg(geom) AS g
                  FROM nyc_community_board GROUP BY 1)
       SELECT id, ST_AsGeoJSON(ST_SimplifyPreserveTopology(g, 0.0001)) FROM u ORDER BY 1""").fetchall()
     fc = {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "properties": {"identifier": i}, "geometry": json.loads(g)} for i, g in rows]}
+        {"type": "Feature", "properties": {"identifier": i}, "geometry": round_geom(json.loads(g), 6)} for i, g in rows]}
     (bdir / "borough.geojson").write_text(json.dumps(fc, separators=(",", ":")))
     print(f"wrote boundaries to {bdir}")
 
@@ -289,7 +332,10 @@ def build_routes(con: duckdb.DuckDBPyConnection) -> dict:
         # Simplify each line in DuckDB, keyed by its position. A line too short to survive the
         # tolerance (simplified to nothing) keeps its original shape.
         con.execute("CREATE OR REPLACE TEMP TABLE rin (i INTEGER, g VARCHAR)")
-        con.executemany("INSERT INTO rin VALUES (?, ?)", [(i, json.dumps(f["geometry"])) for i, f in enumerate(feats)])
+        if feats:
+            con.executemany("INSERT INTO rin VALUES (?, ?)", [(i, json.dumps(f["geometry"])) for i, f in enumerate(feats)])
+        elif st == "current":
+            sys.exit(f"no bike routes in {src}; not shipping an empty map")
         geoms = con.execute(f"""SELECT i, ST_AsGeoJSON(CASE WHEN ST_IsEmpty(s) THEN o ELSE s END) FROM (
             SELECT i, ST_GeomFromGeoJSON(g) AS o, ST_SimplifyPreserveTopology(ST_GeomFromGeoJSON(g), {ROUTE_TOLERANCE}) AS s
             FROM rin) ORDER BY i""").fetchall()
@@ -299,6 +345,7 @@ def build_routes(con: duckdb.DuckDBPyConnection) -> dict:
                for f, (_, g) in zip(feats, geoms)]
         path = rdir / f"{st}.geojson"
         path.write_text(json.dumps({"type": "FeatureCollection", "features": out}, separators=(",", ":")))
+        pack_routes.write_routes(SITE, st, out, ROUTE_PROPS)
         info[st] = {"features": len(out), "fields": ROUTE_PROPS, "dropped_no_geometry": len(doc["features"]) - len(feats),
                     "mb": round(path.stat().st_size / 1e6, 2)}
     rec = json.loads((RAW / ROUTES / "fetch.json").read_text())
@@ -313,6 +360,14 @@ def round_geom(g: dict, nd: int = 5) -> dict:
             return c
         return [round(c[0], nd), round(c[1], nd)] if isinstance(c[0], (int, float)) else [r(x) for x in c]
     return {"type": g["type"], "coordinates": r(g["coordinates"])}
+
+
+def about_files(site: pathlib.Path) -> dict[str, dict]:
+    """Each file the site loads, for meta.json. `bytes`: its size before gzip; a browser does not tell a page how
+    big a gzipped file will be, so the site needs these to show true progress. `sums`: a checksum (the first 16
+    of SHA-256), so a page left open while the data was updated never joins an old file with a new one."""
+    files = {f.relative_to(site).as_posix(): f.read_bytes() for f in sorted(site.rglob("*")) if f.suffix in (".bin", ".csv", ".geojson")}
+    return {"bytes": {k: len(b) for k, b in files.items()}, "sums": {k: hashlib.sha256(b).hexdigest()[:16] for k, b in files.items()}}
 
 
 def main() -> None:
@@ -335,6 +390,7 @@ def main() -> None:
     # NYPD station houses (#8): their own layer, apart from the context layer. From the cached
     # pull, or the committed copy in data/reference when there is none.
     meta["station_houses"] = fetch_station_houses.layer(RAW, SITE)
+    meta.update(about_files(SITE))
     (SITE / "meta.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
     print(f"wrote {SITE / 'meta.json'}")
 

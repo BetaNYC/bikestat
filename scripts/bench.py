@@ -342,7 +342,7 @@ async def run_visit(pg, ctx, px, cdp, url, limit):
         "top_all_reqs": ctx_items[:20],
         "cached_count": sum(1 for r in items if r["from_disk_cache"]),
         "uncached_count": sum(1 for r in items if not r["from_disk_cache"] and r["wire_bytes"] > 0),
-        "res_timing": [e for e in res_entries if any(k in e["name"] for k in ("meta.json", ".wasm", ".parquet", "summons", "current.geojson", "root.json", "worker", ".bin"))],
+        "res_timing": [e for e in res_entries if any(k in e["name"] for k in ("meta.json", ".wasm", ".parquet", "summons", "routes", "route-words", "root.json", "worker", ".bin"))],
     }
 
 
@@ -372,7 +372,7 @@ async def time_actions(pg, px, phone):
     await pg.wait_for_function("() => document.querySelectorAll('select option[value=\"111\"]').length > 0")
     t_geo_list = time.monotonic() - t0
     await sel.select_option("111")
-    await pg.wait_for_function("(prev) => (document.querySelector('.stats .big')?.textContent || '').trim() !== prev", arg=before)
+    await pg.wait_for_function("(prev) => { const t = (document.querySelector('.stats .big')?.textContent || '').trim(); return /\\d/.test(t) && t !== prev; }", arg=before)
     t_area = time.monotonic() - t0
     out["pick_area_cb111"] = {
         "list_s": round(t_geo_list, 2),
@@ -387,7 +387,7 @@ async def time_actions(pg, px, phone):
     px.reset()
     t0 = time.monotonic()
     await pg.locator(".stats .pick").filter(has_text="E-bike").first.click()
-    await pg.wait_for_function("(prev) => (document.querySelector('.stats .big')?.textContent || '').trim() !== prev", arg=before)
+    await pg.wait_for_function("(prev) => { const t = (document.querySelector('.stats .big')?.textContent || '').trim(); return /\\d/.test(t) && t !== prev; }", arg=before)
     t_drill = time.monotonic() - t0
     out["drill_ebike"] = {
         "total_s": round(t_drill, 2),
@@ -396,14 +396,14 @@ async def time_actions(pg, px, phone):
     }
     # Reset vehicle filter
     await pg.locator(".stats .pick").filter(has_text="E-bike").first.click()
-    await pg.wait_for_function("(prev) => (document.querySelector('.stats .big')?.textContent || '').trim() !== prev", arg=out["drill_ebike"]["new_total"])
+    await pg.wait_for_function("(prev) => { const t = (document.querySelector('.stats .big')?.textContent || '').trim(); return /\\d/.test(t) && t !== prev; }", arg=out["drill_ebike"]["new_total"])
 
     # 3. Change dates to All years (loads 2018-2025)
     before = await current_total()
     px.reset()
     t0 = time.monotonic()
     await pg.get_by_role("button", name="All years", exact=True).click()
-    await pg.wait_for_function("(prev) => (document.querySelector('.stats .big')?.textContent || '').trim() !== prev", arg=before, timeout=90000)
+    await pg.wait_for_function("(prev) => { const t = (document.querySelector('.stats .big')?.textContent || '').trim(); return /\\d/.test(t) && t !== prev; }", arg=before, timeout=90000)
     t_all = time.monotonic() - t0
     out["dates_all_years"] = {
         "total_s": round(t_all, 2),

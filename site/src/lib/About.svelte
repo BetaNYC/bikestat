@@ -57,6 +57,10 @@
 				Open Data. Updated annually; last updated {day(r.rowsUpdatedAt)}.</li>
 			<li>District lines from the NYC Department of City Planning, release {b.release}, on NYC Open Data:
 				{#each Object.entries(b.datasets) as [k, id], i}{i ? ', ' : ''}<a href={src(id)}>{k.replace('_', ' ')}</a> ({id}){/each}.</li>
+			{#each Object.entries(meta.kept_years ?? {}) as [year, updated] (year)}
+				<li>{year}: NYPD's files do not have this year now, or have far fewer summonses for it than before. BikeStat uses its
+					last whole copy of that year, from NYPD's file of {day(updated)}.</li>
+			{/each}
 			{#if cx}
 				<li><a href={src('h9gi-nx95')}>Motor Vehicle Collisions - Crashes</a> (h9gi-nx95), NYPD, on NYC Open Data, for the cyclist
 					deaths. Updated daily; last updated {day(cx.cyclist_deaths.rowsUpdatedAt)}. Terms: NYC Open Data's terms of use; the
@@ -83,7 +87,7 @@
 				downloaded CSV keeps NYPD's own label. TBTA is shown as its own code.</li>
 			<li>Left out the license plate number and plate state. Every other field NYPD publishes is kept, except Socrata's
 				own map-point column (latitude and longitude hold the same point).</li>
-			<li>Where a summons is in both datasets, kept it once (the year-to-date copy).</li>
+			<li>Took each year whole from one place: the historic dataset if it has that year, else the year-to-date one.</li>
 			<li>Placed each point in NYC Planning's {b.release} community districts, council, Assembly, State Senate and police precinct
 				districts, and neighborhoods (NTAs). A borough here is the borough of that community district. A neighborhood is shown
 				with its borough, from NYC Planning's own borough field for that NTA.</li>

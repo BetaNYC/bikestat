@@ -1,0 +1,189 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "street": "1 AV",
+    "fromstreet": "E 1 ST",
+    "tostreet": "E 20 ST",
+    "facilitycl": "I",
+    "ft_facilit": "Protected",
+    "instdate": "2010-10-01T00:00:00.000"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -73.98256,
+      40.73135
+     ],
+     [
+      -73.98248,
+      40.73145
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "street": "PEDESTRIAN AND BIKE PATH LINK",
+    "fromstreet": "62 DRIVE PEDESTRIAN OVERPASS",
+    "tostreet": "MEADOW LAKE DR",
+    "facilitycl": "I",
+    "ft_facilit": "Sidewalk",
+    "tf_facilit": "Sidewalk",
+    "instdate": "2023-10-23T00:00:00.000",
+    "grnwy": "Greenway",
+    "gwsystem": "Central Queens"
+   },
+   "geometry": {
+    "type": "MultiLineString",
+    "coordinates": []
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "street": "ERSKINE STREET",
+    "fromstreet": "GATEWAY DRIVE",
+    "tostreet": "SHORE PARKWAY GREENWAY",
+    "facilitycl": "II",
+    "ft_facilit": "Curbside Buffered",
+    "instdate": "2003-01-01T00:00:00.000",
+    "grnwy": "Greenway",
+    "gwsystem": "Jamaica Bay"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -73.86625,
+      40.65217
+     ],
+     [
+      -73.86608,
+      40.65199
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "street": "GRAND CONCOURSE",
+    "fromstreet": "E 176 ST",
+    "tostreet": "E 170 ST",
+    "facilitycl": "II",
+    "tf_facilit": "Conventional",
+    "instdate": "2009-05-01T00:00:00.000"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -73.90836,
+      40.84736
+     ],
+     [
+      -73.90807,
+      40.84759
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "street": "PELHAM PKWY GREENWAY",
+    "fromstreet": "STILLWELL AV",
+    "tostreet": "BURR AV",
+    "facilitycl": "I",
+    "ft_facilit": "Protected",
+    "tf_facilit": "Protected",
+    "instdate": "1979-05-01T00:00:00.000",
+    "grnwy": "Greenway",
+    "gwsystem": "Hutchinson River"
+   },
+   "geometry": {
+    "type": "MultiLineString",
+    "coordinates": []
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "street": "1 AV TUNNEL",
+    "fromstreet": "E 41 ST",
+    "tostreet": "E 48 ST",
+    "facilitycl": "I",
+    "ft_facilit": "Protected",
+    "instdate": "2024-10-05T00:00:00.000",
+    "grnwy": "Greenway",
+    "gwsystem": "Manhattan Waterfront"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -73.96784,
+      40.75165
+     ],
+     [
+      -73.9678,
+      40.75172
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "street": "PEARL STREET",
+    "facilitycl": "III",
+    "ft_facilit": "Shared",
+    "tf_facilit": "Shared",
+    "instdate": "2025-07-02T00:00:00.000"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -74.00066,
+      40.7108
+     ],
+     [
+      -74.00051,
+      40.71098
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "street": "W 39 ST",
+    "fromstreet": "5 AV",
+    "tostreet": "8 AV",
+    "facilitycl": "III",
+    "ft_facilit": "Shared",
+    "instdate": "2012-09-12T00:00:00.000",
+    "ret_date": "2021-09-10T00:00:00.000"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -73.98709,
+      40.75361
+     ],
+     [
+      -73.98834,
+      40.75413
+     ]
+    ]
+   }
+  }
+ ]
+}
