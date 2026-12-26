@@ -26,9 +26,9 @@ Idempotent: a dataset whose rowsUpdatedAt, columns and filter match fetch.json i
 again (pass --force to refetch). A new pull is written to a temp folder and swapped in whole.
 
 NYPD takes a finished year out of Year to Date and puts it in Historic, about once a year (2025: on 2026-04-28).
-In between it is in neither. So when a new Year to Date no longer has the year the last one was about, the last
-one is kept in data/raw/57p3-pdcj-kept, and build.py takes that year from it until Historic has it.
-An empty answer never replaces a copy we have.
+In between it is in neither. So when a new download no longer has a year, or far fewer of it, the year as it was is
+kept whole in data/raw/summons-kept/<year>/, and build.py uses it until NYPD's files have that year again
+(build.choose_years). An empty answer is no different: every year in it is kept.
 
 Usage: uv run pipeline/fetch_summons.py [--dataset 57p3-pdcj] [--force]
 """
@@ -47,7 +47,8 @@ import soda
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RAW = ROOT / "data/raw"
 DATASETS = {"57p3-pdcj": "Moving Violation B Summons (Year to Date)", "bme5-7ty4": "Moving Violation B Summons (Historic)"}
-YTD, KEPT = "57p3-pdcj", "57p3-pdcj-kept"
+KEPT = "summons-kept"
+KEEP = 0.9  # NYPD corrects a year by a few rows; losing a tenth of one is something else (also in scripts/check_data.py)
 # veh_category values for bicycles, e-bikes, e-scooters and mopeds, as they appear in the data.
 CATEGORIES = ("BIKE", "EBIKE", "ESCOOTER", "DBIKE", "MOPED")
 # Every column that is used. Never add a plate number or a plate state.
@@ -92,9 +93,9 @@ def check_page(body: bytes, cols: list[str]) -> int:
     return sum(1 for _ in reader)
 
 
-def gone(was: dict, now: dict) -> list[str]:
-    """The years that `was` has and `now` does not, or hardly (a few late rows): counts by year."""
-    return [y for y, n in was.items() if now.get(y, 0) < n / 2]
+def fewer(now: int, was: int) -> bool:
+    """Is this far fewer summonses than there were?"""
+    return now < was * KEEP
 
 
 def by_year(folder: pathlib.Path) -> dict[str, int]:
@@ -103,6 +104,26 @@ def by_year(folder: pathlib.Path) -> dict[str, int]:
         with f.open(newline="") as fh:
             count.update(r["violation_date"][:4] for r in csv.DictReader(fh))
     return dict(count)
+
+
+def keep_lost_years(old: pathlib.Path, new: pathlib.Path) -> None:
+    """Keep each year that is whole in the old download and not in the new one. Never a few late rows over a whole copy."""
+    was, now = by_year(old), by_year(new)
+    for y, n in was.items():
+        kept = RAW / KEPT / y
+        if not y.isdigit() or not fewer(now.get(y, 0), n) or fewer(n, by_year(kept).get(y, 0)):
+            continue
+        shutil.rmtree(kept, ignore_errors=True)
+        kept.mkdir(parents=True)
+        with (kept / "part-0000.csv").open("w", newline="") as out:
+            w = csv.DictWriter(out, COLUMNS, extrasaction="ignore")
+            w.writeheader()
+            for f in sorted(old.glob("part-*.csv")):
+                with f.open(newline="") as fh:
+                    w.writerows(r for r in csv.DictReader(fh) if r["violation_date"][:4] == y)
+        rec = json.loads((old / "fetch.json").read_text())
+        (kept / "fetch.json").write_text(json.dumps({"dataset": rec["dataset"], "rowsUpdatedAt": rec["rowsUpdatedAt"], "rows": n}, indent=1) + "\n")
+        log("kept", year=y, rows=n, now=now.get(y, 0))
 
 
 def fetch(portal: soda.Portal, ds: str, force: bool = False) -> dict:
@@ -118,14 +139,13 @@ def fetch(portal: soda.Portal, ds: str, force: bool = False) -> dict:
     w = where()
     total = int(json.loads(portal.get(f"/resource/{ds}.json", {"$select": "count(*) AS n", "$where": w}))[0]["n"])
     log("count", dataset=ds, rows=total)
-    if total == 0:
-        if not (folder / "fetch.json").exists():
-            raise SystemExit(f"{ds}: no rows with {w}, and no copy from before")
-        print(f"::warning::{ds} is empty at the City now, so the last copy is used")
-        return json.loads((folder / "fetch.json").read_text())
+    if total == 0 and not (folder / "fetch.json").exists():
+        raise SystemExit(f"{ds}: no rows with {w}, and no copy from before")
     tmp = RAW / f".{ds}.tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
+    if total == 0:
+        (tmp / "part-0000.csv").write_text(",".join(cols) + "\n")
     got, page = 0, 0
     while got < total:
         body = portal.get(f"/resource/{ds}.csv", {"$select": ",".join(cols), "$where": w, "$order": ":id",
@@ -143,10 +163,7 @@ def fetch(portal: soda.Portal, ds: str, force: bool = False) -> dict:
     rec = {"dataset": ds, "name": meta["name"], "rowsUpdatedAt": meta.get("rowsUpdatedAt"), "columns": cols,
            "where": w, "rows": got, "pages": page, "url": f"{soda.PORTAL}/d/{ds}"}
     (tmp / "fetch.json").write_text(json.dumps(rec, indent=1) + "\n")
-    if ds == YTD and (years := gone(by_year(folder), by_year(tmp))):
-        shutil.rmtree(RAW / KEPT, ignore_errors=True)
-        folder.rename(RAW / KEPT)
-        log("kept", years=years)
+    keep_lost_years(folder, tmp)
     shutil.rmtree(folder, ignore_errors=True)
     tmp.rename(folder)
     log("wrote", dataset=ds, rows=got, pages=page)

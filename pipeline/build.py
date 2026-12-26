@@ -7,8 +7,8 @@ Build BikeStat's data files from the raw downloads.
 
 Inputs
   data/raw/57p3-pdcj/part-*.csv      summonses, year to date (fetch_summons.py)
-  data/raw/57p3-pdcj-kept/part-*.csv the last year to date before NYPD emptied it (fetch_summons.py), only for
-                                     a year that neither of the others has now
+  data/raw/summons-kept/<year>/      our last whole copy of a year that NYPD's files do not have, or hardly, now
+                                     (fetch_summons.py)
   data/raw/bme5-7ty4/part-*.csv      summonses, 2018 to last year (optional: without it, YTD only)
   data/raw/mzxg-pwib/*.geojson       NYC DOT bike routes, Current and Retired (fetch_routes.py)
   data/reference/boundaries_wkb/     NYC Planning district lines, release 26c (fetch_boundaries.py)
@@ -29,7 +29,8 @@ What BetaNYC changes, in order (also written to meta.json `modified` for the Abo
   1. Only veh_category BIKE, EBIKE, ESCOOTER, DBIKE, MOPED (filtered on the portal).
   2. reg_plate_num and reg_state_cd are never downloaded (fetch_summons.py) and, as a second
      guard, this script stops if its input has any column that is not in fetch_summons.COLUMNS.
-  3. A summons in both datasets (same evnt_key) is kept once, the year-to-date copy.
+  3. Each year comes whole from one place (choose_years): the historic dataset if it has that year, else the
+     year-to-date one, else our last copy. A summons (evnt_key) is counted once.
   4. Points outside New York City's box, or at 0/0, are kept as rows but not mapped.
   5. Each mapped point is placed in NYC Planning's 26c districts (community district, council,
      Assembly, Senate, NTA, police precinct). Socrata's computed region columns are not used.
@@ -37,7 +38,9 @@ What BetaNYC changes, in order (also written to meta.json `modified` for the Abo
 import argparse
 import hashlib
 import json
+import os
 import pathlib
+import shutil
 import sys
 
 import duckdb
@@ -107,16 +110,37 @@ def load_boundaries(con: duckdb.DuckDBPyConnection) -> None:
           FROM read_csv('{REF / (tbl + '.csv')}', all_varchar=true)""")
 
 
-def raw_sql(files: dict[str, list[pathlib.Path]]) -> str:
-    """Both datasets as text, one row per evnt_key (the year-to-date copy wins)."""
-    parts = []
-    for ds, fs in files.items():
-        lst = "[" + ", ".join(f"'{f}'" for f in fs) + "]"
-        rank = 1 if ds == YTD else 0
-        parts.append(f"SELECT *, '{ds}' AS source_dataset, {rank} AS _rank FROM read_csv({lst}, all_varchar=true, header=true, union_by_name=true)")
-    union = " UNION ALL BY NAME ".join(parts)
-    return f"""SELECT * EXCLUDE (_rank) FROM ({union})
-      QUALIFY row_number() OVER (PARTITION BY evnt_key ORDER BY _rank DESC) = 1"""
+def choose_years(con: duckdb.DuckDBPyConnection, accept_fewer: bool) -> dict[str, str]:
+    """Make the table `raw` from `every` (each file we have, with its source): each year whole from one source, never
+    a mix. Historic if it has the year, else Year to Date. If that is far fewer than our last copy
+    (fetch_summons.fewer), our copy, unless a person accepts the drop. A year that is all gone is never accepted.
+    Returns {year: when our copy is from} for the years taken from it, and deletes the copies nobody needs now."""
+    counts: dict[str, dict[str, int]] = {}
+    for y, src, n in con.execute("SELECT left(violation_date, 4), src, count(*) FROM every GROUP BY ALL ORDER BY ALL").fetchall():
+        counts.setdefault(y, {})[src] = n
+    chosen, kept_years = [], {}
+    for y, n in counts.items():
+        hist, ytd, ours = n.get(HIST, 0), n.get(YTD, 0), n.get("kept", 0)
+        src = HIST if hist and not fetch_summons.fewer(hist, ytd) else YTD
+        city = n.get(src, 0)
+        if ours and fetch_summons.fewer(city, ours):
+            if city and accept_fewer:
+                print(f"::warning::{y}: NYPD's {city:,} summonses, not the {ours:,} in our last copy, as a person accepted")
+            else:
+                print(f"::warning::{y}: NYPD's files have {city:,} summonses now and our last copy has {ours:,}, so our copy is used")
+                src = "kept"
+                kept_years[y] = json.loads((RAW / fetch_summons.KEPT / y / "fetch.json").read_text())["rowsUpdatedAt"]
+        if ours and src != "kept":
+            shutil.rmtree(RAW / fetch_summons.KEPT / y)
+        chosen.append((y, src))
+    con.execute("CREATE OR REPLACE TEMP TABLE chosen (y VARCHAR, src VARCHAR)")
+    if chosen:
+        con.executemany("INSERT INTO chosen VALUES (?, ?)", chosen)
+    # NYPD can move a summons to another year: then it can be in two of them, and NYPD's own row wins
+    con.execute(f"""CREATE OR REPLACE TABLE raw AS SELECT every.* EXCLUDE (src)
+      FROM every JOIN chosen ON chosen.y IS NOT DISTINCT FROM left(violation_date, 4) AND chosen.src = every.src
+      QUALIFY row_number() OVER (PARTITION BY evnt_key ORDER BY CASE every.src WHEN '{YTD}' THEN 0 WHEN '{HIST}' THEN 1 ELSE 2 END) = 1""")
+    return kept_years
 
 
 def clean_sql() -> str:
@@ -193,22 +217,14 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     files = {k: v for k, v in files.items() if v}
     if YTD not in files:
         sys.exit(f"no raw files in {RAW / YTD}; run pipeline/fetch_summons.py first")
-    con.execute(f"CREATE OR REPLACE TABLE raw AS {raw_sql(files)}")
-    kept = sorted((RAW / fetch_summons.KEPT).glob("part-*.csv"))
-    if kept:
-        con.execute(f"CREATE OR REPLACE TABLE kept AS {raw_sql({YTD: kept})}")
-    cols = {r[0] for t in ("raw", *(["kept"] if kept else [])) for r in con.execute(f"DESCRIBE {t}").fetchall()}
-    extra = sorted(cols - {*fetch_summons.COLUMNS, "source_dataset"})
+    kept = [(json.loads((f.parent / "fetch.json").read_text())["dataset"], "kept", [f]) for f in sorted((RAW / fetch_summons.KEPT).glob("*/part-*.csv"))]
+    con.execute("CREATE OR REPLACE TEMP TABLE every AS " + " UNION ALL BY NAME ".join(
+        f"SELECT *, '{ds}' AS source_dataset, '{src}' AS src FROM read_csv({[str(f) for f in fs]}, all_varchar=true, header=true, union_by_name=true)"
+        for ds, src, fs in [*((ds, ds, fs) for ds, fs in files.items()), *kept]))
+    extra = sorted({r[0] for r in con.execute("DESCRIBE every").fetchall()} - {*fetch_summons.COLUMNS, "source_dataset", "src"})
     if extra:
         sys.exit(f"raw input has {extra}, which fetch_summons.py never asks for; it may hold plates")
-    kept_years = {}
-    if kept:
-        count = lambda t: dict(con.execute(f"SELECT left(violation_date, 4), count(*) FROM {t} GROUP BY 1").fetchall())  # noqa: E731
-        when = json.loads((RAW / fetch_summons.KEPT / "fetch.json").read_text())["rowsUpdatedAt"]
-        kept_years = {y: when for y in sorted(fetch_summons.gone(count("kept"), count("raw")))}
-        con.execute(f"INSERT INTO raw BY NAME SELECT * FROM kept WHERE left(violation_date, 4) IN {tuple(kept_years) or ('',)} AND evnt_key NOT IN (SELECT evnt_key FROM raw)")
-        if kept_years:
-            print(f"::warning::{', '.join(kept_years)}: in neither of NYPD's two files now, so taken from the last copy")
+    kept_years = choose_years(con, os.environ.get("ACCEPT_FEWER") == "true")
     bad = con.execute(f"SELECT DISTINCT veh_category FROM raw WHERE veh_category NOT IN {CATEGORIES}").fetchall()
     if bad:
         sys.exit(f"raw input has other vehicle categories {bad}; the portal filter did not hold")
