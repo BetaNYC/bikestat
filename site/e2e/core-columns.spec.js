@@ -22,11 +22,16 @@ test.beforeEach(async ({ page }, info) => {
 		const layer = core.columnLayer({ id: 'cols', colors: ['#ff0000', '#00ff00', '#0000ff'], size: (n, h) => core.diskSize(n, h, 1) });
 		map.addLayer(layer, 'over');
 		const spot = (x, y, n, color) => { const { lng: lon, lat } = map.unproject([x, y]); return { lon, lat, n, runs: [[color, n]], color }; };
-		const frame = async () => { map.triggerRepaint(); await map.once('render'); };
-		/** The main color of a pixel, 0 to 2, or -1 for the dark ground. */
+		let shot = new Uint8Array(800 * 600 * 4);
+		const frame = async () => {
+			map.triggerRepaint();
+			await map.once('render');
+			const gl = map.getCanvas().getContext('webgl2');
+			gl.readPixels(0, 0, 800, 600, gl.RGBA, gl.UNSIGNED_BYTE, shot);
+		};
+		/** The main color of a pixel of the last frame, 0 to 2, or -1 for the dark ground. */
 		const seen = (x, y) => {
-			const gl = map.getCanvas().getContext('webgl2'), b = new Uint8Array(4);
-			gl.readPixels(x, 599 - y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b);
+			const at = ((599 - y) * 800 + x) * 4, b = shot.subarray(at, at + 3);
 			const top = Math.max(b[0], b[1], b[2]);
 			return top < 20 ? -1 : [b[0], b[1], b[2]].indexOf(top);
 		};
@@ -102,6 +107,6 @@ test('the columns come back after the graphics card is lost, in place, seen or h
 	expect(await lose()).toEqual({ order: ['under', 'cols', 'over'], seen: -1, hit: undefined });
 	await page.evaluate(async () => { map.setLayoutProperty('cols', 'visibility', 'visible'); await frame(); });
 	expect(await page.evaluate(() => [seen(400, 290), layer.hit(400.5, 290.5).color])).toEqual([2, 2]);
-	await page.evaluate(() => map.removeLayer('cols'));
+	await page.evaluate(() => { map.removeLayer('cols'); });
 	expect(await lose(), 'taken off by the page: it stays off').toMatchObject({ order: ['under', 'over'], seen: -1 });
 });
