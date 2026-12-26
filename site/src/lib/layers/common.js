@@ -17,15 +17,22 @@ export const near = (map, { x, y }, reach, layers) => map.queryRenderedFeatures(
 /** Text made safe to put in a card. @param {any} v */
 export const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
 
-/** Put a marker drawn as SVG on the map as an image, at twice its size. @param {import('maplibre-gl').Map} map @param {string} id @param {string} svg */
+/** Our images by name. The backup street map drops images added by hand, so MapLibre asks for them again (keepImages). @type {Map<string, any>} */
+const images = new Map();
+/** Add an image drawn at twice its size. @param {import('maplibre-gl').Map} map @param {string} id @param {any} image */
+export function addImage(map, id, image) {
+	images.set(id, image);
+	if (!map.hasImage(id)) map.addImage(id, image, { pixelRatio: 2 });
+}
+/** Give our images back whenever the map misses one. @param {import('maplibre-gl').Map} map */
+export const keepImages = (map) => map.setMissingStyleImageResolver(async (id) => { if (images.has(id)) addImage(map, id, images.get(id)); });
+
+/** Add a marker drawn as SVG. @param {import('maplibre-gl').Map} map @param {string} id @param {string} svg */
 export async function addMarker(map, id, svg) {
 	const img = new Image();
 	img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 	await img.decode();
-	const put = () => { if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 }); };
-	put();
-	// the backup street map drops images added by hand: put the marker back when it is asked for
-	map.on('styleimagemissing', (e) => { if (e.id === id) put(); });
+	addImage(map, id, img);
 }
 /** A marker layer's layout: drawn in screen space, always on top, the same size flat or tilted, and every one shows. */
 export const MARKER = /** @type {const} */ ({ 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport' });

@@ -5,7 +5,7 @@ import * as C from '../chips.js';
 import * as G from '../grid.js';
 import * as N from '../data/summons.js';
 import { CATEGORY, areaLabel, categoryLabel, codeLabel, fmt } from '../labels.js';
-import { EMPTY, addSources, esc, near, setData } from './common.js';
+import { EMPTY, addImage, addSources, esc, near, setData } from './common.js';
 
 const STACKS = Array.from({ length: C.STACK_CAP }, (_, i) => `chip-${i}`);
 // dots on the marked types' chips (palettes.js `marks`), one layer per level, drawn just above it
@@ -109,7 +109,7 @@ export function summonsesLayer(map, { names }) {
 			if (C.MARKED.length) {
 				const m = C.MARK_3D;
 				const tile = m ? C.markTile(m.fill, C.MARK_COLOR, m.size, m.r) : C.markTile(CATEGORY[C.MARKED[0]].color, C.MARK_COLOR);
-				if (!map.hasImage(C.MARK_IMAGE)) map.addImage(C.MARK_IMAGE, tile, { pixelRatio: 2 });
+				addImage(map, C.MARK_IMAGE, tile);
 				add({ id: 'discs-marked', type: 'fill-extrusion', source: 'discs', layout: hidden, filter: ['all', ['!', ['has', 'rim']], marked], paint: { 'fill-extrusion-pattern': C.MARK_IMAGE, ...tall, 'fill-extrusion-opacity': 0.92 } });
 			}
 			// 3D has no outlines, so a set with rim3d draws a dark ring over each disc's top edge

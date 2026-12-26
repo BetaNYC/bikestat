@@ -5,6 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { FALLBACK_STYLE_URL, basemapSwitcher, carryOverlays } from './basemap.js';
 import { TILT_3D, TILT_OFF, labelFont } from './chips.js';
+import { keepImages } from './layers/common.js';
 import { areaLayer } from './layers/area.js';
 import { contextLayer } from './layers/context.js';
 import { routesLayer } from './layers/routes.js';
@@ -63,6 +64,7 @@ export function makeMap(container, base, view, { phone, onswitch }) {
 		} });
 	});
 	map.on('error', (e) => street.handle(e));
+	keepImages(map);
 	/** @type {any} */ (window).__bikestat_map = map; // for the browser tests
 	return map;
 }
