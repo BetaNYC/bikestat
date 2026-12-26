@@ -35,7 +35,7 @@ for (const [path, last] of [['/about/', '#code'], ['/about/changes/', '#lines']]
 	const links = page.getByRole('navigation', { name: 'On this page' }).getByRole('link');
 	// every heading is in the contents, in the same order, and each link stops with its heading below the bar
 	const ids = await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')).filter((h) => h.startsWith('#')).map((h) => h.slice(1)));
-	expect(await page.locator('.text h2').evaluateAll((all) => all.map((h) => h.id))).toEqual(ids.filter((id) => id !== 'dates')); // that one is under Sources
+	expect(await page.locator('.text h2').evaluateAll((all) => all.map((h) => h.id))).toEqual(ids);
 	for (const id of ids) {
 		await page.locator(`.toc a[href="#${id}"]`).click();
 		await expect(page.locator(`#${id}`)).toBeInViewport();
@@ -55,7 +55,9 @@ test('What BetaNYC changed is a page under About, and old links to the About pag
 	await page.goto('/about/#changed');
 	await page.locator('#changed a').click();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What BetaNYC changed');
-	await expect(page.locator('.changes')).toContainText('Left out the license plate number and plate state');
+	// what a reader needs from README's longer list is here too
+	for (const words of ['Left out the license plate number and plate state. BikeStat never downloads them', 'uses its last copy of that year', 'between two districts counts in only one',
+		'Added to the downloaded CSV', 'inscription, description, subject or note', '40th Precinct']) await expect(page.locator('.changes')).toContainText(words);
 	const about = page.locator('.top nav').getByRole('link', { name: 'About' });
 	await expect(about).toHaveAttribute('aria-current', 'true');
 	await about.click(); // from the page under it, the tab goes up

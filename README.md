@@ -216,7 +216,8 @@ dates on the About page.
 
 ## What BetaNYC changed
 
-This is BetaNYC's copy, not the official record. BetaNYC modified the data:
+This is BetaNYC's copy, not the official record. BetaNYC modified the data. The site has a shorter version for
+readers, `/about/changes/` (`site/src/lib/ui/Changes.svelte`); change both together.
 
 - Kept only the vehicle categories BIKE, EBIKE, ESCOOTER, DBIKE and MOPED.
 - Grouped two law labels on the map. NYPD's `chg_law_cd` for the New York City Traffic Rules is

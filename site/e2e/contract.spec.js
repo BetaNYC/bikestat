@@ -29,6 +29,21 @@ test('2: About, and back to the same view', async ({ page }) => {
 		await page.getByRole('link', { name: back, exact: true }).click();
 		await expect(page).toHaveURL(link);
 	}
+	// from the page under About too, however it was opened (#51)
+	for (const [open, back] of [['tab', 'Map'], ['tab', 'Back to the map'], ['panel', 'Map'], ['panel', 'the browser']]) {
+		if (open === 'tab') {
+			await page.getByRole('link', { name: 'About', exact: true }).click();
+			await page.getByRole('link', { name: 'What BetaNYC changed (its own page)' }).click();
+		} else {
+			if (!(await page.locator('#panel').isVisible())) await page.locator('.panel-show').click();
+			await page.getByRole('link', { name: 'What BetaNYC changed' }).click();
+		}
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('What BetaNYC changed');
+		await expect(page.locator('.changes')).toBeVisible();
+		if (back === 'the browser') await page.goBack(); else await page.getByRole('link', { name: back, exact: true }).click();
+		await expect(page).toHaveURL(link);
+		await expect(said(page)).toHaveText(/March 2026 to April 2026/);
+	}
 	await page.getByRole('link', { name: 'Map', exact: true }).click(); // the tab of this page: nothing is lost
 	await expect(page).toHaveURL(link);
 	await expect(said(page)).toHaveText(/March 2026 to April 2026/);

@@ -39,7 +39,8 @@
 			<dd>A moving-violation summons (NYPD calls it a B summons). It is an enforcement record, not a record of a crash, an injury or
 				a danger.</dd>
 			<dt id="point">Point</dt>
-			<dd>The one place NYPD gives each summons: the block or corner where it was issued, not the exact spot. Many summonses on the
+			<dd>The one place NYPD gives each summons: the block or corner where it was issued, not the exact spot. Where on it
+				the stop happened is not in the data. Many summonses on the
 				same block share one point. NYPD's notes call it the midblock of the street segment, but most points sit on a street corner:
 				checked against NYC Planning's LION street map (release 26D) on 2026-12-06, 85% of bike-type summonses from 2018 to 2026 are
 				within 25 feet of a corner and 7% near the middle of a block.</dd>
@@ -97,14 +98,14 @@
 				{/if}
 				{#if sh}
 					<dt>Station house</dt>
-					<dd>One of NYPD's {fmt(sh.placed)} precinct buildings, a small blue shield on the map.</dd>
+					<dd>The building of an NYPD precinct, a small blue shield on the map. The map has {fmt(sh.placed)}.</dd>
 				{/if}
 			</dl>
 		{/if}
 
 		{#if cx}
 			<h2 id="deaths">Cyclist deaths and ghost bikes</h2>
-			<p>One layer you can switch on, to compare by eye with the summonses and the bike routes. BikeStat computes no correlation
+			<p>One layer you can switch on under "Context layer", to compare by eye with the summonses and the bike routes. BikeStat computes no correlation
 				between them. A summons is an enforcement record; a crash record is not a summons; neither one alone explains the other.</p>
 			<p><strong>It ignores every filter.</strong> It always shows every crash with a location from 2012 on and every ghost bike, whatever
 				dates, vehicle types, codes and areas are set. Picking an area still moves the map there.</p>
@@ -131,7 +132,7 @@
 
 		{#if sh}
 			<h2 id="stations">NYPD station houses</h2>
-			<p>A layer you can switch on. It ignores every filter. NYPD gives each summons a point for its block or corner, not the exact spot,
+			<p>A layer you can switch on under "Station houses". It ignores every filter. NYPD gives each summons a point for its block or corner, not the exact spot,
 				so a pile of summonses on a station house's block may show where summonses were written up rather than where riders were
 				stopped. The data does not say which. BikeStat shows the houses to compare by eye and computes no numbers from them.</p>
 		{/if}
@@ -171,7 +172,7 @@
 				transit icons so the summonses and bike routes stand out; OpenFreeMap (OpenStreetMap data) if it does not load.</li>
 		</ul>
 
-		<h3 id="dates">How current the data is</h3>
+		<h2 id="dates">How current the data is</h2>
 		<ul>
 			<li>Summonses: {meta.min_date} to {meta.max_date}.{meta.gaps?.length ? ` NYPD's files have nothing for ${missingMonths(meta)}.` : ''} The build checks NYC Open Data every week.</li>
 			{#if cx}

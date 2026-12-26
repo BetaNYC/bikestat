@@ -79,3 +79,26 @@ test('text at 200 percent on a very small phone: the tips stay under the header,
 	await page.getByRole('button', { name: 'Hide map tips' }).click();
 	await expect(page.locator('#map-tips')).toHaveCount(0);
 });
+
+test('the About pages at the seven sizes, at normal and 200 percent text (#51)', async ({ page }) => {
+	test.slow(); // 28 pages
+	for (const [width, height] of SIZES) for (const path of ['/about/', '/about/changes/']) {
+		await page.setViewportSize({ width, height });
+		await page.goto(path);
+		await expect(page.locator('.body h2').first()).toBeVisible();
+		for (const size of [100, 200]) {
+			await page.evaluate((s) => { document.documentElement.style.fontSize = `${s}%`; }, size);
+			const seen = await page.evaluate(() => {
+				const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+				const [toc, body] = [box('.toc'), box('.body')];
+				const em = parseFloat(getComputedStyle(document.documentElement).fontSize);
+				return { sideways: document.documentElement.scrollWidth > innerWidth, covered: toc.right > body.left && toc.bottom > body.top,
+					narrow: [...document.querySelectorAll('.body dd, .body p')].some((e) => e.clientWidth < Math.min(10 * em, innerWidth - 40)) };
+			});
+			expect(seen, `${path} ${width}, text at ${size}%`).toEqual({ sideways: false, covered: false, narrow: false });
+			if (size === 100) continue;
+			const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+			expect(violations.map((v) => v.id), `${path} ${width}`).toEqual([]);
+		}
+	}
+});

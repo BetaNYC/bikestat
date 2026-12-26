@@ -48,7 +48,8 @@
 <style>
 	/* what gets focus or a #link stops below the header that stays at the top */
 	:global(html) { scroll-padding-top: 4.5rem; }
-	.page { min-height: 100%; background: #fff; }
+	/* widths below are in the page's own text size, so very big text gets one column */
+	.page { min-height: 100%; background: #fff; container-type: inline-size; }
 	.bar { position: sticky; top: 0; z-index: 2; }
 	main { max-width: 760px; margin: 0 auto; padding: 8px calc(16px + var(--r)) 40px 16px; }
 	.toc { margin: 1rem 0; padding: .75rem 1rem; border-top: 3px solid var(--nys-color-theme); background: var(--nys-color-theme-weaker); }
@@ -77,9 +78,9 @@
 	.text :global(dd) { margin: .1rem 0 0; }
 	.text :global(.small) { font-size: .875rem; color: var(--nys-color-text-weak); }
 	@media (max-width: 767px) { :global(html) { scroll-padding-top: 6.5rem; } } /* the bar has two rows there */
-	@media (min-width: 600px) and (max-width: 999px) { .toc ul { columns: 2; column-gap: 1.5rem; } .toc li { break-inside: avoid; } }
+	@container (37.5rem <= width < 62.5rem) { .toc ul { columns: 2; column-gap: 1.5rem; } .toc li { break-inside: avoid; } }
 	/* beside the text on a computer, and it stays in view */
-	@media (min-width: 1000px) {
+	@container (width >= 62.5rem) {
 		main { display: grid; grid-template-columns: 15rem minmax(0, 760px); column-gap: 2.5rem; align-items: start; max-width: 1072px; }
 		.head { grid-column: 2; }
 		.body { grid-column: 2; }
@@ -87,7 +88,7 @@
 		.toc a { min-height: 34px; }
 	}
 	/* a word beside its meaning, where there is room */
-	@media (min-width: 600px) {
+	@container (width >= 37.5rem) {
 		.text :global(dl) { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); gap: .6rem 1.25rem; }
 		.text :global(dt), .text :global(dd) { margin: 0; }
 	}
