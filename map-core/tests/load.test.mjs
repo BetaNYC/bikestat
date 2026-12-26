@@ -131,6 +131,20 @@ test('a sign-in page in place of the data is a failure, not data', async () => {
 	assert.equal(await s.load('a'), 1);
 });
 
+test('two callers with the same progress function: one stops, the other still hears', async () => {
+	let more;
+	const s = server(() => new Response(new ReadableStream({ start(c) { more = c; } })));
+	const heard = [], tell = (p) => heard.push(p.done), stop = new AbortController();
+	const one = s.load('a', { as: 'bytes', onProgress: tell, signal: stop.signal }), two = s.load('a', { as: 'bytes', onProgress: tell });
+	stop.abort();
+	await assert.rejects(one);
+	await new Promise((ok) => setTimeout(ok));
+	more.enqueue(new Uint8Array(5));
+	more.close();
+	assert.equal((await two).length, 5);
+	assert.equal(heard.at(-1), 5);
+});
+
 test('a line that goes silent is given up, then tried again', async () => {
 	const silent = (_, { signal }) => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(3)); signal.addEventListener('abort', () => c.error(signal.reason)); } }));
 	const s = server(silent, json(7));

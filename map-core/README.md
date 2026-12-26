@@ -30,7 +30,10 @@ node map-core/sync_core.mjs <commit> ../SLAM --to site/src/lib/core \
 - It takes the files from that commit, never unsaved work, and writes `CORE.json`: the commit and a checksum for each file.
 - `betanyc-count.js` and `packed.py` are copied only if `--put` says where: outside the core folder, under the same name.
   The next run remembers.
-- It stops, and changes nothing, if a file it would replace was changed by hand or is not ours.
+- It stops, and changes nothing, if a file it would replace was changed by hand or is not ours, or if a file cannot be
+  written or would land outside the other repo.
+- It never deletes. When a file left the core, or `--put` gives it a new place, the old one stays and the run says so.
+  Delete it yourself: `check_core.mjs` complains until an old file in the core folder is gone.
 - It does not commit. Look at the change, run the site's tests, then commit.
 
 Add this to the site's own tests, so a change by hand fails the check:
@@ -72,6 +75,14 @@ map.on('click', (e) => open(columns.hit(e.point.x, e.point.y, 8))); // gives bac
   Name and email are cut at their longest. No referrer is sent: the intake checks the `Origin`, and Chromium, Firefox and
   WebKit still send that. It cannot see a street address in the path itself (`/address/123-main-st/`): send another page's address then.
 - **Visit counter:** if a page passes its own `path` or `title`, that is sent as it is. Leave out a `?`, a `#` and any address.
+
+## Known limits
+
+- **A tap at the very edge of the screen:** with `slop`, `hit` can find a column that stands just off the screen, or miss
+  one whose foot is behind the viewer.
+- **One file read in two ways**, such as `json` and `text`, is two requests. Read it one way.
+- **Packed files:** a damaged count in the notes is caught when the file's length no longer fits. A small change that
+  hides in the zeros after a column (at most 7 bytes) is not.
 
 ## Left out on purpose
 
