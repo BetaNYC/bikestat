@@ -104,4 +104,6 @@ export const MONTH_NAMES = MONTHS;
 export const monthName = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 /** "January 2026 to September 2026", or one month. */
 export const monthSpan = (a, b) => (a === b ? monthName(a) : `${monthName(a)} to ${monthName(b)}`);
+/** Months between `a` and `b` that NYPD never gave out (meta.json `gaps`), in words, or ''. */
+export const missingMonths = (meta, a = '', b = '9999') => (meta.gaps ?? []).filter((m) => m >= a && m <= b).map(monthName).join(', ');
 export const fmt = (n) => (n ?? 0).toLocaleString('en-US');

@@ -1,7 +1,7 @@
 // The lines of the contract (docs/reviews/2026-12-25-speed-review.md, appendix A) that no other test covers. The
 // number in each name is the line.
 import { test, expect } from '@playwright/test';
-import { emptyBasemap, openMap, standIns } from './helpers.js';
+import { emptyBasemap, inSeptember2026, openMap, standIns } from './helpers.js';
 
 const square = (id, x) => ({ type: 'Feature', properties: { identifier: id }, geometry: { type: 'Polygon', coordinates: [[[x, 40.7], [x + 0.05, 40.7], [x + 0.05, 40.76], [x, 40.76], [x, 40.7]]] } });
 test.beforeEach(async ({ page }) => {
@@ -31,8 +31,9 @@ test('2: About, and back to the same view', async ({ page }) => {
 });
 
 test('4, 5: months and years stay inside the data and in order, and the presets', async ({ page, isMobile }) => {
-	const { min_month: first, max_month: last } = await (await page.request.get('/data/meta.json')).json();
-	const [year, month] = last.split('-').map(Number), from = first.split('-').map(Number);
+	await inSeptember2026(page);
+	const { min_month: first } = await (await page.request.get('/data/meta.json')).json();
+	const [year, month] = [2026, 9], from = first.split('-').map(Number);
 	const cube = await page.request.get(`/data/packed/summons-${year}.bin`);
 	await page.route('**/data/packed/summons-*.bin', (route) => route.fulfill({ response: cube })); // the test data has one year
 	await openMap(page);

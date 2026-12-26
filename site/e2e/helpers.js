@@ -16,19 +16,22 @@ export const emptyBasemap = (page) =>
 		return route.fulfill({ json: url.endsWith('root.json') ? JSON.parse(STYLE) : {} });
 	});
 
-const madeUp = new WeakMap();
-/** This test makes up these data files, so the notes (meta.json) must not know their checksums. Call it before the
- * page opens. @param {import('@playwright/test').Page} page @param {RegExp} files */
-export async function standIns(page, files) {
-	if (madeUp.has(page)) return void madeUp.get(page).push(files);
-	const all = [files];
-	madeUp.set(page, all);
+const changes = new WeakMap();
+/** Change the notes about the data (meta.json) for this test. Call it before the page opens; every change counts.
+ * @param {import('@playwright/test').Page} page @param {(notes: any) => any} change */
+export async function changeNotes(page, change) {
+	if (changes.has(page)) return void changes.get(page).push(change);
+	const all = [change];
+	changes.set(page, all);
 	await page.route('**/data/meta.json', async (route) => {
-		const response = await route.fetch(), notes = await response.json();
-		notes.sums = Object.fromEntries(Object.entries(notes.sums ?? {}).filter(([name]) => !all.some((f) => f.test(name))));
-		await route.fulfill({ response, json: notes });
+		const response = await route.fetch();
+		await route.fulfill({ response, json: all.reduce((notes, f) => ({ ...notes, ...f(notes) }), await response.json()) });
 	});
 }
+/** This test makes up these data files, so the notes must not know their checksums. @param {RegExp} files */
+export const standIns = (page, files) => changeNotes(page, ({ sums = {} }) => ({ sums: Object.fromEntries(Object.entries(sums).filter(([name]) => !files.test(name))) }));
+/** The data ends in September 2026, whenever the test runs: for tests that need a year with several months. */
+export const inSeptember2026 = (page) => changeNotes(page, ({ years }) => ({ years: years.filter((y) => y <= 2026), max_month: '2026-09', max_date: '2026-09-30' }));
 
 /** Open the map and wait for the totals and the map tip, the last things to appear. */
 export async function openMap(page, path = '/') {

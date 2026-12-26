@@ -1,7 +1,7 @@
 // When a data file does not come: the page says what did not load, "Try again" gets it, and nothing says a wrong
 // number meanwhile. Every file the site loads, one at a time.
 import { test, expect } from '@playwright/test';
-import { emptyBasemap, openMap, standIns } from './helpers.js';
+import { emptyBasemap, inSeptember2026, openMap, standIns } from './helpers.js';
 
 test.beforeEach(async ({ page }) => { await emptyBasemap(page); await standIns(page, /boundaries|context|retired|\.csv/); });
 
@@ -43,6 +43,7 @@ test('the summonses', async ({ page, isMobile }) => {
 });
 
 test('years that do not come: never the old total next to the new dates', async ({ page, isMobile }) => {
+	await inSeptember2026(page);
 	await openMap(page);
 	const before = await page.locator('.stats .big').textContent();
 	let go;
@@ -121,6 +122,7 @@ test('the context layer and the station houses', async ({ page, isMobile }) => {
 
 test('the CSV download', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same code runs on a phone');
+	await inSeptember2026(page);
 	await openMap(page);
 	const line = 'evnt_key,violation_date,chg_law_cd,violation_code,veh_category,community_board,neighborhood\n1,2026-01-02,NYC,406B1,BIKE,101,Midtown\n';
 	let down = true;
@@ -164,8 +166,9 @@ test('another kind of area while a year is on its way: the total is for what the
 
 test('a year that does not come: no zeros, no rows and no circles from the year before', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same code runs on a phone');
+	await inSeptember2026(page);
 	await openMap(page);
-	const newest = (await (await page.request.get('/data/meta.json')).json()).max_month.slice(0, 4);
+	const newest = 2026;
 	const rows = page.locator('.stats .bars li, .stats .mbar');
 	const before = await rows.count();
 	expect(await drawn(page, 'summons')).toBeGreaterThan(10);
@@ -205,6 +208,7 @@ test('switched off while it loads, and then it fails: nothing to say', async ({ 
 
 test('one month: a way back to the months before', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same code runs on a phone');
+	await inSeptember2026(page);
 	await openMap(page);
 	const total = await page.locator('.stats .big').textContent();
 	await page.locator('.mbar').first().click();

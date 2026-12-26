@@ -388,7 +388,8 @@ last copy (`scripts/check_data.py`), or when a file has a plate column (`scripts
 take that many back, run "Build the data" by hand with "Use what NYPD has now...". It is for fewer summonses, never
 for a year that is all gone. Only `main` saves and publishes data.
 Once a year NYPD takes the finished year out of its year-to-date file, months before it is in the historic one: our
-last copy fills that gap (`pipeline/fetch_summons.py`), and the About page says so.
+last copy fills that gap (`pipeline/fetch_summons.py`), and the About page says so. If the end of the old year was
+never posted, the page names those months, so a zero does not look like nobody got a summons.
 
 **To change the data code** (`pipeline/`): after the merge, run "Build the data" by hand, or wait for Monday. A
 push alone only packs the saved data again (`pipeline/repack.py`).

@@ -67,7 +67,7 @@
 			{/each}
 		</div>
 		<div class="chips">
-			<button class="chip" onclick={() => preset('ytd')}>{meta.max_month.slice(0, 4)} so far</button>
+			<button class="chip" onclick={() => preset('ytd')}>{meta.max_month.slice(0, 4)}{meta.max_date.endsWith('12-31') ? '' : ' so far'}</button>
 			<button class="chip" onclick={() => preset('last')}>{+meta.max_month.slice(0, 4) - 1}</button>
 			<button class="chip" onclick={() => preset('all')}>All years</button>
 		</div>

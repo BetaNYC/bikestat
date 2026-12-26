@@ -3,7 +3,7 @@
 	// and the commands that issued them. Counts only; no rates and no reading of what they mean.
 	// A vehicle type, code, year or month is a button that sets the filter to it (drill.js); a second
 	// click puts back what was there. The Applied chips show what is set.
-	import { categoryLabel, codeLabel, CATEGORY, fmt, monthSpan, MONTH_NAMES } from '../labels.js';
+	import { categoryLabel, codeLabel, CATEGORY, fmt, missingMonths, monthSpan, MONTH_NAMES } from '../labels.js';
 	import { codeKey } from '../filters.js';
 	import { onlyVehicle, yearRange } from '../drill.js';
 
@@ -33,6 +33,7 @@
 		}
 		return out;
 	});
+	let missing = $derived(missingMonths(meta, s.start, s.end));
 	let maxMonth = $derived(Math.max(0, ...months.map((r) => r.n)));
 	const W = 300, H = 90;
 </script>
@@ -51,6 +52,7 @@
 		</div>
 	{/if}
 	{#if !gone}<!-- the numbers from before are not for these dates, and nobody knows the new ones -->
+	{#if missing}<p class="hint">NYPD's files have nothing for {missing}. It does not mean there were no summonses.</p>{/if}
 	{#if s.totals.n > s.totals.mapped}
 		<p class="hint">{fmt(s.totals.n - s.totals.mapped)} of them have no usable location, so they are counted here but not drawn on the map{f.geo !== 'citywide' ? ' (and cannot be placed in an area)' : ''}.</p>
 	{/if}

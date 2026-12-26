@@ -3,7 +3,7 @@
 	// own page, /about/ (routes/about/+page.svelte); it was a dialog until Noel asked for a page
 	// (2026-12-04). Section ids are link targets from the map's panel: #issuing-command, #sources.
 	import { asset } from '$app/paths';
-	import { fmt } from '../labels.js';
+	import { fmt, missingMonths } from '../labels.js';
 
 	/** @type {{ meta: any }} */
 	let { meta } = $props();
@@ -59,7 +59,7 @@
 				{#each Object.entries(b.datasets) as [k, id], i}{i ? ', ' : ''}<a href={src(id)}>{k.replace('_', ' ')}</a> ({id}){/each}.</li>
 			{#each Object.entries(meta.kept_years ?? {}) as [year, updated] (year)}
 				<li>{year}: NYPD's files do not have this year now, or have far fewer summonses for it than before. BikeStat uses its
-					last whole copy of that year, from NYPD's file of {day(updated)}.</li>
+					last copy of that year, from NYPD's file of {day(updated)}.</li>
 			{/each}
 			{#if cx}
 				<li><a href={src('h9gi-nx95')}>Motor Vehicle Collisions - Crashes</a> (h9gi-nx95), NYPD, on NYC Open Data, for the cyclist
@@ -176,7 +176,7 @@
 
 		<h2 id="dates">Data current as of</h2>
 		<ul>
-			<li>Summonses: {meta.min_date} to {meta.max_date}. The build checks NYC Open Data every week.</li>
+			<li>Summonses: {meta.min_date} to {meta.max_date}.{meta.gaps?.length ? ` NYPD's files have nothing for ${missingMonths(meta)}.` : ''} The build checks NYC Open Data every week.</li>
 			{#if cx}
 				<li>Context layer, cyclist deaths: crashes {cx.cyclist_deaths.min_date} to {cx.cyclist_deaths.max_date}, checked every week.</li>
 				<li>Context layer, ghost bikes: OpenStreetMap data as of {cx.ghost_bikes.osm_base?.slice(0, 10) ?? 'unknown'}, downloaded once a quarter.</li>

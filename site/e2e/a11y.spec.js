@@ -5,7 +5,7 @@
 // From SLAM's site/e2e/a11y.spec.js.
 import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
-import { emptyBasemap, openMap, standIns } from './helpers.js';
+import { emptyBasemap, inSeptember2026, openMap, standIns } from './helpers.js';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const BLOCKING = ['serious', 'critical'];
@@ -153,6 +153,7 @@ test('keyboard: every stop on the map page shows where focus is', async ({ page,
 
 test('keyboard: focus stays close when the thing pressed goes away', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same code runs on a phone');
+	await inSeptember2026(page);
 	await openMap(page);
 	const press = async (locator) => { await locator.focus(); await page.keyboard.press('Enter'); };
 	await press(page.locator('.mbar').first());
