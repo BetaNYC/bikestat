@@ -7,6 +7,8 @@ Build BikeStat's data files from the raw downloads.
 
 Inputs
   data/raw/57p3-pdcj/part-*.csv      summonses, year to date (fetch_summons.py)
+  data/raw/57p3-pdcj-kept/part-*.csv the last year to date before NYPD emptied it (fetch_summons.py), only for
+                                     a year that neither of the others has now
   data/raw/bme5-7ty4/part-*.csv      summonses, 2018 to last year (optional: without it, YTD only)
   data/raw/mzxg-pwib/*.geojson       NYC DOT bike routes, Current and Retired (fetch_routes.py)
   data/reference/boundaries_wkb/     NYC Planning district lines, release 26c (fetch_boundaries.py)
@@ -26,13 +28,14 @@ Output (site/static/data/, published with the site, never committed)
 What BetaNYC changes, in order (also written to meta.json `modified` for the About text):
   1. Only veh_category BIKE, EBIKE, ESCOOTER, DBIKE, MOPED (filtered on the portal).
   2. reg_plate_num and reg_state_cd are never downloaded (fetch_summons.py) and, as a second
-     guard, this script stops if either column is in its input.
+     guard, this script stops if its input has any column that is not in fetch_summons.COLUMNS.
   3. A summons in both datasets (same evnt_key) is kept once, the year-to-date copy.
   4. Points outside New York City's box, or at 0/0, are kept as rows but not mapped.
   5. Each mapped point is placed in NYC Planning's 26c districts (community district, council,
      Assembly, Senate, NTA, police precinct). Socrata's computed region columns are not used.
 """
 import argparse
+import hashlib
 import json
 import pathlib
 import sys
@@ -41,6 +44,7 @@ import duckdb
 
 import context
 import fetch_station_houses
+import fetch_summons
 import pack_routes
 import pack_summons
 
@@ -190,10 +194,21 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     if YTD not in files:
         sys.exit(f"no raw files in {RAW / YTD}; run pipeline/fetch_summons.py first")
     con.execute(f"CREATE OR REPLACE TABLE raw AS {raw_sql(files)}")
-    cols = {r[0] for r in con.execute("DESCRIBE raw").fetchall()}
-    leaked = [c for c in PLATES if c in cols]
-    if leaked:
-        sys.exit(f"raw input has {leaked}; plates must never be downloaded (fetch_summons.py NEVER)")
+    kept = sorted((RAW / fetch_summons.KEPT).glob("part-*.csv"))
+    if kept:
+        con.execute(f"CREATE OR REPLACE TABLE kept AS {raw_sql({YTD: kept})}")
+    cols = {r[0] for t in ("raw", *(["kept"] if kept else [])) for r in con.execute(f"DESCRIBE {t}").fetchall()}
+    extra = sorted(cols - {*fetch_summons.COLUMNS, "source_dataset"})
+    if extra:
+        sys.exit(f"raw input has {extra}, which fetch_summons.py never asks for; it may hold plates")
+    kept_years = {}
+    if kept:
+        count = lambda t: dict(con.execute(f"SELECT left(violation_date, 4), count(*) FROM {t} GROUP BY 1").fetchall())  # noqa: E731
+        when = json.loads((RAW / fetch_summons.KEPT / "fetch.json").read_text())["rowsUpdatedAt"]
+        kept_years = {y: when for y in sorted(fetch_summons.gone(count("kept"), count("raw")))}
+        con.execute(f"INSERT INTO raw BY NAME SELECT * FROM kept WHERE left(violation_date, 4) IN {tuple(kept_years) or ('',)} AND evnt_key NOT IN (SELECT evnt_key FROM raw)")
+        if kept_years:
+            print(f"::warning::{', '.join(kept_years)}: in neither of NYPD's two files now, so taken from the last copy")
     bad = con.execute(f"SELECT DISTINCT veh_category FROM raw WHERE veh_category NOT IN {CATEGORIES}").fetchall()
     if bad:
         sys.exit(f"raw input has other vehicle categories {bad}; the portal filter did not hold")
@@ -245,7 +260,7 @@ def build_summons(con: duckdb.DuckDBPyConnection) -> dict:
     return {"rows": n, "mapped": mapped, "min_date": str(dmin), "max_date": str(dmax),
             "min_month": str(dmin)[:7], "max_month": str(dmax)[:7], "years": years, "sizes_mb": sizes,
             "counts": counts, "codes": codes, "commands": commands, "unplaced": unplaced, "summons_sources": sources,
-            "history": HIST in files, "points_merged": len(moved)}
+            "history": HIST in files, "points_merged": len(moved), "kept_years": kept_years}
 
 
 def build_boundaries(con: duckdb.DuckDBPyConnection) -> None:
@@ -294,7 +309,10 @@ def build_routes(con: duckdb.DuckDBPyConnection) -> dict:
         # Simplify each line in DuckDB, keyed by its position. A line too short to survive the
         # tolerance (simplified to nothing) keeps its original shape.
         con.execute("CREATE OR REPLACE TEMP TABLE rin (i INTEGER, g VARCHAR)")
-        con.executemany("INSERT INTO rin VALUES (?, ?)", [(i, json.dumps(f["geometry"])) for i, f in enumerate(feats)])
+        if feats:
+            con.executemany("INSERT INTO rin VALUES (?, ?)", [(i, json.dumps(f["geometry"])) for i, f in enumerate(feats)])
+        elif st == "current":
+            sys.exit(f"no bike routes in {src}; not shipping an empty map")
         geoms = con.execute(f"""SELECT i, ST_AsGeoJSON(CASE WHEN ST_IsEmpty(s) THEN o ELSE s END) FROM (
             SELECT i, ST_GeomFromGeoJSON(g) AS o, ST_SimplifyPreserveTopology(ST_GeomFromGeoJSON(g), {ROUTE_TOLERANCE}) AS s
             FROM rin) ORDER BY i""").fetchall()
@@ -321,11 +339,12 @@ def round_geom(g: dict, nd: int = 5) -> dict:
     return {"type": g["type"], "coordinates": r(g["coordinates"])}
 
 
-def file_sizes(site: pathlib.Path) -> dict[str, int]:
-    """The size of each file the site loads, before gzip. A browser does not tell a page how big a gzipped
-    file will be, so the site needs these to show true progress."""
-    files = [f for f in sorted(site.rglob("*")) if f.suffix in (".bin", ".csv", ".geojson")]
-    return {f.relative_to(site).as_posix(): f.stat().st_size for f in files}
+def about_files(site: pathlib.Path) -> dict[str, dict]:
+    """Each file the site loads, for meta.json. `bytes`: its size before gzip; a browser does not tell a page how
+    big a gzipped file will be, so the site needs these to show true progress. `sums`: a checksum (the first 16
+    of SHA-256), so a page left open while the data was updated never joins an old file with a new one."""
+    files = {f.relative_to(site).as_posix(): f.read_bytes() for f in sorted(site.rglob("*")) if f.suffix in (".bin", ".csv", ".geojson")}
+    return {"bytes": {k: len(b) for k, b in files.items()}, "sums": {k: hashlib.sha256(b).hexdigest()[:16] for k, b in files.items()}}
 
 
 def main() -> None:
@@ -348,7 +367,7 @@ def main() -> None:
     # NYPD station houses (#8): their own layer, apart from the context layer. From the cached
     # pull, or the committed copy in data/reference when there is none.
     meta["station_houses"] = fetch_station_houses.layer(RAW, SITE)
-    meta["bytes"] = file_sizes(SITE)
+    meta.update(about_files(SITE))
     (SITE / "meta.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
     print(f"wrote {SITE / 'meta.json'}")
 

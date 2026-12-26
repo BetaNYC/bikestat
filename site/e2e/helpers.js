@@ -16,6 +16,20 @@ export const emptyBasemap = (page) =>
 		return route.fulfill({ json: url.endsWith('root.json') ? JSON.parse(STYLE) : {} });
 	});
 
+const madeUp = new WeakMap();
+/** This test makes up these data files, so the notes (meta.json) must not know their checksums. Call it before the
+ * page opens. @param {import('@playwright/test').Page} page @param {RegExp} files */
+export async function standIns(page, files) {
+	if (madeUp.has(page)) return void madeUp.get(page).push(files);
+	const all = [files];
+	madeUp.set(page, all);
+	await page.route('**/data/meta.json', async (route) => {
+		const response = await route.fetch(), notes = await response.json();
+		notes.sums = Object.fromEntries(Object.entries(notes.sums ?? {}).filter(([name]) => !all.some((f) => f.test(name))));
+		await route.fulfill({ response, json: notes });
+	});
+}
+
 /** Open the map and wait for the totals and the map tip, the last things to appear. */
 export async function openMap(page, path = '/') {
 	await page.goto(path);
