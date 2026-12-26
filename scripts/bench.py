@@ -260,7 +260,9 @@ async def attach_net_log(cdp):
 
 
 async def wait_usable(pg, t0, limit):
-    """Wait until totals show a real number and map tips are visible (person can use the map)."""
+    """Wait until totals show a real number and map tips are visible (person can use the map).
+    Also notes when the total was first there: `total_s`."""
+    total_s = None
     while time.monotonic() - t0 < limit:
         ok = await pg.evaluate("""() => {
             const big = document.querySelector('.stats .big')?.textContent || '';
@@ -273,10 +275,28 @@ async def wait_usable(pg, t0, limit):
                 draw_stats: ds ? { ...ds } : null,
             };
         }""")
+        bar = await pg.evaluate("/^[\\d,]+ summonses/.test(document.querySelector('.strip strong')?.textContent || '')")
+        if total_s is None and (ok["has_total"] or bar):
+            total_s = time.monotonic() - t0
         if ok["has_total"] and ok["tips_vis"]:
-            return time.monotonic() - t0, ok
+            return time.monotonic() - t0, {**ok, "total_s": round(total_s, 2)}
         await asyncio.sleep(0.05)
     return limit, None
+
+
+async def wait_drawn(pg, t0, limit):
+    """Wait until the summonses are really on the map, and the bike routes too."""
+    got = {}
+    while time.monotonic() - t0 < limit and len(got) < 2:
+        n = await pg.evaluate("""() => {
+            const m = window.__bikestat_map, on = (l) => { try { return m.queryRenderedFeatures({ layers: [l] }).length; } catch { return 0; } };
+            return m ? { circles_s: on('summons'), routes_s: on('routes-I') } : {};
+        }""")
+        for k, v in n.items():
+            if v and k not in got:
+                got[k] = round(time.monotonic() - t0, 2)
+        await asyncio.sleep(0.1)
+    return got
 
 
 async def run_visit(pg, ctx, px, cdp, url, limit):
@@ -306,6 +326,7 @@ async def run_visit(pg, ctx, px, cdp, url, limit):
     t0 = time.monotonic()
     await pg.goto(url, wait_until="commit", timeout=limit * 1000)
     usable_s, usable_info = await wait_usable(pg, t0, limit)
+    drawn = await wait_drawn(pg, t0, limit)
     while time.monotonic() - t0 < limit and (time.monotonic() - px.last < 3 or time.monotonic() - t0 < 4):
         await asyncio.sleep(0.1)
     ctx.remove_listener("requestfinished", on_rf)
@@ -320,7 +341,10 @@ async def run_visit(pg, ctx, px, cdp, url, limit):
     return {
         "fcp_s": round(m["fcp"] / 1e3, 2),
         "lcp_s": round(m["lcp"] / 1e3, 2),
+        "total_s": usable_info["total_s"] if usable_info else limit,
         "usable_s": round(usable_s, 2),
+        "circles_s": drawn.get("circles_s", limit),
+        "routes_s": drawn.get("routes_s", limit),
         "last_byte_s": round(px.last - t0, 2),
         "blocked_s": round(m["tbt"] / 1e3, 2),
         "mb": round(px.down / 1e6, 2),
@@ -354,7 +378,7 @@ async def time_actions(pg, px, phone):
         if phone:
             vis = await pg.locator("#panel").is_visible()
             if not vis:
-                await pg.locator(".phonebar").click()
+                await pg.locator(".panel-show, .phonebar").click()
                 await pg.locator("#panel").wait_for(state="visible")
 
     async def current_total():
@@ -429,7 +453,7 @@ async def time_actions(pg, px, phone):
 
     # 5. Switch to 3D columns (close phone sheet first if open)
     if phone and await pg.locator("#panel").is_visible():
-        await pg.locator(".phonebar").click()
+        await pg.locator(".panel-show, .phonebar").click()
         await pg.locator("#panel").wait_for(state="hidden")
     # Ensure zoomed in to chips (>= 12.6) on CB 111
     await pg.evaluate("() => { window.__bikestat_map.jumpTo({ center: [-73.942, 40.796], zoom: 14 }); }")
@@ -491,11 +515,11 @@ async def main(a):
         "url": a.url,
         "device": "phone" if a.phone else "desktop",
         "runs": a.runs,
-        "first": med_dict(firsts, ["fcp_s", "lcp_s", "usable_s", "last_byte_s", "blocked_s", "mb"]),
+        "first": med_dict(firsts, ["fcp_s", "lcp_s", "total_s", "usable_s", "circles_s", "routes_s", "last_byte_s", "blocked_s", "mb"]),
         "first_detail": firsts[-1],
     }
     if repeats:
-        summary["again"] = med_dict(repeats, ["fcp_s", "lcp_s", "usable_s", "last_byte_s", "blocked_s", "mb"])
+        summary["again"] = med_dict(repeats, ["fcp_s", "lcp_s", "total_s", "usable_s", "circles_s", "routes_s", "last_byte_s", "blocked_s", "mb"])
         summary["again_detail"] = repeats[-1]
     if acts:
         summary["actions_median"] = {

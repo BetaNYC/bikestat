@@ -6,13 +6,16 @@ import { readLines, readWords } from './routes.js';
 
 export { latest };
 
-/** The file is not the one meta.json tells of: the data was updated after the page got its notes. */
-class OtherBuild extends Error {}
-/** Is that why a file did not load? Then only opening the page again helps. @param {any} e */
-export const isOld = (e) => e?.cause instanceof OtherBuild;
-/** Ask for files, and once more past the browser's own copies when one is from another build.
+/** The file is not the one meta.json tells of. `old`: the site has other notes by now, so it was updated, or put back,
+ * after the page was opened. If not, the file itself is wrong. */
+class OtherFile extends Error { old = false; }
+/** Was the site updated? Then only opening the page again helps. @param {any} e */
+export const isOld = (e) => isOther(e) && e.cause.old;
+/** Did a file come that is not the right one? @param {any} e */
+export const isOther = (e) => e?.cause instanceof OtherFile;
+/** Ask for files, and once more past the browser's own copies when one is not the right one.
  * @template T @param {(init?: RequestInit) => Promise<T>} ask */
-export const pastOld = (ask) => ask().catch((e) => { if (!isOld(e)) throw e; return ask({ cache: 'reload' }); });
+export const pastOld = (ask) => ask().catch((e) => { if (!isOther(e)) throw e; return ask({ cache: 'reload' }); });
 
 /** A file's checksum, as build.py writes it. @param {Uint8Array<any>} bytes */
 async function sumOf(bytes) {
@@ -37,23 +40,64 @@ export function dataFiles(base, { load, loadAll } = createLoader()) {
 	/** @param {string} path @param {Uint8Array} bytes */
 	async function check(path, bytes) {
 		// crypto.subtle is there on https and localhost only
-		if (sums[path] && globalThis.crypto?.subtle && await sumOf(bytes) !== sums[path]) throw new OtherBuild(path);
+		if (!sums[path] || !globalThis.crypto?.subtle || await sumOf(bytes) === sums[path]) return;
+		throw Object.assign(new OtherFile(path), { old: await changed(path) });
 	}
-	/** @param {string} path @param {(bytes: Uint8Array) => any} [read] @param {RequestInit} [init] */
-	const get = (path, read = readJSON, init) => { const { url, as } = file(path, read); return pastOld((more) => load(url, { as, init: { ...init, ...more } })); };
+	/** Does the site have another file there now, or none? BikeStat 1.1 has no checksums in its notes. @param {string} path */
+	async function changed(path) {
+		const now = await fetch(`${base}meta.json`, { cache: 'reload' }).then((r) => r.json()).catch(() => null);
+		return !!now && now.sums?.[path] !== sums[path];
+	}
+	/** Ask, past the browser's own copies too. A file that is gone, because the site changed, is an old one.
+	 * @template T @param {(init?: RequestInit) => Promise<T>} ask */
+	const current = (ask) => pastOld(ask).catch(async (e) => {
+		if (e?.status === 404 && await changed(e.url.slice(base.length))) e.cause = Object.assign(new OtherFile(e.url), { old: true });
+		throw e;
+	});
+	/** @param {string} path @param {(bytes: Uint8Array) => any} [read] @param {RequestInit} [init] @param {AbortSignal} [signal] */
+	const get = (path, read = readJSON, init, signal) => { const { url, as } = file(path, read); return current((more) => load(url, { as, signal, init: { ...init, ...more } })); };
+
+	// On a slow line, what a person just picked must not share the line with the bike routes.
+	const here = new Set(); // what was picked and has come
+	let hurry = new AbortController(), calm = /** @type {Promise<any>} */ (Promise.resolve());
+	/** Somebody waits for these files: the ones in the background stop until they are here.
+	 * @template T @param {string[]} paths @param {() => Promise<T>} ask */
+	function first(paths, ask) {
+		if (paths.every((path) => here.has(path))) return ask();
+		hurry.abort();
+		hurry = new AbortController();
+		const mine = ask();
+		mine.then(() => paths.forEach((path) => here.add(path)), () => {});
+		calm = Promise.allSettled([calm, mine]);
+		return mine;
+	}
+	/** A file in the background: when nobody waits for another one, and again from the start if somebody did meanwhile.
+	 * @template T @param {(signal: AbortSignal) => Promise<T>} ask */
+	async function later(ask) {
+		for (;;) {
+			for (let c; c !== calm;) await (c = calm);
+			const { signal } = hurry;
+			try { return await ask(signal); } catch (e) { if (!signal.aborted) throw e; }
+		}
+	}
 	return {
 		/** meta.json: dates, codes, sources, and the size of every other file. */
 		meta: () => load(`${base}meta.json`).then((m) => { sizes = m.bytes ?? {}; sums = m.sums ?? {}; return m; }),
+		/** Get the notes past the browser's own copy, before the page is opened again. */
+		renew: () => fetch(`${base}meta.json`, { cache: 'reload' }).catch(() => {}),
 		/** The summonses of the years a filter covers. @param {any} p @param {number[]} have @param {(p: import('../../../../map-core/load.js').Progress) => void} [onProgress] */
-		summons: (p, have, onProgress) => pastOld((init) => loadAll(yearsBetween(p.startDate, p.endDate, have).map((y) => ({ ...file(`packed/summons-${y}.bin`, readYear), init })), onProgress)),
+		summons(p, have, onProgress) {
+			const paths = yearsBetween(p.startDate, p.endDate, have).map((y) => `packed/summons-${y}.bin`);
+			return first(paths, () => current((init) => loadAll(paths.map((path) => ({ ...file(path, readYear), init })), onProgress)));
+		},
 		/** The year files for a CSV download, each with its own check. @param {any} p @param {number[]} have */
 		csv: (p, have) => yearsBetween(p.startDate, p.endDate, have).map((y) => { const path = `summons/${y}.csv`; return { url: base + path, size: sizes[path], check: (/** @type {Uint8Array} */ bytes) => check(path, bytes) }; }),
 		/** @param {'current' | 'retired'} status */
-		routeLines: (status) => get(`packed/routes-${status}.bin`, readLines),
+		routeLines: (status) => later((signal) => get(`packed/routes-${status}.bin`, readLines, {}, signal)),
 		/** @param {'current' | 'retired'} status */
-		routeWords: (status) => get(`packed/route-words-${status}.bin`, readWords, /** @type {RequestInit} */ ({ priority: 'low' })),
+		routeWords: (status) => later((signal) => get(`packed/route-words-${status}.bin`, readWords, /** @type {RequestInit} */ ({ priority: 'low' }), signal)),
 		/** @param {string} geo */
-		areas: (geo) => get(`boundaries/${geo}.geojson`),
+		areas: (geo) => first([`boundaries/${geo}.geojson`], () => get(`boundaries/${geo}.geojson`)),
 		deaths: () => get('context/cyclist_deaths.geojson'),
 		ghosts: () => get('context/ghost_bikes.geojson'),
 		stations: () => get('context/station_houses.geojson')

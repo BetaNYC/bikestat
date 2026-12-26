@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import * as N from '../src/lib/data/summons.js';
 import { makeCSV, parseLine, pick } from '../src/lib/data/csv.js';
 import { readLines, readWords } from '../src/lib/data/routes.js';
-import { dataFiles, isOld } from '../src/lib/data/files.js';
+import { dataFiles, isOld, isOther } from '../src/lib/data/files.js';
 import { createLoader } from '../../map-core/load.js';
 import { CATEGORIES, lawGroup } from '../src/lib/filters.js';
 
@@ -146,14 +146,16 @@ test('files from two builds are never joined: not the years, not a route’s lin
 	const now = { 'packed/summons-2026.bin': file('summons.bin'), 'packed/routes-current.bin': file('routes.bin'), 'packed/route-words-current.bin': file('route-words.bin'),
 		'summons/2026.csv': csv, 'context/station_houses.geojson': Buffer.from('{"features":[]}') };
 	const later = Object.fromEntries(Object.keys(now).map((k) => [k, Buffer.from(k.endsWith('.bin') ? file(k.includes('words') ? 'routes.bin' : 'route-words.bin') : `${now[k]} `)]));
-	let kept, server; // the browser's own copies, and what the site has
+	let kept, server, notes = now; // the browser's own copies, what the site has, and what its notes tell of now
 	const asked = [];
 	const real = globalThis.fetch;
 	const open = async () => {
 		const get = async (url, init) => {
 			const path = url.replace('/data/', '');
 			asked.push(`${path} ${init?.cache ?? ''}`.trim());
-			return path === 'meta.json' ? Response.json({ sums: Object.fromEntries(Object.entries(now).map(([k, b]) => [k, sum(b)])) }) : new Response((init?.cache === 'reload' ? server : kept)[path]);
+			const tells = init?.cache === 'reload' ? notes : now, body = (init?.cache === 'reload' ? server : kept)[path];
+			if (path === 'meta.json') return Response.json(tells ? { sums: Object.fromEntries(Object.entries(tells).map(([k, b]) => [k, sum(b)])) } : {});
+			return new Response(body, { status: body ? 200 : 404 });
 		};
 		globalThis.fetch = get; // makeCSV has a loader of its own
 		const files = dataFiles('/data/', createLoader({ fetch: get, wait: async () => {} }));
@@ -164,10 +166,42 @@ test('files from two builds are never joined: not the years, not a route’s lin
 		kept = server = now;
 		for (const ask of await open()) assert.ok(await ask());
 		assert.ok(asked.every((a) => !a.includes('reload')));
-		server = later; // the data was updated while the page was open
+		server = notes = later; // the data was updated while the page was open
 		kept = later;
 		for (const ask of await open()) await assert.rejects(ask(), (e) => isOld(e));
+		notes = null; // BikeStat 1.1 was put back: no packed files, other lines and CSV files, and no checksums in its notes
+		kept = server = { 'summons/2026.csv': later['summons/2026.csv'], 'context/station_houses.geojson': later['context/station_houses.geojson'] };
+		for (const ask of await open()) await assert.rejects(ask(), (e) => isOld(e));
+		notes = now;
+		for (const ask of (await open()).slice(0, 3)) await assert.rejects(ask(), (e) => e.status === 404 && !isOld(e)); // gone, and nothing else changed
+		kept = server = later; // no newer notes, and still the wrong files: damaged, and opening the page again would not help
+		for (const ask of await open()) await assert.rejects(ask(), (e) => isOther(e) && !isOld(e));
 		server = now; // only the browser's copy was old: asked for again, past it
 		for (const ask of await open()) assert.ok(await ask());
 	} finally { globalThis.fetch = real; }
+});
+
+test('the bike routes give way to what a person picks, and come after it', async () => {
+	const log = [], go = {};
+	const get = (url, { signal }) => new Promise((ok, no) => {
+		const name = url.split('/').pop();
+		log.push(name);
+		go[name] = () => ok(new Response(file(name.startsWith('summons') ? 'summons.bin' : 'routes.bin')));
+		signal.addEventListener('abort', () => { log.push(`${name} stopped`); no(signal.reason); });
+	});
+	const settle = () => new Promise((r) => setTimeout(r, 5));
+	const files = dataFiles('/data/', createLoader({ fetch: get }));
+	const lines = files.routeLines('current');
+	await settle();
+	const picked = files.summons(base, [2026]);
+	await settle();
+	assert.deepEqual(log, ['routes-current.bin', 'routes-current.bin stopped', 'summons-2026.bin']);
+	go['summons-2026.bin']();
+	await picked;
+	await settle();
+	assert.equal(log.at(-1), 'routes-current.bin');
+	await files.summons(base, [2026]); // here already: nothing to give way to
+	go['routes-current.bin']();
+	assert.ok(await lines);
+	assert.equal(log.length, 4);
 });

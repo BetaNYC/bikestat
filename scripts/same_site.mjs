@@ -1,7 +1,7 @@
 // The same site? Opens the same links in two builds, side by side, and compares every word in the panel, the link the
 // page writes, the map's place, tilt and turn, what is drawn, and the picture, pixel by pixel.
 // A picture passes with up to 1% of its pixels different.
-//   node scripts/same_site.mjs <old build> <new build> [--shots folder] [--only name] [--csv]
+//   node scripts/same_site.mjs <old build> <new build> [--shots folder] [--only name]... [--size 390x844] [--csv]
 // The street map is a stand-in with no tiles, so the City's server is not asked and the pictures can be compared.
 // --csv also presses "Download" on a few links and compares the files byte for byte.
 import { createServer } from 'node:http';
@@ -12,7 +12,7 @@ import { createGzip } from 'node:zlib';
 import { parseArgs } from 'node:util';
 const { chromium } = createRequire(new URL('../site/package.json', import.meta.url))('@playwright/test');
 
-const { values: opt, positionals: builds } = parseArgs({ allowPositionals: true, options: { shots: { type: 'string' }, only: { type: 'string' }, csv: { type: 'boolean' } } });
+const { values: opt, positionals: builds } = parseArgs({ allowPositionals: true, options: { shots: { type: 'string' }, only: { type: 'string', multiple: true }, size: { type: 'string', default: '1440x900' }, csv: { type: 'boolean' } } });
 const STYLE = readFileSync(new URL('../site/tests/fixtures/city_basemap_root.json', import.meta.url), 'utf8');
 const TYPE = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', geojson: 'application/geo+json', svg: 'image/svg+xml', png: 'image/png', wasm: 'application/wasm' };
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
@@ -45,7 +45,8 @@ const serve = (dir, port) => new Promise((ok) => {
 });
 
 async function look(browser, port, name, hash) {
-	const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+	const [width, height] = opt.size.split('x').map(Number);
+	const page = await browser.newPage({ viewport: { width, height }, acceptDownloads: true });
 	const errors = [];
 	page.on('pageerror', (e) => errors.push(e.message));
 	await page.route(/tiles\.arcgis\.com/, (r) => { const u = r.request().url(); return u.endsWith('.png') ? r.fulfill({ contentType: 'image/png', body: PIXEL }) : u.endsWith('.pbf') ? r.fulfill({ contentType: 'application/x-protobuf', body: '' }) : r.fulfill({ contentType: 'application/json', body: u.endsWith('root.json') ? STYLE : '{}' }); });
@@ -58,14 +59,15 @@ async function look(browser, port, name, hash) {
 		const words = (sel) => [...document.querySelectorAll(sel)].map((e) => e.innerText.replace(/\s+/g, ' ')).join(' | ');
 		const { mode, view, points, drawn } = window.__bikestat_draw;
 		return {
-			panel: words('#panel'), legend: words('.legend'), tip: words('#map-tips'), said: words('main > [role=status]'), chips: words('.applied'),
+			panel: words('#panel').replace(/^\s*(Hide filters|Map options a prototype .*? other things) /, '').trim(), // its top changed in #49
+			legend: words('.legend'), tip: words('#map-tips'), said: words('main > [role=status]'), chips: words('.applied'),
 			link: location.hash, place: [r(c.lng), r(c.lat), r(m.getZoom()), r(m.getPitch()), r(m.getBearing())].join(' '),
 			drawing: { mode, view, points, drawn },
 			layers: m.getStyle().layers.filter((l) => l.source && l.source !== 'esri' && l.layout?.visibility !== 'none').map((l) => `${l.id}:${m.queryRenderedFeatures({ layers: [l.id] }).length}`).filter((l) => !l.endsWith(':0')).join(' ')
 		};
 	});
 	out.errors = errors.join(' ');
-	const shot = await page.screenshot(opt.shots ? { path: join(opt.shots, `${name.replace(/\W+/g, '-')}-${port}.png`) } : {});
+	const shot = await page.screenshot(opt.shots ? { path: join(opt.shots, `${opt.size}-${name.replace(/\W+/g, '-')}-${port}.png`) } : {});
 	let csv = null;
 	if (opt.csv && CSV.includes(name)) {
 		const [file] = await Promise.all([page.waitForEvent('download', { timeout: 90_000 }), page.getByRole('button', { name: /Download these/ }).click()]);
@@ -95,13 +97,13 @@ const alike = (k, x, y) => {
 	return a.length > 0 && a.length === b.length && a.every((v, i) => v === b[i] || Math.abs(v - b[i]) <= close[k]);
 };
 let bad = 0, n = 0;
-for (const [name, hash] of Object.entries(LINKS).filter(([k]) => !opt.only || k === opt.only)) {
+for (const [name, hash] of Object.entries(LINKS).filter(([k]) => !opt.only || opt.only.includes(k))) {
 	const [a, b] = await Promise.all([look(browser, 5131, name, hash), look(browser, 5132, name, hash)]);
 	const diff = Object.keys(a.out).filter((k) => !alike(k, a.out[k], b.out[k]));
 	const px = await pixels(blank, a.shot, b.shot);
 	const csv = a.csv && (a.csv.name === b.csv.name && a.csv.bytes.equals(b.csv.bytes) ? `, CSV the same (${a.csv.bytes.length.toLocaleString('en-US')} bytes)` : ', CSV DIFFERENT');
 	n++;
-	if (diff.length || px > 1440 * 9 || /DIFF/.test(csv ?? '')) bad++;
+	if (diff.length || px > opt.size.split('x').reduce((a, b) => a * b, 0.01) || /DIFF/.test(csv ?? '')) bad++;
 	console.log(`${diff.length ? 'DIFFERENT' : 'same'}  ${name}: ${b.out.said}; ${px} pixels differ${csv ?? ''}`);
 	for (const k of diff) {
 		const [x, y] = [a, b].map((s) => (typeof s.out[k] === 'string' ? s.out[k] : JSON.stringify(s.out[k])));

@@ -222,6 +222,6 @@ export function drawNote(mode, view, shown = 0) {
 	if (mode === 'grid') return 'Circles add up the summonses nearby. Zoom in to see one chip per summons.';
 	if (mode === 'dense') return `Too many summonses to pile up here (${shown.toLocaleString('en-US')} NYPD points in view), so circles add them up. Zoom in more, or pick fewer months.`;
 	const base = `Each chip is one summons, piled at its NYPD point (a block or corner, not the exact spot) and colored by vehicle type; a pile stops at ${STACK_CAP} with the total above, its colors in proportion.`;
-	if (view === '3d') return `Each column is one NYPD point; its height is its number of summonses (scaled to the tallest in view), colored by vehicle type, with the total on top. Turn and tilt with a right-click drag (or Ctrl and drag), Shift and the arrow keys, or two fingers; press 2D to lay the piles flat.`;
+	if (view === '3d') return `Each column is one NYPD point; its height is its number of summonses (scaled to the tallest in view), colored by vehicle type, with the total on top. Turn and tilt with a right-click drag (or Ctrl and drag), Shift and the arrow keys, or two fingers; press 3D again to lay the piles flat.`;
 	return `${base} Press 3D, or tilt the map, to stand them up.`;
 }

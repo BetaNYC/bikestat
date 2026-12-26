@@ -13,7 +13,9 @@ import {
 	basemapNote,
 	isUsableStyle,
 	isCityError,
+	PLAIN_STYLE,
 	basemapSwitcher,
+	chooseBackup,
 	carryOverlays,
 	cityResourceProbes,
 	probeFontstack,
@@ -259,4 +261,11 @@ test('quietCityStyle lightens fills and casings, keeps text colors, and street n
 		const k = ratio(label, by(id).paint['fill-color']);
 		assert.ok(k >= 4.5, `street names on ${id}: ${k.toFixed(2)}`);
 	}
+});
+
+test('chooseBackup gives the backup only when it is there', async () => {
+	const good = { version: 8, sources: {}, layers: [{ id: 'x', type: 'background' }] };
+	assert.deepEqual(await chooseBackup({ fetch: async () => Response.json(good) }), { kind: 'fallback', style: good });
+	for (const bad of [async () => { throw new TypeError('off'); }, async () => new Response('down', { status: 503 }), async () => Response.json({}), () => new Promise(() => {})])
+		assert.deepEqual(await chooseBackup({ fetch: bad, timeoutMs: 20 }), { kind: 'none', style: PLAIN_STYLE });
 });

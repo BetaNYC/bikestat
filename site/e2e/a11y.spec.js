@@ -5,7 +5,7 @@
 // From SLAM's site/e2e/a11y.spec.js.
 import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
-import { emptyBasemap, openMap, standIns } from './helpers.js';
+import { emptyBasemap, inSeptember2026, openMap, standIns } from './helpers.js';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const BLOCKING = ['serious', 'critical'];
@@ -23,15 +23,45 @@ async function expectNoViolations(page) {
 test('axe: map, panel open and hidden', async ({ page, isMobile }) => {
 	await openMap(page);
 	await expectNoViolations(page); // desktop: panel open; phone: panel hidden
-	await page.locator(isMobile ? '.phonebar' : '.panel-hide').click();
+	await page.locator(isMobile ? '.panel-show' : '.panel-hide').click();
 	await expect(page.locator('#panel')).toBeVisible({ visible: isMobile });
 	await expectNoViolations(page);
 });
 
-test('axe: About the data', async ({ page }) => {
-	await page.goto('/about/');
-	await expect(page.locator('#sources')).toBeVisible();
+for (const [path, last] of [['/about/', '#code'], ['/about/changes/', '#lines']]) test(`axe, and the contents: ${path} (#51)`, async ({ page }) => {
+	await page.goto(path);
+	await expect(page.locator(last)).toBeVisible();
 	await expectNoViolations(page);
+	const links = page.getByRole('navigation', { name: 'On this page' }).getByRole('link');
+	// every heading is in the contents, in the same order, and each link stops with its heading below the bar
+	const ids = await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')).filter((h) => h.startsWith('#')).map((h) => h.slice(1)));
+	expect(await page.locator('.text h2').evaluateAll((all) => all.map((h) => h.id))).toEqual(ids);
+	for (const id of ids) {
+		await page.locator(`.toc a[href="#${id}"]`).click();
+		await expect(page.locator(`#${id}`)).toBeInViewport();
+		await expect.poll(() => page.locator(`#${id}`).evaluate((el) => el.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0);
+	}
+	expect(await page.evaluate(() => document.querySelectorAll('[id]').length - new Set([...document.querySelectorAll('[id]')].map((e) => e.id)).size)).toBe(0);
+	await page.setViewportSize({ width: 320, height: 568 });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('What BetaNYC changed is a page under About, and old links to the About page still land (#51)', async ({ page }) => {
+	for (const id of ['sources', 'issuing-command', 'changed', 'dates', 'visits']) {
+		await page.goto('about:blank');
+		await page.goto(`/about/#${id}`);
+		await expect(page.locator(`#${id}`)).toBeInViewport();
+	}
+	await page.goto('/about/#changed');
+	await page.locator('#changed a').click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What BetaNYC changed');
+	// what a reader needs from README's longer list is here too
+	for (const words of ['Left out the license plate number and plate state. BikeStat never downloads them', 'uses its last copy of that year', 'between two districts counts in only one',
+		'Added to the downloaded CSV', 'inscription, description, subject or note', '40th Precinct']) await expect(page.locator('.changes')).toContainText(words);
+	const about = page.locator('.top nav').getByRole('link', { name: 'About' });
+	await expect(about).toHaveAttribute('aria-current', 'true');
+	await about.click(); // from the page under it, the tab goes up
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('About BikeStat');
 });
 
 test('the map credit is not covered by the map tip', async ({ page }) => {
@@ -50,7 +80,7 @@ test('the map credit is not covered by the map tip', async ({ page }) => {
 test('keyboard: Escape closes the phone panel and focus goes back to its button', async ({ page, isMobile }) => {
 	test.skip(!isMobile, 'the desktop panel is not a sheet over the map');
 	await openMap(page);
-	const bar = page.locator('.phonebar');
+	const bar = page.locator('.panel-show');
 	await bar.focus();
 	await page.keyboard.press('Enter');
 	await expect(page.locator('#panel')).toBeVisible();
@@ -79,36 +109,62 @@ test('keyboard: the skip link lands in the panel, open or closed, and keeps the 
 
 test('keyboard: Tab never reaches what the phone panel covers', async ({ page, isMobile }) => {
 	test.skip(!isMobile, 'the desktop panel is not a sheet over the map');
+	const about = page.locator('.top nav a').last(); // the last thing before the map
+	// Tab from there through the page: some of each stop must be in sight
+	const stops = async () => {
+		const out = [];
+		await about.focus();
+		for (let i = 0; i < 80; i++) {
+			await page.keyboard.press('Tab');
+			const at = await page.evaluate(() => {
+				const a = document.activeElement;
+				if (!a || a === document.body) return null;
+				const r = a.getBoundingClientRect(), seen = [.1, .3, .5, .7, .9].some((v) => [.1, .5, .9].some((h) => { const e = document.elementFromPoint(r.x + r.width * h, r.y + r.height * v); return e && (a.contains(e) || a.closest('label')?.contains(e)); }));
+				return { what: a.className || a.tagName, map: !!a.closest('.mapwrap'), seen };
+			});
+			if (!at) break;
+			out.push(at);
+		}
+		return out;
+	};
 	await openMap(page);
-	await page.locator('.phonebar').click();
+	await page.locator('.panel-show').click();
 	await expect(page.locator('#panel')).toBeVisible();
-	await page.locator('.about-btn').focus(); // the last thing before the map
-	await page.keyboard.press('Tab');
-	await expect(page.locator('.phonebar')).toBeFocused();
-	await page.keyboard.press('Shift+Tab');
-	await expect(page.locator('.about-btn')).toBeFocused();
+	const half = await stops();
+	expect(half.length).toBeGreaterThan(20);
+	expect(half.filter((s) => !s.seen)).toEqual([]);
+	expect(half.filter((s) => s.map).length).toBeGreaterThan(3); // the map and its buttons, above the panel
+	// a phone on its side: the panel takes all of the map's room
+	await page.setViewportSize({ width: 667, height: 375 });
+	const full = await stops();
+	expect(full.filter((s) => s.map || !s.seen)).toEqual([]);
+	await page.keyboard.press('Escape');
+	await expect(page.locator('.panel-show')).toBeFocused();
 });
 
 /** One made-up borough, so a pull request does not download the district lines. */
 const stubBorough = (page) => page.route('**/data/boundaries/borough.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [
 	{ type: 'Feature', properties: { identifier: '5' }, geometry: { type: 'Polygon', coordinates: [[[-74, 40.7], [-73.9, 40.7], [-73.9, 40.8], [-74, 40.8], [-74, 40.7]]] } }] } }));
 
-test('phone: picking an area closes the panel, focus goes back to its button, and the button shows all its words', async ({ page, isMobile }) => {
+test('phone: picking an area closes the panel, focus goes back to its button, and the strip shows all its words', async ({ page, isMobile }) => {
 	test.skip(!isMobile, 'picking an area leaves the desktop panel open');
 	await stubBorough(page);
 	await page.setViewportSize({ width: 320, height: 568 });
 	await openMap(page);
-	const bar = page.locator('.phonebar');
+	const bar = page.locator('.panel-show');
 	await bar.click();
 	await page.getByRole('button', { name: 'Borough', exact: true }).click();
 	await page.getByRole('combobox', { name: 'Borough' }).selectOption('5');
 	await expect(page.locator('#panel')).toBeHidden();
 	await expect(bar).toBeFocused();
-	await expect(bar).toContainText(/\d summonses.*Staten Island/);
-	// the longest names wrap to four lines or more: the bar grows, and none of the words stick out of it
-	const out = await bar.evaluate((el) => {
+	const strip = page.locator('.strip');
+	await expect(strip).toContainText(/\d summonses.*Staten Island/);
+	// the longest names wrap to more lines: the strip grows, and none of the words stick out of it
+	const out = await strip.evaluate((el) => {
 		el.querySelector('small').textContent = 'The Battery-Governors Island-Ellis Island-Liberty Island (Manhattan) · January 2026 to September 2026';
-		const b = el.getBoundingClientRect(), t = el.querySelector('span').getBoundingClientRect();
+		const words = document.createRange();
+		words.selectNodeContents(el);
+		const b = el.getBoundingClientRect(), t = words.getBoundingClientRect();
 		return Math.max(b.top - t.top, t.bottom - b.bottom);
 	});
 	expect(out).toBeLessThanOrEqual(0);
@@ -153,6 +209,7 @@ test('keyboard: every stop on the map page shows where focus is', async ({ page,
 
 test('keyboard: focus stays close when the thing pressed goes away', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same code runs on a phone');
+	await inSeptember2026(page);
 	await openMap(page);
 	const press = async (locator) => { await locator.focus(); await page.keyboard.press('Enter'); };
 	await press(page.locator('.mbar').first());
@@ -195,7 +252,7 @@ test('keyboard: closing a map card leaves focus on the map', async ({ page, isMo
 	await expect(page.locator('.maplibregl-canvas')).toBeFocused();
 });
 
-test('About the data: fits a 320 px screen, and the header never hides a heading or what has focus', async ({ page, browserName }) => {
+test('About BikeStat: fits a 320 px screen, and the header never hides a heading or what has focus', async ({ page, browserName }) => {
 	await page.goto('/about/#sources');
 	await expect(page.locator('#sources')).toBeInViewport();
 	const under = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom);
@@ -210,9 +267,13 @@ test('About the data: fits a 320 px screen, and the header never hides a heading
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test('the 3D button is called what it shows', async ({ page, isMobile }) => {
+test('the 3D button is called what it shows, and says if it is on', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same button on a phone');
 	await openMap(page);
-	await page.getByRole('button', { name: /^3D/ }).click();
-	await expect(page.getByRole('button', { name: /^2D/ })).toHaveText('2D');
+	const tilt = page.getByRole('button', { name: '3D', exact: true });
+	await expect(tilt).toHaveAttribute('aria-pressed', 'false');
+	await tilt.click();
+	await expect(tilt).toHaveAttribute('aria-pressed', 'true');
+	await expect(tilt).toHaveText('3D');
+	await expect(tilt).toHaveCSS('background-color', 'rgb(35, 89, 168)');
 });

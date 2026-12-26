@@ -3,14 +3,14 @@
 	// and the commands that issued them. Counts only; no rates and no reading of what they mean.
 	// A vehicle type, code, year or month is a button that sets the filter to it (drill.js); a second
 	// click puts back what was there. The Applied chips show what is set.
-	import { categoryLabel, codeLabel, CATEGORY, fmt, monthSpan, MONTH_NAMES } from './labels.js';
-	import { codeKey } from './filters.js';
-	import { onlyVehicle, yearRange } from './drill.js';
+	import { categoryLabel, codeLabel, CATEGORY, fmt, missingMonths, monthSpan, MONTH_NAMES } from '../labels.js';
+	import { codeKey } from '../filters.js';
+	import { onlyVehicle, yearRange } from '../drill.js';
 
-	/** @type {{ s: any, loading: string, f: any, meta: any, place: string, chips: { key: string, label: string }[],
+	/** @type {{ s: any, loading: string, gone: boolean, f: any, meta: any, place: string, chips: { key: string, label: string }[], back: boolean,
 	 *   onveh: (k: string) => void, oncode: (key: string) => void, onyear: (y: number) => void,
 	 *   onmonth: (y: number, m: number) => void, onclear: (key: string) => void, about: string, onabout: () => void }} */
-	let { s, loading, f, meta, place, chips, onveh, oncode, onyear, onmonth, onclear, about, onabout } = $props();
+	let { s, loading, gone, f, meta, place, chips, back, onveh, oncode, onyear, onmonth, onclear, about, onabout } = $props();
 	const isYear = (y) => { const [a, b] = yearRange(y, meta); return f.startDate === a && f.endDate === b; };
 	const isMonth = (r) => f.startDate === f.endDate && f.startDate === `${r.y}-${String(r.m).padStart(2, '0')}`;
 	/** Enter or Space on an SVG bar acts as a click. */
@@ -21,18 +21,19 @@
 	let maxCode = $derived(Math.max(0, ...s.codes.map((r) => r.n)));
 	let maxYear = $derived(Math.max(0, ...s.years.map((r) => r.n)));
 	let maxCmd = $derived(Math.max(0, ...s.commands.map((r) => r.n)));
-	// Every month in the range, zeros included, for the month chart.
+	// Every month these numbers are for, zeros included, for the month chart. While new ones load, the filter is ahead.
 	let months = $derived.by(() => {
 		const have = new Map(s.months.map((r) => [r.year * 100 + r.month, r.n]));
 		const out = [];
-		let y = +f.startDate.slice(0, 4), m = +f.startDate.slice(5, 7);
-		const end = +f.endDate.slice(0, 4) * 100 + +f.endDate.slice(5, 7);
+		let y = +s.start.slice(0, 4), m = +s.start.slice(5, 7);
+		const end = +s.end.slice(0, 4) * 100 + +s.end.slice(5, 7);
 		while (y * 100 + m <= end && out.length < 400) {
 			out.push({ y, m, n: have.get(y * 100 + m) ?? 0 });
 			if (++m > 12) { m = 1; y++; }
 		}
 		return out;
 	});
+	let missing = $derived(missingMonths(meta, s.start, s.end));
 	let maxMonth = $derived(Math.max(0, ...months.map((r) => r.n)));
 	const W = 300, H = 90;
 </script>
@@ -50,6 +51,8 @@
 			<button type="button" class="ap clear" onclick={() => onclear('all')}>Clear all</button>
 		</div>
 	{/if}
+	{#if !gone}<!-- the numbers from before are not for these dates, and nobody knows the new ones -->
+	{#if missing}<p class="hint">NYPD's files have nothing for {missing}. It does not mean there were no summonses.</p>{/if}
 	{#if s.totals.n > s.totals.mapped}
 		<p class="hint">{fmt(s.totals.n - s.totals.mapped)} of them have no usable location, so they are counted here but not drawn on the map{f.geo !== 'citywide' ? ' (and cannot be placed in an area)' : ''}.</p>
 	{/if}
@@ -82,7 +85,7 @@
 	<ul class="bars">
 		{#each s.years as r (r.k)}
 			<li><button type="button" class="pick" aria-pressed={isYear(r.k)} onclick={() => onyear(+r.k)}
-				title={isYear(r.k) ? 'Go back to the months before' : `Show only ${r.k}`}>
+				title={isYear(r.k) ? (back ? 'Go back to the months before' : `Showing only ${r.k}`) : `Show only ${r.k}`}>
 				<span class="lbl">{r.k}</span><span class="num">{fmt(r.n)}</span>
 				<span class="bar"><i style:width={`${pct(r.n, maxYear)}%`}></i></span></button></li>
 		{:else}<li class="none">None</li>{/each}
@@ -109,7 +112,7 @@
 		</svg>
 		<p class="hint">Highest month: {fmt(maxMonth)}. Hover a bar for its count; click or tap it to show only that month.</p>
 	{:else}
-		<p class="hint">One month: {fmt(months[0]?.n ?? 0)}.</p>
+		<p class="hint">One month: {fmt(months[0]?.n ?? 0)}.{#if back} <button type="button" class="back" onclick={() => onmonth(months[0].y, months[0].m)}>Go back to the months before</button>{/if}</p>
 	{/if}
 
 	<h3>Issuing command</h3>
@@ -121,6 +124,7 @@
 				<span class="bar"><i style:width={`${pct(r.n, maxCmd)}%`}></i></span></li>
 		{:else}<li class="none">None</li>{/each}
 	</ul>
+	{/if}
 </div>
 
 <style>
@@ -130,10 +134,10 @@
 	.big { font: 700 2rem/1.1 var(--nys-font-family-display); color: var(--nys-color-theme-strong); }
 	.wait { font: 700 1.25rem/1.76 var(--nys-font-family-display); color: var(--nys-color-theme-strong); }
 	.sub { font-size: var(--nys-font-size-sm, .875rem); color: var(--nys-color-text-weak, #4a4d4f); }
-	h3 { margin: var(--nys-space-150) 0 0; font: 700 15px/1.3 var(--nys-font-family-heading); }
+	h3 { margin: var(--nys-space-150) 0 0; font: 700 .9375rem/1.3 var(--nys-font-family-heading); }
 	.hint { margin: 0; font-size: var(--nys-font-size-sm, .875rem); color: var(--nys-color-text-weak, #4a4d4f); line-height: 1.45; }
 	.bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-	.bars li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 14px; }
+	.bars li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: .875rem; }
 	.bars li:has(.pick) { display: block; }
 	.pick { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; min-height: 36px; padding: 4px 6px;
 		box-sizing: border-box; border: 1px solid transparent; border-radius: 4px; background: none; font: inherit; color: inherit;
@@ -142,9 +146,9 @@
 	.pick:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 1px; }
 	.pick[aria-pressed='true'] { background: #e5eef5; border-color: var(--nys-color-theme); }
 	.applied { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-	.ap-h { font-size: 13px; font-weight: 700; }
+	.ap-h { font-size: .8125rem; font-weight: 700; }
 	.ap { min-height: 32px; padding: 0 10px; border: 1px solid var(--nys-color-theme); border-radius: 16px; background: #e5eef5;
-		color: var(--nys-color-theme-strong); font: 600 13px var(--nys-font-family-ui); cursor: pointer; }
+		color: var(--nys-color-theme-strong); font: 600 .8125rem var(--nys-font-family-ui); cursor: pointer; }
 	.ap.clear { background: var(--nys-color-theme); color: #fff; }
 	.ap:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
 	.lbl { overflow-wrap: anywhere; }
@@ -152,7 +156,9 @@
 	.bar { grid-column: 1 / -1; height: 6px; background: var(--nys-color-neutral-50, #ededed); border-radius: 3px; overflow: hidden; }
 	.bar i { display: block; height: 100%; background: var(--nys-color-theme); }
 	.none { color: var(--nys-color-text-weak); }
-	.hint a { color: var(--nys-color-link); }
+	.hint a, .back { color: var(--nys-color-link); }
+	.back { min-height: 32px; padding: 0 4px; border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer; }
+	.back:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 1px; }
 	.months { width: 100%; height: auto; }
 	.months rect { fill: var(--nys-color-theme); }
 	.months .hit { fill: transparent; }
@@ -161,5 +167,5 @@
 	.mbar:focus-visible .hit { stroke: var(--nys-color-focus, #004dd1); stroke-width: 1.5; }
 	.mbar.on rect:not(.hit) { fill: var(--nys-color-theme-strong); }
 	.mbar.on .hit { fill: #e5eef5; }
-	.months text { font: 10px var(--nys-font-family-ui); fill: var(--nys-color-text-weak, #4a4d4f); }
+	.months text { font: .625rem var(--nys-font-family-ui); fill: var(--nys-color-text-weak, #4a4d4f); }
 </style>

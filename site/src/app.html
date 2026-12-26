@@ -5,14 +5,14 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<!-- Prototype: keep it out of search engines until launch (as Crash Mapper). Remove on launch day. -->
 		<meta name="robots" content="noindex, nofollow" />
-		<meta name="description" content="NYPD moving-violation summonses issued to bicycles, e-bikes, e-scooters and mopeds, mapped over NYC DOT's bike routes. A BetaNYC prototype." />
+		<meta name="description" content="BikeStat: a prototype visualizing moving violations &amp; maybe other things. NYPD moving-violation summonses issued to bicycles, e-bikes, e-scooters and mopeds, mapped over NYC DOT's bike routes. By BetaNYC." />
 		<!-- Social preview card (link previews on social sites and chat apps). Crawlers don't run
 		     JavaScript, so the tags live here, not in <svelte:head>. Absolute URLs, as the sites require.
 		     Image source: design/social-card/ (2026-12-04). -->
 		<meta property="og:type" content="website" />
 		<meta property="og:site_name" content="BetaNYC" />
 		<meta property="og:title" content="BikeStat - a prototype visualizing moving violations &amp; maybe other things" />
-		<meta property="og:description" content="NYPD moving-violation summonses issued to bicycles, e-bikes, e-scooters and mopeds, 2018 to 2026, mapped over NYC DOT's bike routes. A BetaNYC prototype." />
+		<meta property="og:description" content="NYPD moving-violation summonses issued to bicycles, e-bikes, e-scooters and mopeds since 2018, mapped over NYC DOT's bike routes. A BetaNYC prototype." />
 		<meta property="og:url" content="https://bikestat.beta.nyc/" />
 		<meta property="og:image" content="https://bikestat.beta.nyc/img/social-card.png" />
 		<meta property="og:image:width" content="1200" />
@@ -20,7 +20,7 @@
 		<meta property="og:image:alt" content="BikeStat by BetaNYC: a 3D map of Midtown Manhattan with columns of NYPD bike and e-bike summonses standing on the bike routes." />
 		<meta name="twitter:card" content="summary_large_image" />
 		<meta name="twitter:title" content="BikeStat - a prototype visualizing moving violations &amp; maybe other things" />
-		<meta name="twitter:description" content="NYPD moving-violation summonses issued to bicycles, e-bikes, e-scooters and mopeds, 2018 to 2026, mapped over NYC DOT's bike routes." />
+		<meta name="twitter:description" content="NYPD moving-violation summonses issued to bicycles, e-bikes, e-scooters and mopeds since 2018, mapped over NYC DOT's bike routes." />
 		<meta name="twitter:image" content="https://bikestat.beta.nyc/img/social-card.png" />
 		<meta name="twitter:image:alt" content="BikeStat by BetaNYC: a 3D map of Midtown Manhattan with columns of NYPD bike and e-bike summonses standing on the bike routes." />
 		<link rel="icon" href="%sveltekit.assets%/img/betanyc-logo.svg" type="image/svg+xml" />
@@ -33,6 +33,8 @@
 		     it sends host + path only (never the ?query or the #, where the map view and filters live) and
 		     skips localhost. What it collects is on the About page (#visits). -->
 		<script defer src="%sveltekit.assets%/js/betanyc-count.js"></script>
+		<!-- the notes about the data, which both pages ask for first (data/files.js) -->
+		<link rel="preload" href="%sveltekit.assets%/data/meta.json" as="fetch" crossorigin="anonymous" />
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

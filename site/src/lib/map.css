@@ -1,0 +1,9 @@
+/* Cards: MapLibre makes them, so no component's own styles reach them. */
+.pop { max-height: min(46vh, 420px); overflow-y: auto; }
+.pop.ctx .link { background: #fbeaec; border-left: 3px solid #c8102e; padding: 4px 6px; }
+.maplibregl-popup-content { font-family: var(--nys-font-family-body); font-size: .8125rem; line-height: 1.4; }
+.pop h4 { margin: 0 0 4px; font-size: .875rem; }
+.pop h5 { margin: 8px 0 2px; font-size: .8125rem; }
+.pop ul { margin: 0; padding-left: 16px; }
+.pop p { margin: 4px 0; }
+.pop .muted { color: #4a4d4f; font-size: .75rem; }

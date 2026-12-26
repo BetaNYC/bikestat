@@ -69,7 +69,7 @@ jobs:
         run: |
           get() { curl -fsS --compressed --retry 3 --create-dirs -o "static/data/$1" "https://bikestat.beta.nyc/data/$1"; }
           get meta.json
-          get "summons/$(jq -r '.max_month[:4]' static/data/meta.json).parquet"
+          for y in $(jq -r '.max_month[:4]' static/data/meta.json) 2026; do get "summons/$y.parquet"; done # some tests open links to 2026
           get routes/current.geojson
           uv run ../pipeline/repack.py
       - name: Build the site
