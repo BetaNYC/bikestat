@@ -372,6 +372,46 @@ class YearGapTest(unittest.TestCase):
         self.city(hist, [])  # the City's mistake: our copy stays
         self.assertEqual(self.built(), ({2025: 30, 2026: 23, 2027: 12}, ["2025", "2026"]))
 
+    def new_year(self, *months):
+        """December 2026: Historic has 2025, Year to Date has these months of 2026."""
+        self.city("bme5-7ty4", self.of(2025, 24))
+        self.city("57p3-pdcj", [(f"2026-{m}", f"2026-{m:02d}-05") for m in months])
+        return build.build_summons(self.con)
+
+    def facts(self):
+        """The years, the last month and the empty months; and each summons is in one year file, once."""
+        meta = build.build_summons(self.con)
+        keys = [line.split(",")[0] for f in (build.SITE / "summons").glob("*.csv") for line in f.read_text().splitlines()[1:]]
+        self.assertEqual((len(keys), len(set(keys))), (meta["rows"], meta["rows"]))
+        self.assertEqual(sorted(f.name for f in (build.SITE / "packed").glob("summons-*")), [f"summons-{y}.bin" for y in meta["years"]])
+        return {int(y): sum(n.values()) for y, n in meta["counts"].items()}, meta["max_month"], meta["gaps"]
+
+    def test_new_year_a_nothing_new_is_posted(self):
+        before = self.new_year(*range(1, 10))
+        for ds, stamp in (("bme5-7ty4", 1), ("57p3-pdcj", 2)):  # a Monday in January: the City only says "not changed"
+            meta = {**meta_with(*SUMMONS_COLS, id=ds, name=fetch_summons.DATASETS[ds]), "rowsUpdatedAt": stamp}
+            fetch_summons.fetch(soda.Portal(None, run=FakeCurl([(200, json.dumps(meta).encode(), self.HEAD)])), ds)
+        self.assertEqual(build.build_summons(self.con), before)
+        self.assertEqual(self.facts(), ({2025: 24, 2026: 9}, "2026-09", []))
+
+    def test_new_year_b_year_to_date_starts_over_and_historic_has_no_2026(self):
+        self.new_year(*range(1, 13))
+        self.city("57p3-pdcj", [("new", "2027-01-20")])
+        self.assertEqual(self.facts(), ({2025: 24, 2026: 12, 2027: 1}, "2027-01", []))
+
+    def test_new_year_b_and_the_end_of_2026_was_never_posted(self):
+        self.new_year(*range(1, 10))
+        self.city("57p3-pdcj", [("new", "2027-01-20")])
+        self.assertEqual(self.facts(), ({2025: 24, 2026: 9, 2027: 1}, "2027-01", ["2026-10", "2026-11", "2026-12"]))
+
+    def test_new_year_c_historic_has_2026(self):
+        self.new_year(*range(1, 10))
+        self.city("57p3-pdcj", [("new", "2027-01-20")])
+        self.built()
+        self.city("bme5-7ty4", self.of(2025, 24) + self.of(2026, 12))
+        self.assertEqual(self.facts(), ({2025: 24, 2026: 12, 2027: 1}, "2027-01", []))
+        self.assertFalse((build.RAW / fetch_summons.KEPT / "2026").exists(), "our copy is not needed any more")
+
     def test_a_year_is_never_a_mix_of_old_and_new(self):
         ytd, hist, of = "57p3-pdcj", "bme5-7ty4", self.of
         self.city(hist, of(2025, 2))
