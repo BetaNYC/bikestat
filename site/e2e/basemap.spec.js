@@ -9,7 +9,7 @@ test.beforeEach(async ({ page, isMobile }) => {
 	await emptyBasemap(page);
 	await page.route('https://tiles.openfreemap.org/**', (route) => (route.request().url() === FALLBACK_STYLE_URL ? route.fulfill({ json: backup }) : route.fulfill({ body: '' })));
 });
-const layers = (page) => page.evaluate(() => window.__bikestat_map.getStyle().layers.map((l) => l.id));
+const layers = (page) => page.evaluate(() => (window.__bikestat_map.getStyle()?.layers ?? []).map((l) => l.id));
 const drawn = (page, layer) => page.evaluate((id) => window.__bikestat_map.queryRenderedFeatures({ layers: [id] }).length, layer);
 
 test('it does not answer at the start: the backup, and it says so', async ({ page }) => {
