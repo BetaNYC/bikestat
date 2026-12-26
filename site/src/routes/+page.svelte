@@ -290,7 +290,7 @@
 						onclear={clearChip} />{:else}<p>{status}</p>{/if}
 					<hr />
 					<!-- The long sources note moved to the About page (Noel, 2026-12-04). -->
-					<p class="src"><a href={`${ABOUT}#sources`} data-sveltekit-reload onclick={saveView}>Sources and what BetaNYC changed</a></p>
+					<p class="src"><a href={`${ABOUT}#sources`} data-sveltekit-reload onclick={saveView}>Sources</a> · <a href={`${ABOUT}changes/`} data-sveltekit-reload onclick={saveView}>What BetaNYC changed</a></p>
 				{:else if !problems.list.length}
 					<p>Loading…</p>
 				{/if}

@@ -74,6 +74,7 @@ jobs:
           touch build/.nojekyll
           test -s build/index.html
           test -s build/about/index.html
+          test -s build/about/changes/index.html
           python3 ../scripts/check_data.py build/data
           echo "Data through $(jq -r .max_date build/data/meta.json), $(jq -r .rows build/data/meta.json) summonses." >> "$GITHUB_STEP_SUMMARY"
 

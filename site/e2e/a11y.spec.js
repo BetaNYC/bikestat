@@ -28,10 +28,38 @@ test('axe: map, panel open and hidden', async ({ page, isMobile }) => {
 	await expectNoViolations(page);
 });
 
-test('axe: About the data', async ({ page }) => {
-	await page.goto('/about/');
-	await expect(page.locator('#sources')).toBeVisible();
+for (const [path, last] of [['/about/', '#code'], ['/about/changes/', '#lines']]) test(`axe, and the contents: ${path} (#51)`, async ({ page }) => {
+	await page.goto(path);
+	await expect(page.locator(last)).toBeVisible();
 	await expectNoViolations(page);
+	const links = page.getByRole('navigation', { name: 'On this page' }).getByRole('link');
+	// every heading is in the contents, in the same order, and each link stops with its heading below the bar
+	const ids = await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')).filter((h) => h.startsWith('#')).map((h) => h.slice(1)));
+	expect(await page.locator('.text h2').evaluateAll((all) => all.map((h) => h.id))).toEqual(ids.filter((id) => id !== 'dates')); // that one is under Sources
+	for (const id of ids) {
+		await page.locator(`.toc a[href="#${id}"]`).click();
+		await expect(page.locator(`#${id}`)).toBeInViewport();
+		await expect.poll(() => page.locator(`#${id}`).evaluate((el) => el.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0);
+	}
+	expect(await page.evaluate(() => document.querySelectorAll('[id]').length - new Set([...document.querySelectorAll('[id]')].map((e) => e.id)).size)).toBe(0);
+	await page.setViewportSize({ width: 320, height: 568 });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('What BetaNYC changed is a page under About, and old links to the About page still land (#51)', async ({ page }) => {
+	for (const id of ['sources', 'issuing-command', 'changed', 'dates', 'visits']) {
+		await page.goto('about:blank');
+		await page.goto(`/about/#${id}`);
+		await expect(page.locator(`#${id}`)).toBeInViewport();
+	}
+	await page.goto('/about/#changed');
+	await page.locator('#changed a').click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What BetaNYC changed');
+	await expect(page.locator('.changes')).toContainText('Left out the license plate number and plate state');
+	const about = page.locator('.top nav').getByRole('link', { name: 'About' });
+	await expect(about).toHaveAttribute('aria-current', 'true');
+	await about.click(); // from the page under it, the tab goes up
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('About BikeStat');
 });
 
 test('the map credit is not covered by the map tip', async ({ page }) => {
@@ -222,7 +250,7 @@ test('keyboard: closing a map card leaves focus on the map', async ({ page, isMo
 	await expect(page.locator('.maplibregl-canvas')).toBeFocused();
 });
 
-test('About the data: fits a 320 px screen, and the header never hides a heading or what has focus', async ({ page, browserName }) => {
+test('About BikeStat: fits a 320 px screen, and the header never hides a heading or what has focus', async ({ page, browserName }) => {
 	await page.goto('/about/#sources');
 	await expect(page.locator('#sources')).toBeInViewport();
 	const under = (locator) => locator.evaluate((el) => el.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom);

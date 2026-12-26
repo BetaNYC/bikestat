@@ -1,9 +1,9 @@
 <script>
 	// The blue bar on top of both pages, the same as on BetaNYC's other maps (#49): the site's name, and its pages as tabs.
 	import { asset, resolve } from '$app/paths';
-	/** @type {{ page: 'map' | 'about', map?: string, onabout?: () => void }} map: where the Map tab goes. onabout: About was pressed */
+	/** @type {{ page: 'map' | 'about' | 'under', map?: string, onabout?: () => void }} map: where the Map tab goes. onabout: About was pressed. 'under': a page under About */
 	let { page, map = resolve('/'), onabout } = $props();
-	const at = (k) => (page === k ? 'page' : undefined);
+	const at = (k) => (page === k ? 'page' : page === 'under' && k === 'about' ? 'true' : undefined);
 	/** The tab of the page you are on does nothing: following it would open the map without its filters. */
 	const stay = (e, k) => { if (page === k) e.preventDefault(); };
 </script>

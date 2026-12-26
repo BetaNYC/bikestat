@@ -25,7 +25,7 @@ test('2: About, and back to the same view', async ({ page }) => {
 	const link = page.url();
 	for (const back of ['Back to the map', 'Map']) {
 		await page.getByRole('link', { name: 'About', exact: true }).click();
-		await expect(page.getByRole('heading', { name: 'About the data' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'About BikeStat' })).toBeVisible();
 		await page.getByRole('link', { name: back, exact: true }).click();
 		await expect(page).toHaveURL(link);
 	}
@@ -171,7 +171,7 @@ test('36: the visit counter is there, and sends nothing from here', async ({ pag
 });
 
 test('44: the preview card and the noindex tag. 45: BetaNYC’s blue and fonts', async ({ page }) => {
-	for (const path of ['/', '/about/']) {
+	for (const path of ['/', '/about/', '/about/changes/']) {
 		const html = await (await page.request.get(path)).text();
 		for (const tag of ['name="robots" content="noindex, nofollow"', 'property="og:title"', 'property="og:description"', 'property="og:image" content="https://bikestat.beta.nyc/img/social-card.png"', 'name="twitter:card" content="summary_large_image"']) expect(html, path).toContain(tag);
 	}

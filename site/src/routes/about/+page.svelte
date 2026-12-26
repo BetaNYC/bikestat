@@ -1,50 +1,20 @@
 <script>
-	// "About the data" as its own page (Noel, 2026-12-04). The map keeps its view in the URL hash and
-	// saves it when "About" is pressed, so the Map tab and "Back to the map" return to the same view.
-	import { onMount } from 'svelte';
-	import { asset, resolve } from '$app/paths';
+	// "About the data" as its own page (Noel, 2026-12-04), with its contents and a glossary (#51).
+	import { resolve } from '$app/paths';
 	import About from '#lib/ui/About.svelte';
-	import TopBar from '#lib/ui/TopBar.svelte';
-	import { MAP_HASH_KEY } from '#lib/state.js';
-
-	let meta = $state(/** @type {any} */ (null));
-	let failed = $state('');
-	let back = $state(resolve('/'));
-
-	onMount(async () => {
-		try { const h = sessionStorage.getItem(MAP_HASH_KEY); if (h?.startsWith('#/')) back = `${resolve('/')}${h}`; } catch { /* plain link */ }
-		try {
-			const res = await fetch(asset('/data/meta.json'));
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			meta = await res.json();
-			// a link to a section (#sources) can only scroll once the page is drawn
-			if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
-		} catch (e) { failed = `The data notes could not load (${/** @type {Error} */ (e).message}). Try reloading the page.`; }
-	});
+	import AboutShell from '#lib/ui/AboutShell.svelte';
+	const TOC = [['reading', 'How to read the map'], ['glossary', 'Glossary'], ['deaths', 'Cyclist deaths and ghost bikes'], ['stations', 'NYPD station houses'],
+		['sources', 'Sources'], ['dates', 'How current the data is'], [resolve('/about/changes/'), 'What BetaNYC changed (its own page)'],
+		['visits', 'What we count about visits'], ['ai', 'How we used AI tools'], ['inspiration', 'Inspiration'], ['code', 'Code and licenses']];
 </script>
 
-<svelte:head><title>About the data - BikeStat</title></svelte:head>
-
-<div class="page">
-	<div class="bar"><TopBar page="about" map={back} /></div>
-	<main>
-		<h1>About the data</h1>
-		{#if meta}<About {meta} />{:else if failed}<p role="alert">{failed}</p>{:else}<p>Loading…</p>{/if}
-		<p class="end"><a class="back" href={back} data-sveltekit-reload><span aria-hidden="true">←</span> Back to the map</a></p>
-	</main>
-</div>
-
-<style>
-	/* what gets focus or a #link stops below the header that stays at the top */
-	:global(html) { scroll-padding-top: 4.5rem; }
-	.page { min-height: 100%; background: #fff; }
-	.bar { position: sticky; top: 0; z-index: 2; }
-	.back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--nys-color-theme);
-		border-radius: var(--nys-radius-md, 4px); background: #fff; color: var(--nys-color-theme-strong); font: 600 .9375rem var(--nys-font-family-ui);
-		text-decoration: none; white-space: nowrap; }
-	.back:hover { background: var(--nys-color-theme-weaker); }
-	main { max-width: 760px; margin: 0 auto; padding: 8px calc(16px + var(--r)) 40px 16px; }
-	h1 { font: 700 1.75rem/1.2 var(--nys-font-family-heading); margin: 1.25rem 0 .5rem; color: var(--nys-color-theme-strong); }
-	.end { margin-top: 2rem; }
-	@media (max-width: 767px) { :global(html) { scroll-padding-top: 6.5rem; } } /* the bar has two rows there */
-</style>
+<AboutShell title="About BikeStat" toc={TOC}>
+	{#snippet intro()}
+		<p>BikeStat maps the moving-violation summonses (B summonses) that the New York City Police Department (NYPD) issued
+			to bicycles, e-bikes, e-scooters and mopeds, over the City's bike route network. It is a BetaNYC prototype.</p>
+		<p><strong>A summons is an enforcement record.</strong> It shows where and when a summons was written. It is not a
+			record of a crash, an injury or a danger, and a count of summonses says as much about where enforcement happens
+			as about what people do.</p>
+	{/snippet}
+	{#snippet children(meta)}<About {meta} />{/snippet}
+</AboutShell>

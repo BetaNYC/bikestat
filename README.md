@@ -21,7 +21,7 @@ City's bike route network.
 - **Data current as of:** summonses 2018-01-01 to 2026-09-30 (NYPD's year-to-date dataset last
   updated 2026-11-05, the historic dataset 2026-04-28); bike routes last updated 2026-07-24;
   district lines NYC Planning release 26c. The published site rebuilds every Monday and shows its
-  own dates under "About the data."
+  own dates on the About page.
 
 A summons is an enforcement record. It shows where and when a summons was written. It is not a
 record of a crash, an injury or a danger, and a count of summonses says as much about where
@@ -61,10 +61,10 @@ enforcement happens as about what people do.
   and adds `neighborhood_label` ("Name (Borough)") next to it.
 - The view is kept in the URL, so a link opens the same filters. A link with a place and zoom opens there, also
   when it has an area; a link with only an area flies to it.
-- **About** in the bar opens "About the data", its own page, `/about/`. The **Map** tab there goes back to the
-  same view. It holds the sources, what BetaNYC changed, the data dates, the context layer's
-  method, what an issuing command is, and how AI tools were used. The panel keeps one line,
-  "Sources and what BetaNYC changed", linking there.
+- **About** in the bar opens "About BikeStat", its own page, `/about/`. The **Map** tab there goes back to the
+  same view. It has a table of contents, how to read the map, a glossary, the extra layers, the sources, the data
+  dates and how AI tools were used. "What BetaNYC changed" is a page under it, `/about/changes/`, by dataset (#51).
+  The panel keeps one line linking to both. A change to the data goes on that page and in this file.
 - **Context layer, "Cyclist deaths and ghost bikes"** (one switch, off by default, kept in the
   link as `ctx=1`): crashes in which NYPD recorded a cyclist killed, and ghost bikes from
   OpenStreetMap. The layer ignores every filter (dates, vehicle types, codes and areas): it always
@@ -168,7 +168,7 @@ ESCOOTER row in 2019) and no MOPED or DBIKE rows before 2025, so compare years w
 
 Data current as of 2026-12-04: crashes 2012-07-13 to 2026-11-24 (h9gi-nx95 last updated
 2026-12-04); ghost bikes as of OpenStreetMap's 2026-12-04T19:58:51Z state. The site shows its own
-dates in "About the data."
+dates on the About page.
 
 - **Cyclist deaths.** Crashes with `number_of_cyclist_killed` above 0: 273 crashes, 274 cyclists
   killed. By year, 2012 to 2026: 6, 11, 20, 15, 18, 26, 10, 31, 29, 19, 19, 31, 22, 10, 6 (2026
@@ -364,7 +364,7 @@ NYPD updates the summons data quarterly. The data is built again every Monday
 (`.github/workflows/data.yml`), and a run picks up new data on its own. After NYPD posts an update:
 
 1. Check the run in the Actions tab: its summary line gives the newest date and the row count.
-2. Open the site and check the newest month, the totals by vehicle type, and "About the data."
+2. Open the site and check the newest month, the totals by vehicle type, and the About page.
 3. If NYPD added or renamed a column, `fetch_summons.py` stops and says which; read the data
    dictionary before changing the script.
 4. When a new year starts, the historic dataset (`bme5-7ty4`) takes the old year's rows. The build
