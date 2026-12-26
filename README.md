@@ -324,7 +324,7 @@ node scripts/same_site.mjs OLD NEW   # two builds side by side: 33 links, every 
 ```
 
 `npm run test:a11y` opens the built site in a browser and runs [axe](https://github.com/dequelabs/axe-core)
-(WCAG 2.0, 2.1 and 2.2, A and AA) on the map, with the panel open and hidden, and on the About
+(WCAG 2.0, 2.1 and 2.2, A and AA) on the map at seven window sizes, with the panel open and hidden, and on the About
 page, at 1440x900 and 390x844. It also checks what axe cannot see: the map tip does not cover the map
 credit; every keyboard stop on the map page shows where focus is; focus stays close by when a panel, chip,
 bar or card goes away; Tab never reaches what the phone panel covers; the skip link keeps the filters; a new
@@ -343,8 +343,12 @@ Where things are in `site/src/lib/`:
 | `data/` | Loads the files and counts in memory. No drawing |
 | `state.js` | Reads and writes the link |
 | `layers/` | One module per map layer: `area`, `routes`, `summonses`, `context`, `stations`. Each has `add`, `update`, `remove`, and `tap` where a tap opens a card |
+| `drawing.js` | Draws the filter on the map: gets what each layer needs and says what did not load. It brings the map's code, so the page loads it after the total |
 | `map.js`, `basemap.js` | The map, its buttons, the order of the layers, the street map under it |
+| `ui/` | The panels and controls: filters, totals, legend, tips, summary, problems, About |
 | `filters.js`, `labels.js`, `chips.js`, `grid.js`, `palettes.js`, `context.js`, `stations.js`, `drill.js` | The rules: what counts, what things are called, sizes and colors, what the cards say |
+
+`routes/+page.svelte` only wires these together.
 
 ## Quarterly refresh
 
