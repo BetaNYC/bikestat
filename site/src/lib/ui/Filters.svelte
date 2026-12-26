@@ -1,10 +1,10 @@
 <script>
 	// The filter panel. Boundary picking follows Crash Mapper's "Filter by Boundary" (Filters.svelte):
 	// choose a type, then click an area on the map or choose it from the list.
-	import { CATEGORIES, codeMenu } from './filters.js';
-	import { categoryLabel, codeLabel, GEO_LABEL, MONTH_NAMES, matchesArea } from './labels.js';
-	import { LAYER_LABEL, LAYER_SCOPE } from './context.js';
-	import * as SH from './stations.js';
+	import { CATEGORIES, codeMenu } from '../filters.js';
+	import { categoryLabel, codeLabel, GEO_LABEL, MONTH_NAMES, matchesArea } from '../labels.js';
+	import { LAYER_LABEL, LAYER_SCOPE } from '../context.js';
+	import * as SH from '../stations.js';
 
 	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[], onlayer: () => void, onstations: () => void,
 	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void, saving?: string }} saving: what the download button says while the file is made */

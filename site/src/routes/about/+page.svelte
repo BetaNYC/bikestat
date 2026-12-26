@@ -5,7 +5,7 @@
 	// map page sets itself up once, on load.
 	import { onMount } from 'svelte';
 	import { asset, resolve } from '$app/paths';
-	import About from '#lib/About.svelte';
+	import About from '#lib/ui/About.svelte';
 	import { MAP_HASH_KEY } from '#lib/state.js';
 
 	const LOGO = asset('/img/betanyc-logo.svg');

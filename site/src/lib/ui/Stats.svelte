@@ -3,9 +3,9 @@
 	// and the commands that issued them. Counts only; no rates and no reading of what they mean.
 	// A vehicle type, code, year or month is a button that sets the filter to it (drill.js); a second
 	// click puts back what was there. The Applied chips show what is set.
-	import { categoryLabel, codeLabel, CATEGORY, fmt, monthSpan, MONTH_NAMES } from './labels.js';
-	import { codeKey } from './filters.js';
-	import { onlyVehicle, yearRange } from './drill.js';
+	import { categoryLabel, codeLabel, CATEGORY, fmt, monthSpan, MONTH_NAMES } from '../labels.js';
+	import { codeKey } from '../filters.js';
+	import { onlyVehicle, yearRange } from '../drill.js';
 
 	/** @type {{ s: any, loading: string, f: any, meta: any, place: string, chips: { key: string, label: string }[],
 	 *   onveh: (k: string) => void, oncode: (key: string) => void, onyear: (y: number) => void,

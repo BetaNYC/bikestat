@@ -3,7 +3,7 @@
 	// own page, /about/ (routes/about/+page.svelte); it was a dialog until Noel asked for a page
 	// (2026-12-04). Section ids are link targets from the map's panel: #issuing-command, #sources.
 	import { asset } from '$app/paths';
-	import { fmt } from './labels.js';
+	import { fmt } from '../labels.js';
 
 	/** @type {{ meta: any }} */
 	let { meta } = $props();

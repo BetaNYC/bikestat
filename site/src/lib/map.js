@@ -1,6 +1,7 @@
 // The map itself: the street map under it, the buttons on it, and the order of the layers.
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import './map.css';
 // MapLibre 6 runs its worker as a separate module (same fix as Crash Mapper and SLAM v2).
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { FALLBACK_STYLE_URL, basemapSwitcher, carryOverlays } from './basemap.js';
