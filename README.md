@@ -365,6 +365,12 @@ The saved data is in this repository's release named `data`, which does not expi
 kept. So a change to a page goes live without asking the City for anything, also when its servers are down. If
 a data run fails, the site stays as it is.
 
+Nothing is saved, and the run fails, when a year is missing or has lost more than a tenth of its summonses since the
+last copy (`scripts/check_data.py`), or when a file has a plate column (`scripts/no_plates.sh`). If NYPD really did
+take that many back, run "Build the data" by hand with "Save it even if...". Only `main` saves and publishes data.
+Once a year NYPD takes the finished year out of its year-to-date file, months before it is in the historic one: our
+last copy fills that gap (`pipeline/fetch_summons.py`), and the About page says so.
+
 **To change the data code** (`pipeline/`): after the merge, run "Build the data" by hand, or wait for Monday. A
 push alone only packs the saved data again (`pipeline/repack.py`).
 
