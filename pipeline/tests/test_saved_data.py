@@ -56,7 +56,7 @@ def make_data(folder, years=YEARS):
     for d in ("packed", "summons"):
         (folder / d).mkdir(parents=True, exist_ok=True)
     for y in years:
-        for name in (f"packed/summons-{y}.bin", f"summons/{y}.csv", f"summons/{y}.parquet"):
+        for name in (f"packed/summons-{y}.bin", f"summons/{y}.csv", f"summons/{y}.parquet", f"summons/{y}.bin"):
             (folder / name).write_text("evnt_key\n")
     (folder / "meta.json").write_text(json.dumps({"counts": {str(y): {"BIKE": n} for y, n in years.items()}}))
 
@@ -167,10 +167,11 @@ class SavedDataTest(WithGitHub):
         self.assertEqual(self.run_script("saved_data.sh", "save", "site-data", self.dir / "new").returncode, 0)
 
     def test_a_year_without_its_files_is_not_whole(self):
-        (self.src / "packed/summons-2020.bin").write_text("")
-        r = self.run_script("check_data.py", self.src)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("packed/summons-2020.bin", r.stderr)
+        for name in ("packed/summons-2020.bin", "summons/2021.bin"):
+            (self.src / name).write_text("")
+            r = self.run_script("check_data.py", self.src)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(name, r.stderr)
 
     def test_one_measure_of_far_fewer(self):
         """The pipeline swaps in our own copy of a year at the same point as this check would stop it."""
