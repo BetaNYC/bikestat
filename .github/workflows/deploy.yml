@@ -1,39 +1,20 @@
-# BikeStat prototype: rebuild the data from NYC Open Data and publish the site to GitHub Pages.
-# Runs on every push to main, by hand (Actions tab > Run workflow), and every Monday.
-# Adapted from Crash Mapper's deploy.yml (BetaNYC/crash-mapper-nyc). The data is built here and
-# published with the site, never committed.
+# Builds the site and publishes it to GitHub Pages: on every push to main, by hand (Actions tab > Run workflow),
+# and when "Build the data" has new data. It asks no City server: the data is the last good copy, saved in the
+# release named "data" (data.yml).
 #
-# Be quiet with the City's servers: the raw pulls (data/raw) are cached between runs, and each
-# fetch script first reads the dataset's metadata and skips the download when rowsUpdatedAt has
-# not changed. NYPD updates the summons data quarterly, so most runs make three metadata
-# requests and rebuild from the cache. The crash data (h9gi-nx95) updates daily, so its few
-# hundred rows are usually downloaded; the ghost bikes are one Overpass query a quarter.
-# District lines are committed (data/reference) and are not fetched here.
+# Prototype: published with a noindex tag (site/src/app.html). Anyone with the link can open it.
 #
-# Prototype: published at the plain github.io address with a noindex tag (site/src/app.html).
-# Anyone with the link can open it. Needs the repository secret SOCRATA_APP_TOKEN (optional:
-# without it the fetches run unauthenticated, at a lower rate limit).
+# put-back.yml turns this workflow off by its file name. This one and put-back.yml are the only two that publish.
 name: Build and deploy
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      refresh_osm:
-        description: "Ask OpenStreetMap (Overpass) for the ghost bikes now, even if the copy is under 90 days old"
-        type: boolean
-        default: false
-      refresh_station_houses:
-        description: "Read NYPD's precincts page and geocode the station houses now, even if the copy is under 90 days old"
-        type: boolean
-        default: false
-  schedule:
-    # Mondays 12:23 UTC: 7:23 AM in New York in winter, 8:23 AM in summer.
-    - cron: "23 12 * * 1"
 
 permissions:
   contents: read
+  actions: write # to start data.yml the first time, and to ask whether this workflow is still on
   pages: write
   id-token: write
 
@@ -41,97 +22,80 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
+    outputs:
+      ready: ${{ steps.data.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: astral-sh/setup-uv@v6
+      # The first time there is no saved data. Build it now; that run starts this one again when it is done.
+      - name: Get the data saved last
+        id: data
+        run: |
+          code=0
+          scripts/saved_data.sh get site-data site/static/data || code=$?
+          if [ $code -eq 3 ]; then
+            gh workflow run data.yml --ref "$GITHUB_REF_NAME"
+            echo "No saved data yet, so nothing was published. Build the data is running, and starts this again." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test $code -eq 0
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - if: steps.data.outputs.ready
+        uses: astral-sh/setup-uv@v6
+
+      - if: steps.data.outputs.ready
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: site/package-lock.json
 
-      # The last raw pull. Each save gets a new key (a cache can't be overwritten); the restore
-      # key is a prefix, so the newest save comes back.
-      - name: Restore raw pulls
-        uses: actions/cache/restore@v4
-        with:
-          path: data/raw
-          key: raw-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: raw-
-
-      - name: Fetch bike routes and summonses (skips what has not changed)
-        env:
-          SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
-        run: |
-          uv run pipeline/fetch_routes.py
-          uv run pipeline/fetch_summons.py
-          uv run pipeline/fetch_crashes.py
-
-      # Context layer (#5). Ghost bikes are downloaded once a quarter (Noel, 2026-12-04): a cached
-      # copy under 90 days old is used as is, so most runs make no Overpass request. A manual run
-      # with refresh_osm asks now. One request at most; any failure stops the run, so an empty
-      # ghost-bike layer is never published.
-      - name: Ghost bikes from OpenStreetMap (Overpass, quarterly)
-        env:
-          REFRESH_OSM: ${{ inputs.refresh_osm && '--force' || '' }}
-        run: uv run pipeline/fetch_ghost_bikes.py $REFRESH_OSM
-
-      # NYPD station houses (#8). Once a quarter (or with refresh_station_houses): one request to
-      # NYPD's precincts page on nyc.gov, then the addresses are placed with NYC Planning's PAD
-      # file (about 709 MB, downloaded and deleted in the same step). If nyc.gov refuses the
-      # request, the run keeps the last copy (or the committed one in data/reference) and says so.
-      - name: NYPD station houses (nyc.gov and PAD, quarterly)
-        env:
-          REFRESH_SH: ${{ inputs.refresh_station_houses && '--force' || '' }}
-        run: uv run pipeline/fetch_station_houses.py $REFRESH_SH
-
-      - name: Save raw pulls for the next run
-        uses: actions/cache/save@v4
-        with:
-          path: data/raw
-          key: raw-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Build data
-        run: |
-          uv run pipeline/build.py
-          echo "Data through $(jq -r .max_date site/static/data/meta.json), $(jq -r .rows site/static/data/meta.json) summonses." >> "$GITHUB_STEP_SUMMARY"
-          echo "Context: $(jq -r .context.cyclist_deaths.crashes site/static/data/meta.json) crashes with a cyclist killed, $(jq -r .context.ghost_bikes.ghost_bikes site/static/data/meta.json) ghost bikes, $(jq -r .context.links.links site/static/data/meta.json) linked." >> "$GITHUB_STEP_SUMMARY"
-          echo "Station houses: $(jq -r .station_houses.placed site/static/data/meta.json) placed, checked $(jq -r .station_houses.checked site/static/data/meta.json). $(jq -r '.station_houses.fallback // ""' site/static/data/meta.json)" >> "$GITHUB_STEP_SUMMARY"
-          echo "Planning releases: PAD $(jq -r .station_houses.pad_version site/static/data/meta.json), district lines $(jq -r .station_houses.district_release site/static/data/meta.json)." >> "$GITHUB_STEP_SUMMARY"
-          if [ "$(jq -r .station_houses.same_release site/static/data/meta.json)" != "true" ]; then echo "::warning::Station houses were placed with a different PAD release than the district lines (#10)"; fi
+      # The code may read the packed files in a newer way than the saved data was written.
+      - name: Pack the data for this code
+        if: steps.data.outputs.ready
+        run: uv run pipeline/repack.py
 
       - name: Build site
+        if: steps.data.outputs.ready
         working-directory: site
         # Served from the root of the custom domain bikestat.beta.nyc, so no BASE_PATH.
         run: |
           npm ci
           npm run build
           touch build/.nojekyll
+          test -s build/index.html
+          test -s build/about/index.html
+          test -s "build/data/packed/summons-$(jq -r '.max_month[:4]' build/data/meta.json).bin"
+          echo "Data through $(jq -r .max_date build/data/meta.json), $(jq -r .rows build/data/meta.json) summonses." >> "$GITHUB_STEP_SUMMARY"
 
-      # Last guard before publishing: no plate columns in any published file.
       - name: No plate columns in the published data
-        run: |
-          if grep -rl -e reg_plate_num -e reg_state_cd site/build/data; then
-            echo "plate column found in site/build/data" >&2
-            exit 1
-          fi
+        if: steps.data.outputs.ready
+        run: scripts/no_plates.sh site/build/data
 
-      - uses: actions/upload-pages-artifact@v3
+      - if: steps.data.outputs.ready
+        uses: actions/upload-pages-artifact@v3
         with:
           path: site/build
 
   deploy:
     needs: build
+    if: needs.build.outputs.ready
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # A run that was waiting when somebody put a saved version back must not publish over it.
+      - name: Is this workflow still on?
+        run: test "$(gh api "repos/$GH_REPO/actions/workflows/deploy.yml" --jq .state)" = active
       - id: deployment
         uses: actions/deploy-pages@v4

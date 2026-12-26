@@ -337,8 +337,8 @@ The small modules that BetaNYC's maps share are in [`map-core/`](map-core/README
 
 ## Quarterly refresh
 
-NYPD updates the summons data quarterly. The site rebuilds itself every Monday
-(`.github/workflows/deploy.yml`), and a run picks up new data on its own. After NYPD posts an update:
+NYPD updates the summons data quarterly. The data is built again every Monday
+(`.github/workflows/data.yml`), and a run picks up new data on its own. After NYPD posts an update:
 
 1. Check the run in the Actions tab: its summary line gives the newest date and the row count.
 2. Open the site and check the newest month, the totals by vehicle type, and "About the data."
@@ -351,9 +351,28 @@ NYPD updates the summons data quarterly. The site rebuilds itself every Monday
 
 ## Deploy
 
-GitHub Pages, published from Actions at the plain `github.io` address under `/bikestat`, with
-`<meta name="robots" content="noindex">`. Anyone with the link can open it. Add the repository
-secret `SOCRATA_APP_TOKEN` for the City's higher rate limit. Built data is never committed.
+GitHub Pages, published from Actions at <https://bikestat.beta.nyc>, with
+`<meta name="robots" content="noindex">`. Anyone with the link can open it. Three workflows:
+
+| Workflow | When | What |
+|---|---|---|
+| Build the data (`data.yml`) | Mondays, or by hand | Asks the City, builds the data, saves it, then starts the next one |
+| Build and deploy (`deploy.yml`) | Every push to `main`, or by hand | Builds the site with the data saved last, and publishes it |
+| Put back a saved version (`put-back.yml`) | By hand | The undo button: a whole old site, data included |
+
+The saved data is in this repository's release named `data`, which does not expire. The newest five copies are
+kept. So a change to a page goes live without asking the City for anything, also when its servers are down. If
+a data run fails, the site stays as it is.
+
+**To change the data code** (`pipeline/`): after the merge, run "Build the data" by hand, or wait for Monday. A
+push alone only packs the saved data again (`pipeline/repack.py`).
+
+**To undo a release:** Actions tab > "Put back a saved version" > Run workflow > type the version, such as
+`release-1.1`. It turns "Build and deploy" off, so nothing replaces the old site. To go on: fix the code, then
+Actions tab > "Build and deploy" > Enable workflow > Run workflow. How to save a version is at the top of
+`put-back.yml`.
+
+Add the repository secret `SOCRATA_APP_TOKEN` for the City's higher rate limit. Built data is never committed.
 
 Link previews use `site/static/img/social-card.png` (1200×630), named in the Open Graph and
 `twitter:` tags in `site/src/app.html`. Its source is `design/social-card/`: `index.html` lays out

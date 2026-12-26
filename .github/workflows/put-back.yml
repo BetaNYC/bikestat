@@ -1,9 +1,10 @@
 # Put a saved version of the whole site back, data included, in about two minutes.
-# Actions tab > "Put back a saved version" > Run workflow > type the version (release-1.0).
+# Actions tab > "Put back a saved version" > Run workflow > type the version (release-1.1).
 #
-# It first turns OFF the build workflow, so the next push or scheduled run cannot replace the old site.
-# While it is off, the data does not refresh. To go back to normal updates (after fixing or
-# reverting the code): Actions tab > the build workflow > Enable workflow, then Run workflow.
+# It first turns OFF "Build and deploy" (deploy.yml, the only other workflow that publishes) and stops any run of
+# it that is waiting or half done, so nothing can replace the old site. While it is off, the site does not change;
+# "Build the data" still saves new data every Monday, for later. To go back to normal updates (after fixing or
+# reverting the code): Actions tab > Build and deploy > Enable workflow, then Run workflow.
 #
 # To save the version that is live now, before a big change (the file lives a day or more):
 #   gh run download <run id of the last good deploy> -n github-pages
@@ -17,7 +18,7 @@ on:
       version:
         description: "Saved version (a release with a site.tar.gz file)"
         required: true
-        default: release-1.0
+        default: release-1.1
 
 permissions:
   contents: read
@@ -25,8 +26,9 @@ permissions:
   pages: write
   id-token: write
 
+# Its own line, not deploy.yml's: a push must never push this out of the queue.
 concurrency:
-  group: pages
+  group: put-back
   cancel-in-progress: false
 
 jobs:
@@ -47,8 +49,18 @@ jobs:
           mkdir saved
           tar xzf site.tar.gz -C saved
           test -f saved/index.html
-      - name: Turn off the build workflow
-        run: gh workflow disable deploy.yml
+      - name: Turn off the build workflow, and stop its runs
+        run: |
+          gh workflow disable deploy.yml
+          runs() { gh api "repos/$GH_REPO/actions/workflows/deploy.yml/runs?per_page=20" --jq '.workflow_runs[] | select(.status != "completed") | .id'; }
+          for _ in $(seq 30); do
+            left=$(runs)
+            test -n "$left" || exit 0
+            for id in $left; do gh run cancel "$id" || true; done
+            sleep 5
+          done
+          echo "a run of deploy.yml did not stop" >&2
+          exit 1
       - uses: actions/upload-pages-artifact@v3
         with:
           path: saved
@@ -56,4 +68,4 @@ jobs:
         uses: actions/deploy-pages@v4
       - name: Say what happened
         run: |
-          echo "$VERSION is live. The build workflow is OFF, so the data will not refresh until it is enabled again." >> "$GITHUB_STEP_SUMMARY"
+          echo "$VERSION is live. Build and deploy is OFF, so the site stays like this until it is enabled again." >> "$GITHUB_STEP_SUMMARY"
