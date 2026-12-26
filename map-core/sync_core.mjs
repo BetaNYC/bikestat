@@ -36,8 +36,10 @@ if (changed.length) stop(`${changed.join('\n')}\nNothing was copied. Move that c
 const put = Object.fromEntries(Object.keys(before).filter((n) => n.startsWith('../')).map((n) => [posix.basename(n), n]));
 for (const p of values.put) {
 	const [file, path] = p.split('=');
-	if (!ON_REQUEST.includes(file) || !path) stop(`--put ${p}: use one of ${ON_REQUEST.join(', ')}, then = and a path.`);
-	put[file] = relative(to, resolve(root, path)).split(sep).join('/');
+	if (!ON_REQUEST.includes(file) || !path) stop(`--put ${p}: use one of ${ON_REQUEST.join(', ')}, then = and a path in the other repo.`);
+	const name = relative(to, resolve(root, path)).split(sep).join('/');
+	if (!name.startsWith('../') || posix.basename(name) !== file) stop(`--put ${p}: put it outside ${values.to}, and keep its name.`);
+	put[file] = name;
 }
 
 const names = git('ls-tree', '--full-tree', '--name-only', `${commit}:./`).toString().trim().split('\n').filter((n) => (/\.js$/.test(n) && !ON_REQUEST.includes(n)) || n === 'check_core.mjs');

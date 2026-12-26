@@ -2,6 +2,7 @@
 // The earth is a sphere here (mean radius). Over a few city blocks that is off by well under a foot.
 
 /** @typedef {{type: string, coordinates: any}} Geometry a GeoJSON geometry */
+/** @typedef {Geometry | {type: 'Feature', geometry: Geometry | null} | null | undefined} Shape a geometry, or the whole feature */
 
 /** One foot in meters, exactly. */
 export const FT_TO_M = 0.3048;
@@ -40,11 +41,15 @@ export function inRing(lon, lat, ring) {
 	return inside;
 }
 
-/** Is a point inside a Polygon or MultiPolygon? A hole is outside. Anything else is never a yes. @param {number} lon @param {number} lat @param {Geometry | null | undefined} g */
-export function inShape(lon, lat, g) {
-	/** @type {number[][][][]} */
-	const polygons = g?.type === 'Polygon' ? [g.coordinates] : g?.type === 'MultiPolygon' ? g.coordinates : [];
-	return polygons.some(([outer, ...holes]) => inRing(lon, lat, outer) && !holes.some((h) => inRing(lon, lat, h)));
+/** The polygons in a shape, each a list of rings: the outline, then its holes. None for a point, a line or nothing. @param {Shape} shape @returns {number[][][][]} */
+export function polygonsOf(shape) {
+	const g = shape && 'geometry' in shape ? shape.geometry : shape;
+	return g?.type === 'Polygon' ? [g.coordinates] : g?.type === 'MultiPolygon' ? g.coordinates : [];
+}
+
+/** Is a point inside a shape? A hole is outside. @param {number} lon @param {number} lat @param {Shape} shape */
+export function inShape(lon, lat, shape) {
+	return polygonsOf(shape).some(([outer, ...holes]) => inRing(lon, lat, outer) && !holes.some((h) => inRing(lon, lat, h)));
 }
 
 /**

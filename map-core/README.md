@@ -14,7 +14,7 @@ Each site keeps a copy, pinned to one commit.
 | `packed.py` | Writes that file in a data build (standard library only) |
 | `load.js` | One request for each file, a few tries, honest progress, "Try again", and only the newest answer draws |
 | `report.js` | Checks and sends a "Report a data problem" |
-| `betanyc-count.js` | The visit counter. No cookies; it never sends the `?` or `#` part of a link. A plain script, not a module |
+| `betanyc-count.js` | The visit counter. No cookies. It leaves the `?` and `#` parts of the page's link out. A plain script, not a module |
 | `check_core.mjs` | Says if a copy was changed by hand |
 | `sync_core.mjs` | Copies the core into another repo |
 
@@ -28,7 +28,8 @@ node map-core/sync_core.mjs <commit> ../SLAM --to site/src/lib/core \
 ```
 
 - It takes the files from that commit, never unsaved work, and writes `CORE.json`: the commit and a checksum for each file.
-- `betanyc-count.js` and `packed.py` are copied only if `--put` says where. The next run remembers.
+- `betanyc-count.js` and `packed.py` are copied only if `--put` says where: outside the core folder, under the same name.
+  The next run remembers.
 - It stops, and changes nothing, if a file it would replace was changed by hand or is not ours.
 - It does not commit. Look at the change, run the site's tests, then commit.
 
@@ -58,12 +59,19 @@ map.on('click', (e) => open(columns.hit(e.point.x, e.point.y, 8))); // gives bac
 ```
 
 - **Progress:** a browser does not tell a page how big a gzipped file will be. Write each file's size, before gzip, in
-  your `meta.json` and pass it as `size`. Without it, `total` is 0: show "Loading", not a made-up percent.
+  your `meta.json` and pass it as `size`. Without it, `total` is 0 for a gzipped file until the file is here: show
+  "Loading", not a made-up percent.
+- **Stop waiting:** pass `signal`. The request stops too, unless something else on the page waits for the same file.
 - **Packed files** are not gzipped by `packed.py`. GitHub Pages does it for `.bin`. Check any other host.
 - **Files kept in memory:** the loader keeps what your reader gives back, not the raw file.
 - **Near me:** make one `privateSpots()` for the visit, `add` every reading, and leave the map's place out of a link
   while `hides(lon, lat)` is true.
-- **Reports:** clean `pageUrl` first. It must never hold a street address or a person's location.
+- **Towers after a phone wakes up:** a phone may take the graphics card away from a page in the background. MapLibre
+  builds its own layers again but not a custom one, so `columnLayer` puts itself back, in the same place. The page does nothing.
+- **Reports:** `reportBody` cuts the `?` and `#` parts off `pageUrl`. Name the `?` parameters that are safe in `keep`.
+  Name and email are cut at their longest. No referrer is sent: the intake checks the `Origin`, and Chromium, Firefox and
+  WebKit still send that. It cannot see a street address in the path itself (`/address/123-main-st/`): send another page's address then.
+- **Visit counter:** if a page passes its own `path` or `title`, that is sent as it is. Leave out a `?`, a `#` and any address.
 
 ## Left out on purpose
 

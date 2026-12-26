@@ -1,6 +1,8 @@
 // Sends "Report a data problem" to BetaNYC's data-issue intake on www.beta.nyc. The form and its words belong to each site.
 // The server refuses any field it does not know, so change the fields here only together with the server.
-// Privacy: `pageUrl` must not hold a street address or a person's location. Each site cleans it first.
+// Privacy: the ? and # parts of a page's link can hold a street address or a map's place, so they are cut off here,
+// except the ?parameters a site names in `keep`. A street address in the path itself is for the site to take out.
+import { retryAfter } from './load.js';
 
 export const REPORT_URL = 'https://www.beta.nyc/wp-json/betanyc-data/v1/report';
 /** The most characters the server takes. */
@@ -9,23 +11,34 @@ export const LIMITS = { description: 2000, record: 300, name: 100, email: 200, p
 /** Characters as the server counts them. @param {string} text */
 export const charCount = (text) => Math.max([...text.trim()].length, [...text.normalize('NFKC').trim()].length);
 
+/** A page's address without its # part, and with only these ?parameters. '' when it is no web address. @param {string} href @param {readonly string[]} [keep] */
+export function cleanUrl(href, keep = []) {
+	if (!URL.canParse(href)) return '';
+	const u = new URL(href);
+	const name = (/** @type {string} */ pair) => [...new URLSearchParams(pair).keys()][0];
+	const kept = u.search.slice(1).split('&').filter((pair) => pair && keep.includes(name(pair))); // as written, not encoded again
+	return /^https?:$/.test(u.protocol) ? u.origin + u.pathname + (kept.length ? `?${kept.join('&')}` : '') : '';
+}
+
 /**
  * What to send. Fields that are empty are left out. It throws a RangeError, naming the field, when a needed one is
- * missing or one is too long, so check the form with charCount and LIMITS first.
- * @param {{tool: string, pageUrl: string, description: string, record?: string, name?: string, email?: string, website?: string, creditOk?: boolean}} r
- * tool: the site's name at the intake. website: the hidden field that only robots fill in.
+ * missing or one is too long, so check the form with charCount and LIMITS first. A name or email is never a reason to stop.
+ * @param {{tool: string, pageUrl: string, keep?: readonly string[], description: string, record?: string, name?: string | null, email?: string | null, website?: string, creditOk?: boolean}} r
+ * tool: the site's name at the intake. keep: the ?parameters of pageUrl to send; none unless you name them. website: the hidden field that only robots fill in.
  */
-export function reportBody({ tool, pageUrl, description, record = '', name = '', email = '', website = '', creditOk }) {
-	for (const [field, text] of Object.entries({ description, record, name, email, page_url: pageUrl })) {
+export function reportBody({ tool, pageUrl, keep, description, record = '', name, email, website = '', creditOk }) {
+	const url = cleanUrl(pageUrl, keep);
+	for (const [field, text] of Object.entries({ description, record, page_url: url })) {
 		const n = charCount(text);
 		if (n > LIMITS[/** @type {keyof typeof LIMITS} */ (field)] || (!n && (field === 'description' || field === 'page_url'))) throw new RangeError(field);
 	}
-	const contact = { ...(name.trim() && { name: name.trim() }), ...(email.trim() && { email: email.trim() }) };
+	const [who, mail] = [(name ?? '').trim().slice(0, LIMITS.name), (email ?? '').trim().slice(0, LIMITS.email)]; // too long is cut, as it always was
+	const contact = { ...(who && { name: who }), ...(mail && { email: mail }) };
 	return {
 		schema: 'betanyc-data-issue/1',
 		tool,
 		kind: 'problem-report',
-		page_url: pageUrl,
+		page_url: url,
 		description: description.trim(),
 		website,
 		...(record.trim() && { record: record.trim() }),
@@ -47,13 +60,12 @@ export async function sendReport(body, { fetch: send = globalThis.fetch, timeout
 			mode: 'cors',
 			credentials: 'omit',
 			cache: 'no-store',
-			referrerPolicy: 'strict-origin', // the site's name only. 'no-referrer' can hide the Origin the server checks.
+			referrerPolicy: 'no-referrer', // the server checks the Origin, which browsers still send
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(body),
 			signal: AbortSignal.timeout(timeoutMs)
 		});
-		const wait = res.headers.get('Retry-After');
-		return { kind: res.status === 201 ? 'sent' : res.status === 429 ? 'busy' : 'failed', retryAfter: wait && /^\s*\d+\s*$/.test(wait) ? Number(wait) : null };
+		return { kind: res.status === 201 ? 'sent' : res.status === 429 ? 'busy' : 'failed', retryAfter: retryAfter(res.headers) };
 	} catch {
 		return { kind: 'failed', retryAfter: null };
 	}

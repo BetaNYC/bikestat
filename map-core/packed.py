@@ -10,6 +10,7 @@ A number that does not fit its type stops the build. The same input always gives
 The file is not gzipped: the web host does that (check that yours does, for .bin files).
 """
 import json
+import math
 import sys
 from array import array
 
@@ -28,7 +29,10 @@ def pack(meta: dict, columns: list[tuple]) -> bytes:
             raise ValueError(f"{name}: how to save it is 'differences' or nothing, not {how}")
         if name in [c[0] for c in notes]:
             raise ValueError(f"two columns are named {name}")
-        a = array(TYPES[type_], numbers)  # OverflowError when a number does not fit
+        numbers = list(numbers)
+        a = array(TYPES[type_], numbers)  # OverflowError when a whole number does not fit
+        if type_ == "f32" and any(math.isinf(v) and not math.isinf(n) for v, n in zip(a, numbers)):
+            raise OverflowError(f"{name}: a number is too big for f32")
         if how:
             if type_[0] == "f":
                 raise ValueError(f"{name}: only whole numbers can be saved as differences")

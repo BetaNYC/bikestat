@@ -67,18 +67,74 @@ export function columnLayer({ id, colors, size }) {
 	/** @type {Record<string, WebGLUniformLocation | null>} */ let uniform = {};
 	/** Where each column stands, counted from the first one: whole-world numbers are too coarse for the graphics card. @type {Map<Column, number[]>} */
 	let at = new Map();
+	/** Set while the graphics card is lost: how to put the layer back. @type {{before?: string, visibility: any} | null} */
+	let lost = null;
 	let origin = [0, 0], most = 0, pieces = new Float32Array(), dirty = false;
-	/** The last frame: the matrix, a disk's radius in pixels, and its thickness on the map. @type {{m: number[], r: number, step: number} | null} */
+	/** The last frame: the matrix, a disk's radius in pixels, and its radius and thickness on the map. @type {{m: number[], r: number, wide: number, step: number} | null} */
 	let last = null;
 
+	const shown = () => !!last && map.getLayoutProperty(id, 'visibility') !== 'none';
+
+	/** Phones take the graphics card away from a page in the background. MapLibre then builds the map again, but not
+	 * a custom layer, so this one puts itself back: in the same place, seen or hidden as before. @param {any} m the map */
+	function watch(m) {
+		const remember = () => {
+			if (!m.style || !m.getLayer(id)) return; // too late to ask, or not on the map
+			const order = m.getLayersOrder();
+			lost = { before: order[order.indexOf(id) + 1], visibility: m.getLayoutProperty(id, 'visibility') };
+		};
+		const back = () => {
+			if (lost) m.once('style.load', () => {
+				const was = lost;
+				lost = null;
+				if (!was || m.getLayer(id)) return;
+				m.addLayer(layer, was.before && m.getLayer(was.before) ? was.before : undefined);
+				if (was.visibility) m.setLayoutProperty(id, 'visibility', was.visibility);
+			});
+		};
+		const box = m.getContainer();
+		box.addEventListener('webglcontextlost', remember, true); // on its way down to the canvas, before MapLibre hears it
+		m.on('webglcontextlost', remember); // MapLibre says this too when it starts its workers again
+		m.on('webglcontextrestored', back);
+		return () => {
+			box.removeEventListener('webglcontextlost', remember, true);
+			m.off('webglcontextlost', remember);
+			m.off('webglcontextrestored', back);
+		};
+	}
+	/** @type {(() => void) | null} */ let unwatch = null;
+
 	/**
-	 * Where a column's foot and top are on the screen, [x, y, depth] each. Null when it is behind the viewer or not
-	 * drawn yet. A very tall column rises past the viewer's eye, so its top is taken just before that.
+	 * How near the viewer a column is where the line of sight through a point of the screen meets it, or Infinity
+	 * when it does not. The same 16-sided drum the graphics card draws, so the answer is the column that is seen there.
+	 * @param {Column} c @param {(z: number) => [number, number, number, number]} sight x, y, depth, and room before the near edge of the view, at a height
+	 */
+	function depthAt(c, sight) {
+		const [cx, cy] = /** @type {number[]} */ (at.get(c));
+		const { wide, step } = /** @type {NonNullable<typeof last>} */ (last);
+		const [x0, y0, w0, n0] = sight(0), [x1, y1, w1, n1] = sight(step); // the line, one step up
+		let low = 0, high = c.n; // in steps
+		const keep = (/** @type {number} */ a, /** @type {number} */ b) => { // only where a + b * height >= 0
+			if (b > 0) low = Math.max(low, -a / b);
+			else if (b < 0) high = Math.min(high, -a / b);
+			else if (a < 0) high = -1;
+		};
+		keep(n0, n1 - n0);
+		for (let i = 0; i < SIDES; i++) {
+			const t = (2 * Math.PI * (i + 0.5)) / SIDES, nx = Math.cos(t), ny = Math.sin(t);
+			keep(wide * Math.cos(Math.PI / SIDES) - (x0 - cx) * nx - (y0 - cy) * ny, -(x1 - x0) * nx - (y1 - y0) * ny);
+		}
+		return low > high ? Infinity : Math.min(w0 + (w1 - w0) * low, w0 + (w1 - w0) * high);
+	}
+
+	/**
+	 * Where a column's foot and top are on the screen, [x, y, depth] each. Null when it is not on the screen: hidden,
+	 * empty, not drawn yet, or behind the viewer. A very tall column rises past the viewer's eye, so its top is taken just before that.
 	 * @param {Column} c
 	 */
 	function ends(c) {
 		const p = at.get(c);
-		if (!last || !p) return null;
+		if (!last || !p || !(c.n > 0) || !shown()) return null;
 		const { m, step } = last, [x, y] = p;
 		const { clientWidth: W, clientHeight: H } = map.getCanvas();
 		const clip = (/** @type {number} */ k, /** @type {number} */ z) => m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k];
@@ -90,7 +146,7 @@ export function columnLayer({ id, colors, size }) {
 		return w0 > 0 ? { foot: to(0), top: to(Math.min(c.n * step, m[11] < 0 ? (0.8 * w0) / -m[11] : Infinity)) } : null;
 	}
 
-	return {
+	const layer = {
 		id,
 		type: /** @type {const} */ ('custom'),
 		renderingMode: /** @type {const} */ ('3d'),
@@ -130,9 +186,10 @@ export function columnLayer({ id, colors, size }) {
 				return s;
 			};
 			program = gl.createProgram();
-			gl.attachShader(program, part(gl.VERTEX_SHADER, VERTEX));
-			gl.attachShader(program, part(gl.FRAGMENT_SHADER, FRAGMENT));
+			const parts = [part(gl.VERTEX_SHADER, VERTEX), part(gl.FRAGMENT_SHADER, FRAGMENT)];
+			for (const s of parts) gl.attachShader(program, s);
 			gl.linkProgram(program);
+			for (const s of parts) gl.deleteShader(s); // the program keeps what it needs
 			if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`columns: ${gl.getProgramInfoLog(program)}`);
 			uniform = Object.fromEntries(['u_matrix', 'u_radius', 'u_step', 'u_seam'].map((k) => [k, gl.getUniformLocation(program, k)]));
 			// One drum: its side, then its lid. Each corner is x, y, top or bottom, lid or side.
@@ -160,8 +217,13 @@ export function columnLayer({ id, colors, size }) {
 			attribute('a_color', 3, 28, 16, 1);
 			gl.bindVertexArray(null);
 			dirty = true;
+			unwatch ??= watch(m);
 		},
 		onRemove() {
+			if (!lost) {
+				unwatch?.();
+				unwatch = null;
+			}
 			gl.deleteProgram(program);
 			gl.deleteVertexArray(shape);
 			for (const b of buffers) gl.deleteBuffer(b);
@@ -181,7 +243,7 @@ export function columnLayer({ id, colors, size }) {
 			for (let i = 0; i < 4; i++) m[12 + i] = M[i] * origin[0] + M[4 + i] * origin[1] + M[12 + i];
 			const wide = 512 * 2 ** map.getZoom();
 			const { r, step } = size(most, map.getCanvas().clientHeight);
-			last = { m, r, step: step / wide };
+			last = { m, r, wide: r / wide, step: step / wide };
 			gl.useProgram(program);
 			gl.bindVertexArray(shape);
 			gl.uniformMatrix4fv(uniform.u_matrix, false, new Float32Array(m));
@@ -197,19 +259,41 @@ export function columnLayer({ id, colors, size }) {
 			gl.bindVertexArray(null);
 		},
 		ends,
-		/** The front column under a point on the screen, or null. @param {number} x @param {number} y @param {number} slop how many pixels off a finger may be @returns {Column | null} */
-		hit(x, y, slop) {
-			let best = null, score = Infinity;
-			for (const c of at.keys()) {
-				const e = ends(c);
-				if (!e || !last) continue;
+		/**
+		 * The column seen at a point of the screen. With none right there, the nearest one within `slop` pixels, as a
+		 * finger may be a little off. Null when there is none. @param {number} x @param {number} y @param {number} [slop] @returns {Column | null}
+		 */
+		hit(x, y, slop = 0) {
+			if (!last || !shown()) return null;
+			const { m, r } = last;
+			const { clientWidth: W, clientHeight: H } = map.getCanvas();
+			const sx = (2 * x) / W - 1, sy = 1 - (2 * y) / H;
+			// The line of sight: for each height, the one place that lands on this point of the screen.
+			const [a, b, c, d] = [m[0] - sx * m[3], m[4] - sx * m[7], m[1] - sy * m[3], m[5] - sy * m[7]];
+			const sight = (/** @type {number} */ z) => {
+				const e = sx * (m[11] * z + m[15]) - m[8] * z - m[12], f = sy * (m[11] * z + m[15]) - m[9] * z - m[13];
+				const px = (e * d - b * f) / (a * d - b * c), py = (a * f - c * e) / (a * d - b * c);
+				const w = m[3] * px + m[7] * py + m[11] * z + m[15];
+				return /** @type {[number, number, number, number]} */ ([px, py, w, m[2] * px + m[6] * py + m[10] * z + m[14] + w]);
+			};
+			/** @type {Column | null} */ let best = null;
+			let front = Infinity;
+			for (const col of at.keys()) {
+				const depth = col.n > 0 ? depthAt(col, sight) : Infinity;
+				if (depth < Infinity && depth <= front) [best, front] = [col, depth]; // of two just as near, the later one is drawn on top
+			}
+			if (best || !(slop > 0)) return best;
+			for (const col of at.keys()) {
+				const e = ends(col);
+				if (!e) continue;
 				const [ax, ay, depth] = e.foot, [bx, by] = e.top;
 				const long = (bx - ax) ** 2 + (by - ay) ** 2;
 				const t = long ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long)) : 0;
-				const off = Math.max(0, Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) - last.r);
-				if (off <= slop && off * 1e6 + depth < score) [best, score] = [c, off * 1e6 + depth];
+				const off = Math.max(0, Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) - r);
+				if (off <= slop && off * 1e6 + depth < front) [best, front] = [col, off * 1e6 + depth];
 			}
 			return best;
 		}
 	};
+	return layer;
 }

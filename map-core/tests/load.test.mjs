@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { LoadError, createLoader, latest } from '../load.js';
 
 /** A server that gives these answers in turn, and remembers what was asked. */
@@ -34,6 +36,76 @@ test('a missing file is not tried again; the error says which file and why', asy
 	const s = server(new Response('', { status: 404 }));
 	await assert.rejects(s.load('gone.json'), (e) => e instanceof LoadError && e.url === 'gone.json' && e.status === 404);
 	assert.equal(s.asked.length, 1);
+});
+
+test('the wait can be a date', async () => {
+	const s = server(new Response('', { status: 503, headers: { 'Retry-After': new Date(Date.now() + 5000).toUTCString() } }), json(1));
+	assert.equal(await s.load('a'), 1);
+	assert.ok(s.waits[0] > 3000 && s.waits[0] <= 5000, String(s.waits[0]));
+});
+
+/** A server that answers only when told to, and hears when the page hangs up. */
+function held() {
+	const asked = [];
+	const get = (url, { signal }) => new Promise((ok, no) => {
+		asked.push({ url, signal, answer: (x) => ok(json(x)) });
+		signal.addEventListener('abort', () => no(signal.reason));
+	});
+	return { asked, ...createLoader({ fetch: get, wait: async () => {} }) };
+}
+
+test('stop waiting: before, during, and only the one who asked to', async () => {
+	const s = held(), stop = new AbortController(), why = { name: 'AbortError' };
+	await assert.rejects(s.load('a', { signal: AbortSignal.abort() }), why);
+	assert.equal(s.asked.length, 0, 'never asked');
+	const alone = s.load('a', { signal: stop.signal });
+	stop.abort();
+	await assert.rejects(alone, why);
+	assert.equal(s.asked[0].signal.aborted, true, 'the request stops too');
+	assert.equal(s.asked.length, 1, 'and is not tried again');
+
+	const again = new AbortController(), said = [];
+	const one = s.load('a', { init: { signal: again.signal }, onProgress: (p) => said.push(p) }), two = s.load('a');
+	again.abort();
+	await assert.rejects(one, why);
+	assert.equal(s.asked[1].signal.aborted, false, 'someone else still waits');
+	s.asked[1].answer(7);
+	assert.equal(await two, 7);
+	assert.deepEqual(said, [], 'no progress for the one who left');
+	assert.equal(await s.load('a', { signal: new AbortController().signal }), 7, 'and it is kept');
+	assert.equal(s.asked.length, 2);
+});
+
+test('each reader gets its own format', async () => {
+	const s = server(json({ a: 1 }));
+	const [object, text] = await Promise.all([s.load('a'), s.load('a', { as: 'text' })]);
+	assert.deepEqual([object, text], [{ a: 1 }, '{"a":1}']);
+	assert.equal(await s.load('a', { as: 'text' }), text);
+	assert.equal(s.asked.length, 2);
+});
+
+test('after one of several files fails, nothing more is said', async () => {
+	let finish;
+	const s = createLoader({ tries: 1, fetch: (url) => (url === 'bad' ? Promise.reject(off()) : new Promise((ok) => { finish = () => ok(json(1)); })) });
+	const said = [];
+	await assert.rejects(s.loadAll([{ url: 'bad', size: 9 }, { url: 'slow', size: 9 }], (p) => said.push(p)), LoadError);
+	const before = said.length;
+	finish();
+	await s.load('slow');
+	assert.equal(said.length, before);
+});
+
+test('a file that is here already does not hold on to who asks', async () => {
+	setFlagsFromString('--expose-gc');
+	const s = server(json(1));
+	await s.load('a');
+	let who = () => {};
+	const gone = new WeakRef(who);
+	await s.load('a', { onProgress: who });
+	who = null;
+	await new Promise((ok) => setTimeout(ok));
+	runInNewContext('gc')();
+	assert.equal(gone.deref(), undefined);
 });
 
 test('it waits as long as the server asks, but a long wait is left to the person', async () => {

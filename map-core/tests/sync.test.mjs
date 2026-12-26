@@ -60,6 +60,16 @@ test('sync_core copies one commit, and a change by hand is caught and never lost
 	assert.match(check().stdout, /load\.js is missing/);
 	assert.equal(sync(second).status, 0, 'a lost file comes back');
 
+	// a --put file goes outside the core folder and keeps its name, or nothing is copied
+	const list = readFileSync(join(core, 'CORE.json'), 'utf8');
+	for (const put of ['js/core/packed.py', 'js/core/load.js', 'js/core/deeper/packed.py', 'pipeline/data_pack.py']) {
+		const r = sync(second, '--put', `packed.py=${put}`);
+		assert.equal(r.status, 1, put);
+		assert.match(r.stderr, /put it outside js\/core, and keep its name/);
+	}
+	assert.equal(readFileSync(join(core, 'CORE.json'), 'utf8'), list);
+	assert.equal(check().status, 0, check().stdout);
+
 	writeFileSync(join(site, 'packed.py'), 'something else');
 	assert.match(sync(second, '--put', 'packed.py=packed.py').stderr, /there already and is different/);
 	assert.equal(readFileSync(join(site, 'packed.py'), 'utf8'), 'something else');

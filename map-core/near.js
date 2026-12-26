@@ -1,7 +1,7 @@
 // "Near me": one reading of where someone is, only when they tap, and the rule that keeps it out of links.
 // The words, the dot and what is counted belong to each site.
 // The spot is private: keep it in the page's memory. Never put it in a link, in browser storage or in a request.
-import { FT_TO_M, circle, distanceM, inShape } from './shapes.js';
+import { EARTH_R_M, FT_TO_M, distanceM, inShape, polygonsOf } from './shapes.js';
 
 /** @typedef {{lon: number, lat: number, m: number}} Here where someone is; m: how unsure the device is, in meters */
 
@@ -29,8 +29,23 @@ export const findMe = (geo = globalThis.navigator?.geolocation) =>
 export const isRough = (o) => o.m / FT_TO_M > ROUGH_FT;
 /** Is it good enough to say what is next to someone? A phone may share only an area miles wide. @param {Here} o */
 export const canCount = (o) => o.m / FT_TO_M <= NEAR_FT;
-/** Does a circle this many feet around someone reach outside a shape? @param {Here} o @param {number} ft @param {import('./shapes.js').Geometry} g */
-export const crosses = (o, ft, g) => circle([o.lon, o.lat], ft).some(([x, y]) => !inShape(x, y, g));
+/**
+ * Is any place within this many feet of someone outside a shape? True when they are outside it themselves, or when
+ * any of its lines comes that near: the edge of a small hole, or a thin gap between two parts, counts too.
+ * @param {Here} o @param {number} ft @param {import('./shapes.js').Shape} shape
+ */
+export function crosses(o, ft, shape) {
+	if (!inShape(o.lon, o.lat, shape)) return true;
+	const up = (EARTH_R_M * Math.PI) / 180, across = up * Math.cos((o.lat * Math.PI) / 180); // meters in a degree: flat is fine this close
+	const near = (/** @type {number[][]} */ ring) => ring.some((p, i) => {
+		const q = ring[(i + 1) % ring.length];
+		const [ax, ay] = [(p[0] - o.lon) * across, (p[1] - o.lat) * up], [bx, by] = [(q[0] - p[0]) * across, (q[1] - p[1]) * up];
+		const long = bx * bx + by * by;
+		const t = long ? Math.max(0, Math.min(1, -(ax * bx + ay * by) / long)) : 0;
+		return Math.hypot(ax + t * bx, ay + t * by) < ft * FT_TO_M;
+	});
+	return polygonsOf(shape).some((rings) => rings.some(near));
+}
 
 /**
  * The places a link must not give away. Make one for the whole visit and never take a place off it: a place is

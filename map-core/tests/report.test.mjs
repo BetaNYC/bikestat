@@ -20,15 +20,34 @@ test('missing or too long is caught, counted as the server counts', () => {
 	assert.equal(charCount('ﷺ'), 18, 'one letter that the server writes out as 18');
 });
 
+test('the page address: no # and no ? part, except the parameters a site names', () => {
+	const sent = (pageUrl, keep) => reportBody({ ...base, pageUrl, keep }).page_url;
+	const page = 'https://www.beta.nyc/boardstat/address.html';
+	assert.equal(sent(`  ${page}?addr=123%20Example%20St&geo=cd&id=3#40.7,-74 `), page);
+	assert.equal(sent(`${page}?addr=1+Main+St&geo=cd&type=Noise%20-%20Street&%67eo=x`, ['geo', 'type']), `${page}?geo=cd&type=Noise%20-%20Street&%67eo=x`);
+	for (const no of ['not a page', 'javascript:alert(1)', undefined]) assert.throws(() => sent(no), { message: 'page_url' });
+});
+
+test('a name or email never stops a report: missing is left out, too long is cut', () => {
+	assert.equal('contact' in reportBody({ ...base, name: undefined, email: null }), false);
+	assert.deepEqual(reportBody({ ...base, name: 'n'.repeat(120), email: 'e'.repeat(300) }).contact, { name: 'n'.repeat(100), email: 'e'.repeat(200) });
+});
+
 test('sending: what the answer means, and never an error', async () => {
 	let sent;
 	const send = (status, headers) => sendReport(reportBody(base), { fetch: async (url, init) => { sent = { url, init }; return new Response(null, { status, headers }); } });
 	assert.deepEqual(await send(201), { kind: 'sent', retryAfter: null });
 	assert.equal(sent.url, REPORT_URL);
-	assert.deepEqual([sent.init.method, sent.init.credentials, sent.init.referrerPolicy], ['POST', 'omit', 'strict-origin']);
+	assert.deepEqual([sent.init.method, sent.init.mode, sent.init.credentials, sent.init.cache, sent.init.referrerPolicy, sent.init.headers], ['POST', 'cors', 'omit', 'no-store', 'no-referrer', { 'Content-Type': 'application/json' }]);
 	assert.deepEqual(await send(429, { 'Retry-After': '120' }), { kind: 'busy', retryAfter: 120 });
-	assert.deepEqual(await send(429, { 'Retry-After': 'Fri, 25 Dec 2026' }), { kind: 'busy', retryAfter: null });
+	assert.deepEqual(await send(429, { 'Retry-After': 'soon' }), { kind: 'busy', retryAfter: null });
+	const later = await send(429, { 'Retry-After': new Date(Date.now() + 90_000).toUTCString() });
+	assert.ok(later.retryAfter > 85 && later.retryAfter <= 90, 'a date works too');
 	assert.equal((await send(403)).kind, 'failed');
+	const never = (_, { signal }) => new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)));
+	const alive = setTimeout(() => {}, 5000); // the time limit alone does not keep Node running
+	assert.equal((await sendReport(reportBody(base), { fetch: never, timeoutMs: 20 })).kind, 'failed', 'a server that never answers');
+	clearTimeout(alive);
 	assert.equal((await sendReport(reportBody(base), { fetch: async () => { throw new TypeError('off'); } })).kind, 'failed');
 });
 
