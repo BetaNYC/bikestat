@@ -2,7 +2,7 @@
 # and when "Build the data" has new data. It asks no City server: the data is the last good copy, saved in the
 # release named "data" (data.yml).
 #
-# Prototype: published with a noindex tag (site/src/app.html). Anyone with the link can open it.
+# Anyone can open the site, and search engines may list it.
 #
 # put-back.yml turns this workflow off by its file name. This one and put-back.yml are the only two that publish.
 name: Build and deploy
