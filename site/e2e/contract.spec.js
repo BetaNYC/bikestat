@@ -185,10 +185,11 @@ test('36: the visit counter is there, and sends nothing from here', async ({ pag
 	expect((await page.context().cookies())).toEqual([]);
 });
 
-test('44: the preview card and the noindex tag. 45: BetaNYC’s blue and fonts', async ({ page }) => {
+test('44: the preview card, and no page asks search engines to leave it out. 45: BetaNYC’s blue and fonts', async ({ page }) => {
 	for (const path of ['/', '/about/', '/about/changes/']) {
 		const html = await (await page.request.get(path)).text();
-		for (const tag of ['name="robots" content="noindex, nofollow"', 'property="og:title"', 'property="og:description"', 'property="og:image" content="https://bikestat.beta.nyc/img/social-card.png"', 'name="twitter:card" content="summary_large_image"']) expect(html, path).toContain(tag);
+		for (const tag of ['property="og:title"', 'property="og:description"', 'property="og:image" content="https://bikestat.beta.nyc/img/social-card.png"', 'name="twitter:card" content="summary_large_image"']) expect(html, path).toContain(tag);
+		expect(html, path).not.toMatch(/noindex|name="?robots/i);
 	}
 	const png = await (await page.request.get('/img/social-card.png')).body();
 	expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);

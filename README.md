@@ -378,8 +378,8 @@ NYPD updates the summons data quarterly. The data is built again every Monday
 
 ## Deploy
 
-GitHub Pages, published from Actions at <https://bikestat.beta.nyc>, with
-`<meta name="robots" content="noindex">`. Anyone with the link can open it. Three workflows:
+GitHub Pages, published from Actions at <https://bikestat.beta.nyc>. Anyone can open it, and search engines may
+list it. Three workflows:
 
 | Workflow | When | What |
 |---|---|---|
