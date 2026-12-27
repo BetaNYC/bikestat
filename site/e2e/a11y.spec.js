@@ -64,6 +64,29 @@ test('What BetaNYC changed is a page under About, and old links to the About pag
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('About BikeStat');
 });
 
+test('About: the summons dates once, under the title, and a way back to the contents after every section (#34)', async ({ page }) => {
+	const notes = await (await page.request.get('/data/meta.json')).json();
+	const long = (d) => new Date(`${d}T00:00Z`).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+	await page.goto('/about/');
+	await expect(page.locator('h1 + p')).toHaveText(`Summonses from ${long(notes.min_date)} to ${long(notes.max_date)}.`);
+	const words = await page.locator('main').innerText();
+	for (const d of [notes.min_date, notes.max_date]) expect(words.split(long(d)).length + words.split(d).length - 2, d).toBe(1);
+	for (const once of ['ignore every filter', 'not the exact spot', 'record of a crash', 'Open Database License', 'every ghost bike']) expect(words.split(once).length - 1, once).toBeLessThanOrEqual(1);
+	await expect(page.locator('#sources #dates')).toHaveText('Sources'); // the old link to the data dates
+	// one link for each section, the last thing in it
+	const last = await page.locator('.about').evaluate((el) => [...el.children].filter((e, i, all) => i === all.length - 1 || all[i + 1].tagName === 'H2').map((e) => e.textContent));
+	expect(last).toEqual(Array(await page.locator('.about h2').count()).fill('↑ Back to “On this page”'));
+	const up = page.getByRole('link', { name: 'Back to “On this page”' });
+	for (const i of [0, last.length - 1, last.length - 1]) { // the last one twice: the address does not change then
+		await up.nth(i).focus();
+		await page.keyboard.press('Enter');
+		await expect(page.locator('#contents')).toBeFocused();
+		await expect(page.locator('#toc')).toBeInViewport();
+		await expect.poll(() => page.locator('#toc').evaluate((el) => el.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0);
+		await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(700); // up at the start of the page, also where the list stays in view
+	}
+});
+
 test('the map credit is not covered by the map tip', async ({ page }) => {
 	await openMap(page);
 	const credit = page.locator('.maplibregl-ctrl-attrib-inner');

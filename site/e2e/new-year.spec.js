@@ -54,8 +54,8 @@ test('b: one month of 2027, and the end of 2026 was never posted', async ({ page
 	await expect(page.locator('.mbar').last()).toHaveAccessibleName(/^December 2026: /);
 	await noNonsense(page);
 	await page.goto('/about/');
-	await expect(page.locator('.about')).toContainText(`2027-01-31. ${missing} The build`);
-	await expect(page.locator('.about')).toContainText(/2026: NYPD's files do not have this year now.*from NYPD's file of 2026-11-05/s);
+	await expect(page.locator('h1 + p')).toHaveText(`Summonses from January 1, 2018 to January 31, 2027. ${missing}`);
+	await expect(page.locator('.about')).toContainText(/2026: NYPD's files do not have this year now.*from NYPD's file of November 5, 2026/s);
 });
 
 test('b: with the filters closed, a month that was never posted is not just a zero', async ({ page }) => {

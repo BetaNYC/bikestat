@@ -62,8 +62,9 @@ enforcement happens as about what people do.
 - The view is kept in the URL, so a link opens the same filters. A link with a place and zoom opens there, also
   when it has an area; a link with only an area flies to it.
 - **About** in the bar opens "About BikeStat", its own page, `/about/`. The **Map** tab there goes back to the
-  same view. It has a table of contents, how to read the map, a glossary, the extra layers, the sources, the data
-  dates and how AI tools were used. "What BetaNYC changed" is a page under it, `/about/changes/`, by dataset (#51).
+  same view. It has a table of contents, how to read the map, a glossary, the extra layers, the sources and
+  their dates, and how AI tools were used. The summons dates are under the title; each thing is said in full once.
+  "What BetaNYC changed" is a page under it, `/about/changes/`, by dataset (#51).
   The panel keeps one line linking to both. A change to the data goes on that page and in this file.
 - **Context layer, "Cyclist deaths and ghost bikes"** (one switch, off by default, kept in the
   link as `ctx=1`): crashes in which NYPD recorded a cyclist killed, and ghost bikes from

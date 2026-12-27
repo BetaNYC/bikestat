@@ -6,7 +6,7 @@
 	import TopBar from './TopBar.svelte';
 	import { MAP_HASH_KEY } from '../state.js';
 
-	/** @type {{ title: string, page?: 'about' | 'under', toc: string[][], intro?: import('svelte').Snippet, children: import('svelte').Snippet<[any]> }} toc: [id, words] or [address, words] */
+	/** @type {{ title: string, page?: 'about' | 'under', toc: string[][], intro?: import('svelte').Snippet<[any]>, children: import('svelte').Snippet<[any]> }} toc: [id, words] or [address, words] */
 	let { title, page = 'about', toc, intro, children } = $props();
 	let meta = $state(/** @type {any} */ (null));
 	let failed = $state('');
@@ -32,12 +32,14 @@
 		<div class="text head">
 			{#if page === 'under'}<p class="up"><a href={resolve('/about/')} data-sveltekit-reload><span aria-hidden="true">←</span> About BikeStat</a></p>{/if}
 			<h1>{title}</h1>
-			{@render intro?.()}
+			{@render intro?.(meta)}
 		</div>
-		<nav class="toc" aria-labelledby="toc">
+		<!-- "Back to On this page" lands here, with the focus, so the next Tab is the first link. On a computer the list inside
+		     stays in view, and this box starts at the top of the page. -->
+		<nav class="contents" id="contents" tabindex="-1" aria-labelledby="toc"><div class="toc">
 			<h2 id="toc">On this page</h2>
 			<ul>{#each toc as [to, words] (to)}<li><a href={to.startsWith('/') ? to : `#${to}`} data-sveltekit-reload={to.startsWith('/') || undefined}>{words}</a></li>{/each}</ul>
-		</nav>
+		</div></nav>
 		<div class="text body">
 			{#if meta}{@render children(meta)}{:else if failed}<p role="alert">{failed}</p>{:else}<p>Loading…</p>{/if}
 			<p class="end"><a class="back" href={back} data-sveltekit-reload><span aria-hidden="true">←</span> Back to the map</a></p>
@@ -52,6 +54,8 @@
 	.page { min-height: 100%; background: #fff; container-type: inline-size; }
 	.bar { position: sticky; top: 0; z-index: 2; }
 	main { max-width: 760px; margin: 0 auto; padding: 8px calc(16px + var(--r)) 40px 16px; }
+	.contents:focus { outline: none; }
+	.contents:focus .toc { outline: 3px solid var(--nys-color-theme); outline-offset: 2px; }
 	.toc { margin: 1rem 0; padding: .75rem 1rem; border-top: 3px solid var(--nys-color-theme); background: var(--nys-color-theme-weaker); }
 	.toc h2 { margin: 0; font: 700 1rem var(--nys-font-family-heading); color: var(--nys-color-theme-strong); }
 	.toc ul { list-style: none; margin: 0; padding: 0; }
@@ -76,6 +80,9 @@
 	.text :global(dl) { margin: .5rem 0 0; }
 	.text :global(dt) { font-weight: 700; margin-top: .75rem; }
 	.text :global(dd) { margin: .1rem 0 0; }
+	.text :global(dd > *) { margin: 0 0 .4rem; }
+	.text :global(.to-top) { margin: 1rem 0 0; font-size: .9375rem; }
+	.text :global(.to-top a) { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 	.text :global(.small) { font-size: .875rem; color: var(--nys-color-text-weak); }
 	@media (max-width: 767px) { :global(html) { scroll-padding-top: 6.5rem; } } /* the bar has two rows there */
 	@container (37.5rem <= width < 62.5rem) { .toc ul { columns: 2; column-gap: 1.5rem; } .toc li { break-inside: avoid; } }
@@ -84,7 +91,8 @@
 		main { display: grid; grid-template-columns: 15rem minmax(0, 760px); column-gap: 2.5rem; align-items: start; max-width: 1072px; }
 		.head { grid-column: 2; }
 		.body { grid-column: 2; }
-		.toc { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 68px; max-height: calc(100vh - 84px); overflow-y: auto; margin-top: 1.25rem; }
+		.contents { grid-column: 1; grid-row: 1 / span 2; align-self: stretch; }
+		.toc { position: sticky; top: 68px; max-height: calc(100vh - 84px); overflow-y: auto; margin-top: 1.25rem; }
 		.toc a { min-height: 34px; }
 	}
 	/* a word beside its meaning, where there is room */
@@ -92,5 +100,5 @@
 		.text :global(dl) { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); gap: .6rem 1.25rem; }
 		.text :global(dt), .text :global(dd) { margin: 0; }
 	}
-	@media print { .toc { display: none; } }
+	@media print { .toc, .text :global(.to-top) { display: none; } }
 </style>
