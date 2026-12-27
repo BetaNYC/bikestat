@@ -93,9 +93,12 @@ test('the About pages at the seven sizes, at normal and 200 percent text (#51)',
 				const [toc, body] = [box('.toc'), box('.body')];
 				const em = parseFloat(getComputedStyle(document.documentElement).fontSize);
 				return { sideways: document.documentElement.scrollWidth > innerWidth, covered: toc.right > body.left && toc.bottom > body.top,
-					narrow: [...document.querySelectorAll('.body dd, .body p')].some((e) => e.clientWidth < Math.min(10 * em, innerWidth - 40)) };
+					narrow: [...document.querySelectorAll('.body dd, .body p')].some((e) => e.clientWidth < Math.min(10 * em, innerWidth - 40)),
+					// words, links and code that stick out of their box (#52)
+					out: [...document.querySelectorAll('.box')].flatMap((b) => { const r = b.getBoundingClientRect();
+						return [...b.querySelectorAll('*')].filter((e) => [...e.getClientRects()].some((c) => c.width && (c.left < r.left || c.right > r.right))).map((e) => e.textContent.slice(0, 40)); }) };
 			});
-			expect(seen, `${path} ${width}, text at ${size}%`).toEqual({ sideways: false, covered: false, narrow: false });
+			expect(seen, `${path} ${width}, text at ${size}%`).toEqual({ sideways: false, covered: false, narrow: false, out: [] });
 			if (size === 100) continue;
 			const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 			expect(violations.map((v) => v.id), `${path} ${width}`).toEqual([]);

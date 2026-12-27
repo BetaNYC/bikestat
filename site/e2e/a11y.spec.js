@@ -74,7 +74,7 @@ test('About: the summons dates once, under the title, and a way back to the cont
 	for (const once of ['ignore every filter', 'not the exact spot', 'record of a crash', 'Open Database License', 'every ghost bike']) expect(words.split(once).length - 1, once).toBeLessThanOrEqual(1);
 	await expect(page.locator('#sources #dates')).toHaveText('Sources'); // the old link to the data dates
 	// one link for each section, the last thing in it
-	const last = await page.locator('.about').evaluate((el) => [...el.children].filter((e, i, all) => i === all.length - 1 || all[i + 1].tagName === 'H2').map((e) => e.textContent));
+	const last = await page.locator('.about > section').evaluateAll((all) => all.map((e) => e.lastElementChild.textContent));
 	expect(last).toEqual(Array(await page.locator('.about h2').count()).fill('↑ Back to “On this page”'));
 	const up = page.getByRole('link', { name: 'Back to “On this page”' });
 	for (const i of [0, last.length - 1, last.length - 1]) { // the last one twice: the address does not change then
@@ -85,6 +85,23 @@ test('About: the summons dates once, under the title, and a way back to the cont
 		await expect.poll(() => page.locator('#toc').evaluate((el) => el.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0);
 		await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(700); // up at the start of the page, also where the list stays in view
 	}
+});
+
+test('About: each section and "On this page" are in a box like BoardStat\'s; the page under it has none (#52)', async ({ page, isMobile }) => {
+	const look = (sel) => page.locator(sel).evaluateAll((all) => [...new Set(all.map((e) => { const s = getComputedStyle(e);
+		return [s.borderTopWidth, s.borderLeftWidth, s.borderTopStyle, s.borderTopColor, s.borderRadius, s.padding, s.backgroundColor, s.boxShadow].join(' '); }))]);
+	const box = ['1px 1px solid rgb(148, 148, 148) 6px 16px 20px rgb(255, 255, 255) none'];
+	await page.goto('/about/');
+	await expect(page.locator('#code')).toBeVisible();
+	expect(await look('.about > section')).toEqual(box);
+	expect(await look('.toc')).toEqual(box);
+	// one heading in each box, and it comes first; nothing is left outside the boxes
+	expect(await page.locator('.about').evaluate((el) => [...el.children].map((e) => e.tagName + e.querySelectorAll('h2').length + e.firstElementChild.tagName))).toEqual(Array(9).fill('SECTION1H2'));
+	const gaps = await page.locator('.about').evaluate((el) => [...el.children].slice(1).map((e) => Math.round(e.getBoundingClientRect().top - e.previousElementSibling.getBoundingClientRect().bottom)));
+	expect(gaps).toEqual(Array(8).fill(isMobile ? 16 : 32));
+	await page.goto('/about/changes/');
+	await expect(page.locator('#lines')).toBeVisible();
+	await expect(page.locator('.box')).toHaveCount(0);
 });
 
 test('the map credit is not covered by the map tip', async ({ page }) => {

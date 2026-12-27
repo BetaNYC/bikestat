@@ -38,7 +38,7 @@
 		</div>
 		<!-- "Back to On this page" lands here, with the focus, so the next Tab is the first link. On a computer the list inside
 		     stays in view, and this box starts at the top of the page. -->
-		<nav class="contents" id="contents" tabindex="-1" aria-labelledby="toc"><div class="toc">
+		<nav class="contents" id="contents" tabindex="-1" aria-labelledby="toc"><div class="toc" class:box={page === 'about'}>
 			<h2 id="toc">On this page</h2>
 			<ul>{#each toc as [to, words] (to)}<li><a href={to.startsWith('/') ? to : `#${to}`} data-sveltekit-reload={to.startsWith('/') || undefined}>{words}</a></li>{/each}</ul>
 		</div></nav>
@@ -58,7 +58,12 @@
 	main { max-width: 760px; margin: 0 auto; padding: 8px calc(16px + var(--r)) 40px 16px; }
 	.contents:focus { outline: none; }
 	.contents:focus .toc { outline: 3px solid var(--nys-color-theme); outline-offset: 2px; }
-	.toc { margin: 1rem 0; padding: .75rem 1rem; border-top: 3px solid var(--nys-color-theme); background: var(--nys-color-theme-weaker); }
+	.toc { margin: 1rem 0; }
+	.toc:not(.box) { padding: .75rem 1rem; border-top: 3px solid var(--nys-color-theme); background: var(--nys-color-theme-weaker); }
+	/* the About page's boxes, one for each section, as on BoardStat's About page */
+	.page :global(.box) { padding: 1rem 1.25rem; border: 1px solid #949494; border-radius: 6px; background: #fff; }
+	.text :global(section.box) { margin: 1rem 0; }
+	main:has(.box) { max-width: max(760px, 28rem); } /* very big text: room for a word beside its meaning in a box */
 	.toc h2 { margin: 0; font: 700 1.0625rem/1.4 var(--nys-font-family-heading); color: var(--nys-color-theme-strong); }
 	.toc ul { list-style: none; margin: 0; padding: 0; }
 	.toc a { display: flex; align-items: center; min-height: 44px; padding: 3px 0; line-height: 1.3; font-size: 1.0625rem; }
@@ -76,6 +81,7 @@
 	main a { color: var(--nys-color-link); }
 	.body > :global(* > h2:first-child) { margin-top: 1rem; }
 	.text :global(h2) { font: 700 clamp(1.5rem, 1.3rem + .9vw, 2rem)/1.4 var(--nys-font-family-heading); margin: 2.25rem 0 .75rem; color: var(--nys-color-theme-strong); }
+	.text :global(.box > h2) { margin-top: 0; }
 	.text :global(h3) { font: 700 clamp(1.2rem, 1.13rem + .3vw, 1.375rem)/1.36 var(--nys-font-family-heading); margin: 1.75rem 0 .5rem; padding-bottom: .25rem; border-bottom: 1px solid var(--nys-color-theme-weak); color: var(--nys-color-theme-strong); }
 	.text :global(a) { color: var(--nys-color-link); }
 	.text :global(li) { margin-bottom: .35rem; }
@@ -89,19 +95,21 @@
 	.text :global(.small) { font-size: .875rem; color: var(--nys-color-text-weak); }
 	@media (max-width: 767px) { :global(html) { scroll-padding-top: 6.5rem; } } /* the bar has two rows there */
 	@container (37.5rem <= width < 62.5rem) { .toc ul { columns: 2; column-gap: 1.5rem; } .toc li { break-inside: avoid; } }
+	@container (width < 20rem) { .page :global(.box) { padding: .5rem .25rem; } } /* very big text on a phone: the words need the room */
 	/* beside the text on a computer, and it stays in view */
 	@container (width >= 62.5rem) {
-		main { display: grid; grid-template-columns: 17rem minmax(0, 760px); column-gap: 2.5rem; align-items: start; max-width: 1104px; }
+		main, main:has(.box) { display: grid; grid-template-columns: 17rem minmax(0, 760px); column-gap: 2.5rem; align-items: start; max-width: 1104px; }
 		.head { grid-column: 2; }
 		.body { grid-column: 2; }
 		.contents { grid-column: 1; grid-row: 1 / span 2; align-self: stretch; }
 		.toc { position: sticky; top: 68px; max-height: calc(100vh - 84px); overflow-y: auto; margin-top: 1.25rem; }
 		.toc a { min-height: 34px; }
+		.text :global(section.box) { margin: 2rem 0; }
 	}
 	/* a word beside its meaning, where there is room */
 	@container (width >= 37.5rem) {
 		.text :global(dl) { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); gap: .6rem 1.25rem; }
 		.text :global(dt), .text :global(dd) { margin: 0; }
 	}
-	@media print { .toc, .text :global(.to-top) { display: none; } }
+	@media print { .toc, .text :global(.to-top) { display: none; } .text :global(section.box) { padding: 0; border: 0; } }
 </style>
