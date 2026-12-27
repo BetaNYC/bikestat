@@ -1,6 +1,13 @@
 /* BetaNYC's theme on NYSDS tokens, from the POPS site's code/nysds.py (STEPS_CSS, TOKEN_MAP_CSS)
    and code/site_nav.py (PALETTE): BetaNYC blue as the NYSDS theme, BetaNYC fonts in every NYSDS
    font token, so nothing falls back to the State's fonts. Loaded after @nysds/styles, so these win. */
+/* BetaNYC's two fonts, from this site, so no other company is asked: Poppins for text, Roboto for headings. Latin letters, and only
+   the weights in use. The files SLAM has, and Poppins 600 for the map's buttons: @fontsource/poppins and @fontsource/roboto 5.3.1.
+   Licenses (SIL OFL 1.1): static/fonts/OFL-Poppins.txt and OFL-Roboto.txt. */
+@font-face { font-family: Poppins; font-weight: 400; font-display: swap; src: url('/fonts/poppins-400.woff2') format('woff2'); }
+@font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url('/fonts/poppins-600.woff2') format('woff2'); }
+@font-face { font-family: Poppins; font-weight: 700; font-display: swap; src: url('/fonts/poppins-700.woff2') format('woff2'); }
+@font-face { font-family: Roboto; font-weight: 700; font-display: swap; src: url('/fonts/roboto-700.woff2') format('woff2'); }
 :root {
 	--nys-color-theme-faint: #f9faff; --nys-color-theme-weaker: #eef4ff; --nys-color-theme-weak: #b8d6ff;
 	--nys-color-theme-mid: #2359a8; --nys-color-theme: #2359a8; --nys-color-theme-strong: #1a4380; --nys-color-theme-stronger: #1a4380;
@@ -12,7 +19,10 @@
 	--nys-font-family-alt: var(--headf);
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: #fff; color: var(--nys-color-ink); font: 400 16px/1.5 var(--nys-font-family-body); }
+html, body { margin: 0; height: 100%; background: #fff; color: var(--nys-color-ink); font: 400 1rem/1.5 var(--nys-font-family-body); }
+/* A closed iPhone Duo: Safari's own buttons can sit on the right 84px of the page, so nothing to tap or read goes there (as on BetaNYC's other maps). */
+:root { --r: 0px; }
+@media (device-width: 466px) and (min-width: 450px) and (max-width: 500px) { :root { --r: 84px; } }
 :focus-visible { outline: 3px solid var(--nys-color-focus); outline-offset: 2px; }
 .maplibregl-canvas:focus-visible { outline-offset: -3px; } /* the map cuts off anything outside its edge */
 .vh { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

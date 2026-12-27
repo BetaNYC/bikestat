@@ -2,7 +2,7 @@
 // code, a year or a month sets the filter to it, a second click puts back what was there, and the
 // "Applied" chips show what is set with a way to clear each. Pure functions on the filter `f`
 // (state.js's shape), tested in tests/drill.test.mjs. Each changes `f` in place.
-import { CATEGORIES } from './sql.js';
+import { CATEGORIES } from './filters.js';
 import { defaults } from './state.js';
 import { categoryLabel, codeLabel, monthSpan } from './labels.js';
 
@@ -26,14 +26,18 @@ export function pickCode(f, key) {
 /** The months of year `y`, within the data. */
 export const yearRange = (y, meta) => [clampTo(meta)(`${y}-01`), clampTo(meta)(`${y}-12`)];
 
+/** The months to go back to: those from before the first click, or the default ones. */
+const before = (meta, prev) => prev ?? [defaults(meta).startDate, defaults(meta).endDate];
+/** Is there anything to go back to? Not when the filter has those months already: in a year's first month, say. */
+export const canGoBack = (f, meta, prev) => before(meta, prev).join() !== [f.startDate, f.endDate].join();
+
 /**
  * Set the months to `range`; if they already are, put back `prev` (the months before the first
  * click, or the default months). Returns the months to put back next time.
  */
 function pickRange(f, range, meta, prev) {
 	if (f.startDate === range[0] && f.endDate === range[1]) {
-		const back = prev ?? [defaults(meta).startDate, defaults(meta).endDate];
-		[f.startDate, f.endDate] = back;
+		[f.startDate, f.endDate] = before(meta, prev);
 		return null;
 	}
 	const keep = prev ?? [f.startDate, f.endDate];

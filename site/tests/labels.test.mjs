@@ -1,12 +1,16 @@
 // Labels (src/lib/labels.js): only what a source says, or the code itself. Run: npm test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { categoryLabel, codeLabel, areaLabel, matchesArea, monthSpan, LAW } from '../src/lib/labels.js';
+import { allAreas, categoryLabel, codeLabel, areaLabel, matchesArea, monthSpan, LAW } from '../src/lib/labels.js';
 
 test('categories show the code; DBIKE, which NYPD does not define, is the code alone', () => {
 	assert.equal(categoryLabel('BIKE'), 'Bicycle (BIKE)');
 	assert.equal(categoryLabel('DBIKE'), 'DBIKE');
 	assert.equal(categoryLabel('XYZ'), 'XYZ');
+});
+
+test('every area of a kind', () => {
+	assert.deepEqual(['borough', 'nypd_precinct', 'neighborhood'].map(allAreas), ['All Boroughs', 'All Police Precincts (where the point is)', 'All Neighborhoods (NTA)']);
 });
 
 test('codes carry their law, from the chg_law_cd column description, and no invented description', () => {

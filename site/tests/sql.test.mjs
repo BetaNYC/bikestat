@@ -1,7 +1,12 @@
-// The SQL builders (src/lib/sql.js). Run: npm test. Pure strings; the DuckDB run is in pipeline.test.mjs.
+// The filters (src/lib/filters.js), the grid (src/lib/grid.js), and version 1.0's SQL (tests/old/sql.js), which
+// scripts/parity.mjs checks the site's counting against. Run: npm test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as S from '../src/lib/sql.js';
+import * as F from '../src/lib/filters.js';
+import * as G from '../src/lib/grid.js';
+import * as Q from './old/sql.js';
+
+const S = { ...F, ...G, ...Q };
 
 const all = Object.fromEntries(S.CATEGORIES.map((c) => [c, true]));
 const base = { startDate: '2026-01', endDate: '2026-09', geo: 'citywide', identifier: '', vehicles: all, code: '' };

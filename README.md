@@ -21,7 +21,7 @@ City's bike route network.
 - **Data current as of:** summonses 2018-01-01 to 2026-09-30 (NYPD's year-to-date dataset last
   updated 2026-11-05, the historic dataset 2026-04-28); bike routes last updated 2026-07-24;
   district lines NYC Planning release 26c. The published site rebuilds every Monday and shows its
-  own dates under "About the data."
+  own dates on the About page.
 
 A summons is an enforcement record. It shows where and when a summons was written. It is not a
 record of a crash, an injury or a danger, and a count of summonses says as much about where
@@ -47,20 +47,25 @@ enforcement happens as about what people do.
   white edge over a light dim outside it.
 - A **Hide legend** button folds the legend into a **Show legend** pill. It starts open on a
   desktop and folded on a phone, and the device remembers the choice.
-- On a desktop, **Hide filters** at the top of the panel gives the map the full width. A **Show
-  filters** button at the top right of the map brings it back, next to the total and the applied
-  filters, which can still be cleared there. The device remembers the choice; the link does not
-  change. On a phone the panel stays the "Filters and totals" sheet, which Escape also closes.
+- The blue bar, the map's buttons (zoom in, zoom out, 3D) and the **Map options** panel are the same as
+  on SLAM and BoardStat (#49). The × closes the panel and a round **Map options** button at the bottom right
+  opens it. On a desktop, closing it gives the map the full width; the total and the applied filters
+  stay at the top right, where they can still be cleared. The device remembers the choice; the link does
+  not change. On a phone the panel starts closed and comes up over half of the map, which Escape also
+  closes; the total stays in the strip at the bottom.
 - The map tips at the bottom left (what the circles, chips or columns mean) close with their ×
   button ("Hide map tips"); a **Map tips** button in the same corner brings them back. The device
-  remembers the choice. A notice that the backup street map is in use stays visible either way.
+  remembers the choice. A notice that the backup street map is in use, or that no street map loaded, stays
+  visible either way.
 - Download the summonses in view as CSV. It keeps NYPD's fields and the `neighborhood` NTA name,
   and adds `neighborhood_label` ("Name (Borough)") next to it.
-- The view is kept in the URL, so a link opens the same filters.
-- **About the data** is its own page, `/about/`, with a link back to the map (to the
-  same view). It holds the sources, what BetaNYC changed, the data dates, the context layer's
-  method, what an issuing command is, and how AI tools were used. The panel keeps one line,
-  "Sources and what BetaNYC changed", linking there.
+- The view is kept in the URL, so a link opens the same filters. A link with a place and zoom opens there, also
+  when it has an area; a link with only an area flies to it.
+- **About** in the bar opens "About BikeStat", its own page, `/about/`. The **Map** tab there goes back to the
+  same view. It has a table of contents, how to read the map, a glossary, the extra layers, the sources and
+  their dates, and how AI tools were used. The summons dates are under the title; each thing is said in full once.
+  "What BetaNYC changed" is a page under it, `/about/changes/`, by dataset (#51).
+  The panel keeps one line linking to both. A change to the data goes on that page and in this file.
 - **Context layer, "Cyclist deaths and ghost bikes"** (one switch, off by default, kept in the
   link as `ctx=1`): crashes in which NYPD recorded a cyclist killed, and ghost bikes from
   OpenStreetMap. The layer ignores every filter (dates, vehicle types, codes and areas): it always
@@ -95,12 +100,13 @@ script: [`docs/summons-point-position.md`](docs/summons-point-position.md). How 
   and colored by vehicle type. A pile stops at 12 chips with the total written above; past 12, the
   chips show the point's mix of vehicle types in proportion. Where two totals would overlap, the
   bigger one is shown.
-- **3D:** the **3D** button under the zoom buttons tilts the map, and each pile stands up as a
+- **3D:** the **3D** button under the zoom buttons (blue when on) tilts the map, and each pile stands up as a
   column. Its height is its number of summonses, with no cap, so a pile of 400 is ten times as tall
   as a pile of 40. The height is scaled so the tallest column in view stays readable (at most about
   300 pixels); a pile of 12 or fewer is one disc per summons, and a bigger one is one band of color
   per vehicle type. The total is on top. Turn and tilt with a right-click drag (or Ctrl and drag),
-  Shift and the arrow keys, or two fingers. **2D** lays them flat again. A tilted link opens tilted.
+  Shift and the arrow keys, or two fingers. Pressing **3D** again lays them flat and
+  turns the map back north. A tilted link opens tilted.
 - **Too many to pile up** (flat: more than 40,000 chips in and around the view; 3D: more than
   12,000 points): the grid again, with a note to zoom in or pick fewer months.
 
@@ -163,7 +169,7 @@ ESCOOTER row in 2019) and no MOPED or DBIKE rows before 2025, so compare years w
 
 Data current as of 2026-12-04: crashes 2012-07-13 to 2026-11-24 (h9gi-nx95 last updated
 2026-12-04); ghost bikes as of OpenStreetMap's 2026-12-04T19:58:51Z state. The site shows its own
-dates in "About the data."
+dates on the About page.
 
 - **Cyclist deaths.** Crashes with `number_of_cyclist_killed` above 0: 273 crashes, 274 cyclists
   killed. By year, 2012 to 2026: 6, 11, 20, 15, 18, 26, 10, 31, 29, 19, 19, 31, 22, 10, 6 (2026
@@ -208,10 +214,13 @@ dates in "About the data."
   writes `ghost_bikes.LICENSE.txt` beside it, and the file itself carries `license` and
   `attribution` fields. The map credits OpenStreetMap contributors whenever the layer is on.
 - NYC Open Data files: NYC Open Data's terms of use.
+- Fonts: Poppins and Roboto, served by the site itself (`site/static/fonts/`), under the SIL Open Font License 1.1;
+  the license files are beside them.
 
 ## What BetaNYC changed
 
-This is BetaNYC's copy, not the official record. BetaNYC modified the data:
+This is BetaNYC's copy, not the official record. BetaNYC modified the data. The site has a shorter version for
+readers, `/about/changes/` (`site/src/lib/ui/Changes.svelte`); change both together.
 
 - Kept only the vehicle categories BIKE, EBIKE, ESCOOTER, DBIKE and MOPED.
 - Grouped two law labels on the map. NYPD's `chg_law_cd` for the New York City Traffic Rules is
@@ -222,8 +231,10 @@ This is BetaNYC's copy, not the official record. BetaNYC modified the data:
   own code.
 - Left out the license plate number and plate state (`reg_plate_num`, `reg_state_cd`). They are
   never downloaded. Every other field NYPD publishes is kept, except Socrata's map-point column
-  (`latitude` and `longitude` hold the same point).
-- Where a summons is in both datasets, kept it once (the year-to-date copy).
+  (`latitude` and `longitude` hold the same point). A field added later is not downloaded until somebody
+  has read what is in it (`COLUMNS` in `pipeline/fetch_summons.py`).
+- Took each year whole from one place: the historic dataset if it has that year, else the year-to-date
+  one, else our last copy of it (`choose_years` in `pipeline/build.py`). They are never mixed.
 - Placed each point in the release 26c districts: inside a district first, then on its line; on a
   tie, the lowest `cartodb_id`. A borough is the borough of that community district.
 - Summonses with no usable location are counted but not mapped.
@@ -267,9 +278,9 @@ We are telling you this under [BetaNYC's AI policy](https://beta.nyc/about/ai-po
 BetaNYC staff built BikeStat with the help of Claude, an AI coding assistant made by Anthropic.
 BetaNYC staff set the goals, chose the data and the design, and decided what to publish. The AI
 tool read the City's dataset schemas, drafted the code, tests and documentation (including this
-README and the site's About panel), and checked the site in a headless browser. Changes were
-checked by automated tests. As of 2026-12-04, BetaNYC staff have not yet reviewed the published
-site, as BetaNYC's AI policy asks for anything AI helped make; this line will change when they have.
+README and the site's About page), and checked the site in a headless browser. Changes were
+checked by automated tests. BetaNYC staff tested this version of BikeStat (2.0) before it was
+published, and finished on December 26, 2026.
 
 ## Run it
 
@@ -291,6 +302,16 @@ npm test
 npm run dev                          # or: npm run build && npm run preview
 ```
 
+No need to ask the City for anything just to work on the site: `uv run pipeline/repack.py` makes the
+small packed files from the Parquet and GeoJSON files the site publishes (`/data/...`), once they are in
+`site/static/data`.
+
+What the map loads is in `data/packed/`: one small file of counts per year and the bike routes, in the
+layout of [`map-core/packed.js`](map-core/packed.js). The browser counts them in memory
+(`site/src/lib/data/`). The Parquet and GeoJSON files next to them hold the same facts, for people. The
+CSV files are read only when someone presses the download button. For now there is also
+`summons/<year>.bin`, for people who still have BikeStat 1.1 open when 2.0 goes live (#45).
+
 The fetch scripts make one request at a time, at least two seconds apart, honor `Retry-After`,
 and skip a dataset whose `rowsUpdatedAt` has not changed (`--force` fetches anyway).
 `fetch_station_houses.py` makes one request to NYPD's precincts page and downloads PAD (about 709
@@ -309,10 +330,13 @@ uv run --no-project --with "duckdb>=1.1,<3" python -m unittest discover -s pipel
 cd site && npm test && npm run build
 npx playwright install chromium      # once
 npm run test:a11y                    # needs the data (step 1) and a fresh build
+ALL_BROWSERS=1 npm run test:a11y     # also in Firefox and WebKit (npx playwright install firefox webkit)
+cd .. && node scripts/parity.mjs     # the same numbers as version 1.0's SQL, for 2,000 random filters
+node scripts/same_site.mjs OLD NEW   # two builds side by side: 33 links, every word, the picture, the CSV
 ```
 
 `npm run test:a11y` opens the built site in a browser and runs [axe](https://github.com/dequelabs/axe-core)
-(WCAG 2.0, 2.1 and 2.2, A and AA) on the map, with the panel open and hidden, and on the About
+(WCAG 2.0, 2.1 and 2.2, A and AA) on the map at seven window sizes, with the panel open and hidden, and on the About
 page, at 1440x900 and 390x844. It also checks what axe cannot see: the map tip does not cover the map
 credit; every keyboard stop on the map page shows where focus is; focus stays close by when a panel, chip,
 bar or card goes away; Tab never reaches what the phone panel covers; the skip link keeps the filters; a new
@@ -321,13 +345,30 @@ on an accessibility warning from Svelte, such as a click on something the keyboa
 request runs both, and any serious or critical problem fails it. An automated scan finds only some problems; it does not replace
 testing with people who use assistive technology.
 
+The small modules that BetaNYC's maps share are in [`map-core/`](map-core/README.md), with their own tests. This site
+reads them where they are; other sites copy them. It uses `load`, `packed`, `piles`, `shapes` and the visit counter.
+
+Where things are in `site/src/lib/`:
+
+| Part | What |
+|---|---|
+| `data/` | Loads the files and counts in memory. No drawing |
+| `state.js` | Reads and writes the link |
+| `layers/` | One module per map layer: `area`, `routes`, `summonses`, `context`, `stations`. Each has `add`, `update`, `remove`, and `tap` where a tap opens a card |
+| `drawing.js` | Draws the filter on the map: gets what each layer needs and says what did not load. It brings the map's code, so the page loads it after the total |
+| `map.js`, `basemap.js` | The map, its buttons, the order of the layers, the street map under it |
+| `ui/` | The panels and controls: filters, totals, legend, tips, summary, problems, About |
+| `filters.js`, `labels.js`, `chips.js`, `grid.js`, `palettes.js`, `context.js`, `stations.js`, `drill.js` | The rules: what counts, what things are called, sizes and colors, what the cards say |
+
+`routes/+page.svelte` only wires these together.
+
 ## Quarterly refresh
 
-NYPD updates the summons data quarterly. The site rebuilds itself every Monday
-(`.github/workflows/deploy.yml`), and a run picks up new data on its own. After NYPD posts an update:
+NYPD updates the summons data quarterly. The data is built again every Monday
+(`.github/workflows/data.yml`), and a run picks up new data on its own. After NYPD posts an update:
 
 1. Check the run in the Actions tab: its summary line gives the newest date and the row count.
-2. Open the site and check the newest month, the totals by vehicle type, and "About the data."
+2. Open the site and check the newest month, the totals by vehicle type, and the About page.
 3. If NYPD added or renamed a column, `fetch_summons.py` stops and says which; read the data
    dictionary before changing the script.
 4. When a new year starts, the historic dataset (`bme5-7ty4`) takes the old year's rows. The build
@@ -337,9 +378,36 @@ NYPD updates the summons data quarterly. The site rebuilds itself every Monday
 
 ## Deploy
 
-GitHub Pages, published from Actions at the plain `github.io` address under `/bikestat`, with
-`<meta name="robots" content="noindex">`. Anyone with the link can open it. Add the repository
-secret `SOCRATA_APP_TOKEN` for the City's higher rate limit. Built data is never committed.
+GitHub Pages, published from Actions at <https://bikestat.beta.nyc>, with
+`<meta name="robots" content="noindex">`. Anyone with the link can open it. Three workflows:
+
+| Workflow | When | What |
+|---|---|---|
+| Build the data (`data.yml`) | Mondays, or by hand | Asks the City, builds the data, saves it, then starts the next one |
+| Build and deploy (`deploy.yml`) | Every push to `main`, or by hand | Builds the site with the data saved last, and publishes it |
+| Put back a saved version (`put-back.yml`) | By hand | The undo button: a whole old site, data included |
+
+The saved data is in this repository's release named `data`, which does not expire. The newest five copies are
+kept. So a change to a page goes live without asking the City for anything, also when its servers are down. If
+a data run fails, the site stays as it is.
+
+Nothing is saved, and the run fails, when a year is missing or has lost more than a tenth of its summonses since the
+last copy (`scripts/check_data.py`), or when a file has a plate column (`scripts/no_plates.sh`). If NYPD really did
+take that many back, run "Build the data" by hand with "Use what NYPD has now...". It is for fewer summonses, never
+for a year that is all gone. Only `main` saves and publishes data.
+Once a year NYPD takes the finished year out of its year-to-date file, months before it is in the historic one: our
+last copy fills that gap (`pipeline/fetch_summons.py`), and the About page says so. If the end of the old year was
+never posted, the page names those months, so a zero does not look like nobody got a summons.
+
+**To change the data code** (`pipeline/`): after the merge, run "Build the data" by hand, or wait for Monday. A
+push alone only packs the saved data again (`pipeline/repack.py`).
+
+**To undo a release:** Actions tab > "Put back a saved version" > Run workflow > type the version, such as
+`release-1.1`. It turns "Build and deploy" off, so nothing replaces the old site. To go on: fix the code, then
+Actions tab > "Build and deploy" > Enable workflow > Run workflow. How to save a version is at the top of
+`put-back.yml`.
+
+Add the repository secret `SOCRATA_APP_TOKEN` for the City's higher rate limit. Built data is never committed.
 
 Link previews use `site/static/img/social-card.png` (1200×630), named in the Open Graph and
 `twitter:` tags in `site/src/app.html`. Its source is `design/social-card/`: `index.html` lays out
@@ -362,7 +430,7 @@ workflows), SLAM (basemap), and the POPS map (design tokens from the New York St
 Code: [MIT License](LICENSE), Copyright (c) 2026 BetaNYC, a project of the Fund for the City of
 New York.
 
-Text and other content BetaNYC made for BikeStat (this README, the site's words and About panel):
+Text and other content BetaNYC made for BikeStat (this README, the site's words and About page):
 [Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/),
 BetaNYC, a project of the Fund for the City of New York.
 

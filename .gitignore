@@ -15,3 +15,5 @@ __pycache__/
 research/screens/
 .DS_Store
 .playwright-mcp/
+# A copy of a saved site, for real data in tests (scripts/real_data.sh)
+site/.real/

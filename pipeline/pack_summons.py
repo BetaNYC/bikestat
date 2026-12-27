@@ -1,41 +1,21 @@
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["duckdb>=1.1,<3"]
-# ///
 """
-Pack BikeStat's per-year summons tables into compact columnar binary cubes (`<year>.bin`)
-for the browser's plain-JS query engine (no DuckDB-WASM needed) plus per-year CSV files
-(`<year>.csv`) loaded lazily only when a visitor clicks "Download these summonses (CSV)".
+Pack one year of summonses into the small file the site counts from (`packed/summons-<year>.bin`), and
+write the year's CSV (`summons/<year>.csv`), which the site reads only for "Download these summonses (CSV)".
 
-Format `BKS1` (little-endian, 4-byte aligned typed arrays):
-  0..4    magic b"BKS1"
-  4..8    uint32 header_len
-  8..     UTF-8 JSON header: {y, nP, nF, ntas, codes, cmds}
-          padded with NUL bytes to a 4-byte boundary
-  Places (length nP, sorted by lat5, lon5, districts):
-    lat5  int32[nP]   (0 = unmapped / has_geom false)
-    lon5  int32[nP]   (0 = unmapped / has_geom false)
-    cb    uint16[nP]  (0 = null)
-    nta   uint16[nP]  (0 = null, 1..len(ntas) -> ntas[v-1])
-    cc    uint8[nP]   (0 = null)
-    asm   uint8[nP]   (0 = null)
-    sen   uint8[nP]   (0 = null)
-    pct   uint8[nP]   (0 = null)
-    padded to 2-byte boundary
-  Facts (length nF, sorted by pt_id, month, veh, code, cmd):
-    dpt   uint16[nF]  (delta-encoded pt_id: pt[0]=dpt[0], pt[i]=pt[i-1]+dpt[i])
-    code  uint16[nF]  (index into header.codes)
-    n     uint16[nF]  (exact summons count in bucket)
-    month uint8[nF]   (1..12)
-    veh   uint8[nF]   (0..4 in CATEGORIES order)
-    cmd   uint8[nF]   (0 = null, 1..len(cmds) -> cmds[v-1])
-    dmin  uint8[nF]   (min day-of-month 1..31)
-    dmax  uint8[nF]   (max day-of-month 1..31)
-
-Can be called by pipeline/build.py directly from an in-memory DuckDB table `summons`,
-or run standalone to convert existing `site/static/data/summons/*.parquet` files.
+The file's layout is map-core/packed.js. What is in it, one number per place or per row:
+  meta      year, ntas (neighborhood names), codes ([law, code]), cmds (issuing commands)
+  places    sorted by lat5, lon5, districts:
+    lat5, lon5            the map point, degrees x 100,000 (0 = no usable location)
+    cb, cc, asm, sen, pct community district, council, Assembly, Senate, precinct (0 = none)
+    nta                   neighborhood: 0 = none, else ntas[nta - 1]
+  rows      summonses alike in place, month, vehicle, code and command, added up; sorted in that order:
+    place                 index of the place
+    code                  index in codes
+    n                     how many summonses
+    month, veh            1..12; 0..4 in CATEGORIES order
+    cmd                   0 = none, else cmds[cmd - 1]
+    dmin, dmax            first and last day of the month they were given
 """
-import argparse
 import json
 import pathlib
 import struct
@@ -43,8 +23,9 @@ import sys
 
 import duckdb
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEFAULT_DIR = ROOT / "site/static/data/summons"
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "map-core"))
+from packed import pack  # noqa: E402
+
 CATEGORIES = ("BIKE", "EBIKE", "ESCOOTER", "DBIKE", "MOPED")
 VEH_IDX = {v: i for i, v in enumerate(CATEGORIES)}
 PLATES = ("reg_plate_num", "reg_state_cd")
@@ -57,8 +38,8 @@ DOWNLOAD_COLS = (
 )
 
 
-def encode_year(con: duckdb.DuckDBPyConnection, source_sql: str, year: int) -> bytes:
-    """Encode one year's summons rows from `source_sql` into the BKS1 binary format."""
+def year_columns(con: duckdb.DuckDBPyConnection, source_sql: str, year: int) -> tuple[dict, list[tuple]]:
+    """One year's summonses from `source_sql`: the meta and the columns for pack()."""
     places = con.execute(f"""
         SELECT lat5, lon5, community_board, city_council, assembly, senate, nypd_precinct, neighborhood
         FROM ({source_sql})
@@ -101,88 +82,64 @@ def encode_year(con: duckdb.DuckDBPyConnection, source_sql: str, year: int) -> b
         GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
     """).fetchall()
 
-    # Sort by place index first so delta-encoded pt_id compresses tightly with gzip
+    # by place first, so the differences between places are small and gzip well
     rows.sort(key=lambda r: (place_idx[r[:8]], r[8], VEH_IDX[r[9]], code_idx[(r[10], r[11])], cmd_idx.get(r[12], 0)))
 
-    nP, nF = len(places), len(rows)
-    if nP > 65535:
-        raise ValueError(f"year {year}: {nP} distinct places exceeds uint16 limit")
-    if len(codes) > 65535 or len(ntas) > 65534 or len(cmds) > 254:
-        raise ValueError(f"year {year}: dictionary overflow (codes={len(codes)}, ntas={len(ntas)}, cmds={len(cmds)})")
-
-    hdr = json.dumps(
-        {"y": int(year), "nP": nP, "nF": nF, "ntas": ntas, "codes": [list(c) for c in codes], "cmds": cmds},
-        separators=(",", ":"),
-    ).encode("utf-8")
-    pad1 = (4 - ((8 + len(hdr)) % 4)) % 4
-
-    p_buf = b"".join([
-        struct.pack(f"<{nP}i", *(r[0] if r[0] is not None else 0 for r in places)),
-        struct.pack(f"<{nP}i", *(r[1] if r[1] is not None else 0 for r in places)),
-        struct.pack(f"<{nP}H", *(r[2] or 0 for r in places)),
-        struct.pack(f"<{nP}H", *(nta_idx.get(r[7], 0) for r in places)),
-        struct.pack(f"<{nP}B", *(r[3] or 0 for r in places)),
-        struct.pack(f"<{nP}B", *(r[4] or 0 for r in places)),
-        struct.pack(f"<{nP}B", *(r[5] or 0 for r in places)),
-        struct.pack(f"<{nP}B", *(r[6] or 0 for r in places)),
-    ])
-    pad2 = len(p_buf) % 2
-
-    pts = [place_idx[r[:8]] for r in rows]
-    dpts = [pts[0]] + [pts[i] - pts[i - 1] for i in range(1, nF)] if nF else []
-    counts = [r[13] for r in rows]
-    if counts and max(counts) > 65535:
-        raise ValueError(f"year {year}: bucket count {max(counts)} exceeds uint16 limit")
-
-    f_buf = b"".join([
-        struct.pack(f"<{nF}H", *dpts),
-        struct.pack(f"<{nF}H", *(code_idx[(r[10], r[11])] for r in rows)),
-        struct.pack(f"<{nF}H", *counts),
-        struct.pack(f"<{nF}B", *(r[8] for r in rows)),
-        struct.pack(f"<{nF}B", *(VEH_IDX[r[9]] for r in rows)),
-        struct.pack(f"<{nF}B", *(cmd_idx.get(r[12], 0) for r in rows)),
-        struct.pack(f"<{nF}B", *(r[14] for r in rows)),
-        struct.pack(f"<{nF}B", *(r[15] for r in rows)),
-    ])
-    return b"BKS1" + struct.pack("<I", len(hdr)) + hdr + (b"\x00" * pad1) + p_buf + (b"\x00" * pad2) + f_buf
+    col = lambda i, src=places: [r[i] or 0 for r in src]  # noqa: E731
+    return {"year": int(year), "ntas": ntas, "codes": [list(c) for c in codes], "cmds": cmds}, [
+        ("lat5", "i32", col(0), "differences"),
+        ("lon5", "i32", col(1)),
+        ("cb", "u16", col(2)),
+        ("nta", "u16", [nta_idx.get(r[7], 0) for r in places]),
+        ("cc", "u8", col(3)),
+        ("asm", "u8", col(4)),
+        ("sen", "u8", col(5)),
+        ("pct", "u8", col(6)),
+        ("place", "u32", [place_idx[r[:8]] for r in rows], "differences"),
+        ("code", "u16", [code_idx[(r[10], r[11])] for r in rows]),
+        ("n", "u16", [r[13] for r in rows]),
+        ("month", "u8", [r[8] for r in rows]),
+        ("veh", "u8", [VEH_IDX[r[9]] for r in rows]),
+        ("cmd", "u8", [cmd_idx.get(r[12], 0) for r in rows]),
+        ("dmin", "u8", [r[14] for r in rows]),
+        ("dmax", "u8", [r[15] for r in rows]),
+    ]
 
 
-def write_year_files(con: duckdb.DuckDBPyConnection, source_sql: str, year: int, out_dir: pathlib.Path, write_csv: bool = True) -> dict:
-    """Write `<year>.bin` (and optionally `<year>.csv` for lazy CSV download) into `out_dir`."""
+def encode_year(con: duckdb.DuckDBPyConnection, source_sql: str, year: int) -> bytes:
+    """One year's summonses from `source_sql`, packed."""
+    return pack(*year_columns(con, source_sql, year))
+
+
+def pack_for_1_1(meta: dict, columns: list[tuple]) -> bytes:
+    """The same year as BikeStat 1.1 reads it (BKS1), for a page that was open when 2.0 came: it asks for
+    summons/<year>.bin, and without it shows the old total next to the new dates. The same columns in the same order;
+    only the place of a row is the step from the row before. #45 takes it out."""
+    col = {c[0]: c[2] for c in columns}
+    n_places, n_rows = len(col["lat5"]), len(col["n"])
+    head = json.dumps({"y": meta["year"], "nP": n_places, "nF": n_rows, **{k: meta[k] for k in ("ntas", "codes", "cmds")}}, separators=(",", ":")).encode()
+    out = b"BKS1" + struct.pack("<I", len(head)) + head
+    out += bytes(-len(out) % 4)
+    for name, kind, values, *_ in columns:
+        if name == "place":
+            out += bytes(len(out) % 2)
+            kind, values = "u16", [b - a for a, b in zip([0, *values], values)]
+        out += struct.pack(f"<{len(values)}{ {'i32': 'i', 'u16': 'H', 'u8': 'B'}[kind] }", *values)
+    return out
+
+
+def write_year_files(con: duckdb.DuckDBPyConnection, source_sql: str, year: int, site: pathlib.Path) -> None:
+    """Write `packed/summons-<year>.bin` and `summons/<year>.csv` under `site`, the published data folder, and for
+    now `summons/<year>.bin` for pages of 1.1 that are still open (#45 says when they can go)."""
     cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM ({source_sql})").fetchall()}
-    leaked = [c for c in PLATES if c in cols]
+    leaked = [c for c in cols if "plate" in c.lower() or c.lower() in PLATES]
     if leaked:
         raise SystemExit(f"year {year} has plate column(s) {leaked}; refusing to pack")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    blob = encode_year(con, source_sql, year)
-    bin_path = out_dir / f"{year}.bin"
-    bin_path.write_bytes(blob)
-    info = {"bin_kb": round(len(blob) / 1e3, 1)}
-    if write_csv:
-        csv_path = out_dir / f"{year}.csv"
-        con.execute(f"""
-            COPY (SELECT {DOWNLOAD_COLS} FROM ({source_sql}) ORDER BY violation_date, evnt_key)
-            TO '{csv_path}' (HEADER, DELIMITER ',')
-        """)
-        info["csv_kb"] = round(csv_path.stat().st_size / 1e3, 1)
-    return info
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Pack per-year summons Parquet files into BKS1 binary cubes + lazy CSV files.")
-    ap.add_argument("summons_dir", nargs="?", type=pathlib.Path, default=DEFAULT_DIR)
-    ap.add_argument("--no-csv", action="store_true", help="skip writing per-year CSV files")
-    args = ap.parse_args()
-    parquets = sorted(args.summons_dir.glob("*.parquet"))
-    if not parquets:
-        sys.exit(f"no *.parquet files in {args.summons_dir}")
-    con = duckdb.connect()
-    summary = {}
-    for fp in parquets:
-        year = int(fp.stem)
-        summary[year] = write_year_files(con, f"SELECT * FROM read_parquet('{fp}')", year, args.summons_dir, write_csv=not args.no_csv)
-    print(f"packed {len(summary)} year(s) in {args.summons_dir}: {summary}")
-
-
-if __name__ == "__main__":
-    main()
+    for d in ("packed", "summons"):
+        (site / d).mkdir(parents=True, exist_ok=True)
+    (site / "packed" / f"summons-{year}.bin").write_bytes(pack(*(year_data := year_columns(con, source_sql, year))))
+    (site / "summons" / f"{year}.bin").write_bytes(pack_for_1_1(*year_data))
+    con.execute(f"""
+        COPY (SELECT {DOWNLOAD_COLS} FROM ({source_sql}) ORDER BY violation_date, evnt_key)
+        TO '{site / "summons" / f"{year}.csv"}' (HEADER, DELIMITER ',')
+    """)

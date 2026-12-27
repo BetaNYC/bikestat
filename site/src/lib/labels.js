@@ -1,5 +1,5 @@
 // Words shown for codes. Only what a source says, or the code itself.
-import { lawGroup } from './sql.js';
+import { lawGroup } from './filters.js';
 import { ACTIVE } from './palettes.js';
 
 /**
@@ -29,7 +29,7 @@ export function categoryLabel(code) {
  * Traffic Law NYC = Local New York City Traffic Rules". */
 export const LAW = { VTL: 'NYS Vehicle and Traffic Law', NYC: 'NYC Traffic Rules' };
 
-/** "NYC 406B1" or "NYCTRR 406B1" -> "406B1 · NYC Traffic Rules" (lawGroup in sql.js). No
+/** "NYC 406B1" or "NYCTRR 406B1" -> "406B1 · NYC Traffic Rules" (lawGroup in filters.js). No
  * description: NYPD publishes none for the codes. */
 export function codeLabel(law, code) {
 	const g = lawGroup(law);
@@ -50,6 +50,8 @@ export const GEO_LABEL = {
 	nypd_precinct: 'Police Precinct (where the point is)',
 	neighborhood: 'Neighborhood (NTA)'
 };
+/** "All Police Precincts (where the point is)" @param {string} geo */
+export const allAreas = (geo) => `All ${GEO_LABEL[geo].replace(/ \(|$/, 's$&')}`;
 
 /**
  * How one area reads in lists and headings. From Crash Mapper's areas.js (community boards, and
@@ -102,4 +104,6 @@ export const MONTH_NAMES = MONTHS;
 export const monthName = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 /** "January 2026 to September 2026", or one month. */
 export const monthSpan = (a, b) => (a === b ? monthName(a) : `${monthName(a)} to ${monthName(b)}`);
+/** Months between `a` and `b` that NYPD never gave out (meta.json `gaps`), in words, or ''. */
+export const missingMonths = (meta, a = '', b = '9999') => (meta.gaps ?? []).filter((m) => m >= a && m <= b).map(monthName).join(', ');
 export const fmt = (n) => (n ?? 0).toLocaleString('en-US');

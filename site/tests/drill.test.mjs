@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as D from '../src/lib/drill.js';
 import { defaults } from '../src/lib/state.js';
-import { CATEGORIES } from '../src/lib/sql.js';
+import { CATEGORIES } from '../src/lib/filters.js';
 
 const meta = { min_month: '2018-03', max_month: '2026-09' };
 const fresh = () => defaults(meta);
@@ -39,6 +39,17 @@ test('year and month: the range is set within the data, a second click puts back
 	assert.equal(prev, null);
 	D.pickYear(f, 2026, meta, null);
 	assert.deepEqual([f.startDate, f.endDate], ['2026-01', '2026-09']);
+});
+
+test('nothing to go back to in a year’s first month', () => {
+	const january = { min_month: '2018-01', max_month: '2027-01' }, f = defaults(january);
+	assert.deepEqual([f.startDate, f.endDate], ['2027-01', '2027-01']);
+	assert.equal(D.canGoBack(f, january, null), false);
+	const prev = D.pickYear(f, 2026, january, null);
+	assert.equal(D.canGoBack(f, january, prev), true);
+	const g = fresh();
+	D.pickMonth(g, 2026, 3, meta, null);
+	assert.equal(D.canGoBack(g, meta, null), true); // a link to one month: back to the default ones
 });
 
 test('applied chips: only what differs from the defaults; clear one or all', () => {

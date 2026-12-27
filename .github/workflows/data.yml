@@ -1,0 +1,134 @@
+# Builds the data: every Monday, or by hand (Actions tab > Run workflow). It asks the City's servers, builds the
+# files, and saves them in the release named "data" (scripts/saved_data.sh). Then it asks "Build and deploy" to
+# publish the site with them. It never publishes by itself: only deploy.yml and put-back.yml may.
+#
+# If a source is down, or a year is missing or far smaller than last time (scripts/check_data.py), this run fails
+# and nothing else happens. The site stays as it is, and a change to its code can still go live, with the data
+# saved last. On another branch than main it only builds: it saves and publishes nothing.
+#
+# Be quiet with the City's servers: the raw downloads are saved too, and each fetch script first reads the
+# dataset's metadata and skips the download when rowsUpdatedAt has not changed. NYPD updates the summons data
+# quarterly, so most runs make three metadata requests and use the saved copy. The crash data (h9gi-nx95) updates
+# daily, so its few hundred rows are usually downloaded; the ghost bikes are one Overpass query a quarter.
+# District lines are committed (data/reference) and are not fetched here.
+#
+# Uses the repository secret SOCRATA_APP_TOKEN if there is one; without it the City's rate limit is lower.
+name: Build the data
+
+on:
+  workflow_dispatch:
+    inputs:
+      refresh_osm:
+        description: "Ask OpenStreetMap (Overpass) for the ghost bikes now, even if the copy is under 90 days old"
+        type: boolean
+        default: false
+      refresh_station_houses:
+        description: "Read NYPD's precincts page and geocode the station houses now, even if the copy is under 90 days old"
+        type: boolean
+        default: false
+      accept_fewer:
+        description: "Use what NYPD has now, even for years with far fewer summonses than last time (only after looking why)"
+        type: boolean
+        default: false
+  schedule:
+    # Mondays 12:23 UTC: 7:23 AM in New York in winter, 8:23 AM in summer.
+    - cron: "23 12 * * 1"
+
+permissions:
+  contents: write # to add files to the "data" release
+  actions: write # to start deploy.yml
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Get the raw downloads saved last
+        id: raw
+        run: |
+          code=0
+          scripts/saved_data.sh get raw data/raw || code=$?
+          test $code -eq 0 || test $code -eq 3
+          echo "found=$code" >> "$GITHUB_OUTPUT"
+
+      # Only for the first run: before 2.0 the raw downloads were in a cache. This step can go once there is a
+      # raw file in the "data" release.
+      - name: Or the ones from before there was a release
+        if: steps.raw.outputs.found == 3
+        uses: actions/cache/restore@v4
+        with:
+          path: data/raw
+          key: raw-none
+          restore-keys: raw-
+
+      - name: Fetch bike routes and summonses (skips what has not changed)
+        env:
+          SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}
+        run: |
+          uv run pipeline/fetch_routes.py
+          uv run pipeline/fetch_summons.py
+          uv run pipeline/fetch_crashes.py
+
+      # Context layer (#5). Ghost bikes are downloaded once a quarter (Noel, 2026-12-04): a saved copy under
+      # 90 days old is used as is, so most runs make no Overpass request. A manual run with refresh_osm asks
+      # now. One request at most; any failure stops the run, so an empty ghost-bike layer is never published.
+      - name: Ghost bikes from OpenStreetMap (Overpass, quarterly)
+        env:
+          REFRESH_OSM: ${{ inputs.refresh_osm && '--force' || '' }}
+        run: uv run pipeline/fetch_ghost_bikes.py $REFRESH_OSM
+
+      # NYPD station houses (#8). Once a quarter (or with refresh_station_houses): one request to NYPD's
+      # precincts page on nyc.gov, then the addresses are placed with NYC Planning's PAD file (about 709 MB,
+      # downloaded and deleted in the same step). If nyc.gov refuses the request, the run keeps the last copy
+      # (or the committed one in data/reference) and says so.
+      - name: NYPD station houses (nyc.gov and PAD, quarterly)
+        env:
+          REFRESH_SH: ${{ inputs.refresh_station_houses && '--force' || '' }}
+        run: uv run pipeline/fetch_station_houses.py $REFRESH_SH
+
+      - name: Build data
+        env:
+          ACCEPT_FEWER: ${{ inputs.accept_fewer }}
+        run: |
+          uv run pipeline/build.py
+          echo "Data through $(jq -r .max_date site/static/data/meta.json), $(jq -r .rows site/static/data/meta.json) summonses." >> "$GITHUB_STEP_SUMMARY"
+          echo "Context: $(jq -r .context.cyclist_deaths.crashes site/static/data/meta.json) crashes with a cyclist killed, $(jq -r .context.ghost_bikes.ghost_bikes site/static/data/meta.json) ghost bikes, $(jq -r .context.links.links site/static/data/meta.json) linked." >> "$GITHUB_STEP_SUMMARY"
+          echo "Station houses: $(jq -r .station_houses.placed site/static/data/meta.json) placed, checked $(jq -r .station_houses.checked site/static/data/meta.json). $(jq -r '.station_houses.fallback // ""' site/static/data/meta.json)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Planning releases: PAD $(jq -r .station_houses.pad_version site/static/data/meta.json), district lines $(jq -r .station_houses.district_release site/static/data/meta.json)." >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.kept_years | keys[] | "\(.): the files at NYPD do not have it whole now, so it comes from our last copy."' site/static/data/meta.json >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(jq -r .station_houses.same_release site/static/data/meta.json)" != "true" ]; then echo "::warning::Station houses were placed with a different PAD release than the district lines (#10)"; fi
+
+      # Both saved copies are public, so the plate check is here too: on both, before either is saved.
+      - name: No plate columns in what is saved
+        run: scripts/no_plates.sh data/raw site/static/data
+
+      # The built data first: if it is not whole, the raw downloads it came from are not saved either.
+      - name: Save the built data and the raw downloads
+        if: github.ref == 'refs/heads/main'
+        env:
+          ACCEPT_FEWER: ${{ inputs.accept_fewer }}
+        run: |
+          scripts/saved_data.sh save site-data site/static/data
+          scripts/saved_data.sh save raw data/raw
+
+      # After "Put back a saved version", deploy.yml is off: the data is saved, and the old site stays.
+      - name: Publish the site with it
+        if: github.ref == 'refs/heads/main'
+        run: |
+          state=$(gh api "repos/$GH_REPO/actions/workflows/deploy.yml" --jq .state) # no answer: this run fails
+          if [ "$state" = active ]; then
+            gh workflow run deploy.yml --ref "$GITHUB_REF_NAME"
+          else
+            echo "::warning::Build and deploy is off, so this data is saved but not published."
+          fi

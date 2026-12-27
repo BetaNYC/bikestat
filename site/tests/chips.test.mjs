@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../src/lib/chips.js';
-import { CATEGORIES } from '../src/lib/sql.js';
+import * as P from '../../map-core/piles.js';
+import { CATEGORIES } from '../src/lib/filters.js';
+import { chipCountSQL, stackPointsSQL } from './old/sql.js';
 import { CATEGORY, FACILITY } from '../src/lib/labels.js';
 import { lighten, LIGHTEN_FILL } from '../src/lib/basemap.js';
 import { PALETTES, palette, DEFAULT_PALETTE, readPaletteId } from '../src/lib/palettes.js';
@@ -71,23 +73,23 @@ test('discs: sizes follow the zoom, so a tilted column looks about as tall as a 
 	const d = C.discSize(16);
 	assert.ok(Math.abs(d.step - (d.h + d.gap)) < 1e-9);
 	const columnPx = (C.STACK_CAP * d.step) / C.metersPerPixel(16);
-	assert.equal(Math.round(columnPx), C.STACK_CAP * (C.DISC_HEIGHT_PX + C.DISC_GAP_PX));
+	assert.equal(Math.round(columnPx), C.STACK_CAP * (P.DISC_HEIGHT_PX + P.DISC_GAP_PX));
 	const flat = C.STACK_CAP * C.STACK_STEP_PX;
 	assert.ok(columnPx >= flat && columnPx * Math.sin((55 * Math.PI) / 180) <= flat * 1.05);
-	assert.ok(C.columnTop(16) > C.STACK_CAP * d.step);
+	assert.ok(C.stackColumns([{ lon: 0, lat: 0, n: C.STACK_CAP, BIKE: C.STACK_CAP }], 16).tops[0] > C.STACK_CAP * d.step); // the total stands over a full pile
 });
 
-test('discRing: a closed circle of DISC_SIDES points, r meters from the point', () => {
+test('discRing: a closed circle of 16 points, r meters from the point', () => {
 	const ring = C.discRing(-73.9365, 40.7969, 10);
-	assert.equal(ring.length, C.DISC_SIDES + 1);
+	assert.equal(ring.length, 16 + 1);
 	assert.deepEqual(ring[0], ring.at(-1));
 	const m = (a) => Math.hypot((a[0] + 73.9365) * 111320 * Math.cos((40.7969 * Math.PI) / 180), (a[1] - 40.7969) * 111320);
 	for (const pt of ring) assert.ok(Math.abs(m(pt) - 10) < 0.01);
 });
 
-test('stackDiscs: one disc per chip from the street up, with gaps, colored like the flat chips', () => {
-	const rows = [{ lon: -73.9, lat: 40.7, n: 3, ESCOOTER: 3 }, { lon: -73.8, lat: 40.6, n: 17, BIKE: 10, EBIKE: 7 }];
-	const fc = C.stackDiscs(rows, 16);
+test('tilted: one disc per chip from the street up, with gaps, colored like the flat chips', () => {
+	const rows = [{ lon: -73.9, lat: 40.7, n: 3, ESCOOTER: 3 }, { lon: -73.8, lat: 40.6, n: C.STACK_CAP, BIKE: 7, EBIKE: 5 }];
+	const { fc } = C.stackColumns(rows, 16, C.STACK_CAP, null);
 	assert.equal(fc.features.length, 3 + C.STACK_CAP);
 	const col = fc.features.filter((f) => f.properties.k === 1);
 	const { h, step } = C.discSize(16);
@@ -105,9 +107,9 @@ test('SQL: chip count caps each point, the stack query counts each category', ()
 	const p = { startDate: '2026-08', endDate: '2026-09', geo: 'citywide', identifier: '', code: 'NYCTRR 406B1',
 		vehicles: Object.fromEntries(CATEGORIES.map((c) => [c, true])) };
 	const box = [[-73.95, 40.79], [-73.92, 40.80]];
-	assert.match(C.chipCountSQL(p, box), /LEAST\(t, 12\)/);
-	assert.match(C.chipCountSQL(p, box), /has_geom AND lon5 BETWEEN/);
-	const s = C.stackPointsSQL(p, box);
+	assert.match(chipCountSQL(p, box), /LEAST\(t, 12\)/);
+	assert.match(chipCountSQL(p, box), /has_geom AND lon5 BETWEEN/);
+	const s = stackPointsSQL(p, box);
 	for (const c of CATEGORIES) assert.match(s, new RegExp(`veh_category = '${c}'\\) AS DOUBLE\\) AS "${c}"`));
 	assert.match(s, /406B1/);
 	assert.doesNotMatch(s, /plate/);
@@ -261,7 +263,7 @@ test('labels: a font each basemap serves, and plain notes for each mode', () => 
 	assert.match(C.drawNote('grid'), /Zoom in/);
 	assert.match(C.drawNote('dense', 'flat', 4200), /4,200 NYPD points.*fewer months/);
 	assert.match(C.drawNote('stacks', 'flat'), /one summons.*Press 3D/);
-	assert.match(C.drawNote('stacks', '3d'), /press 2D/);
+	assert.match(C.drawNote('stacks', '3d'), /press 3D again/);
 });
 
 test('chip zoom: chips from 12.6 (12.5 with an area), and 3D columns limited by points', () => {

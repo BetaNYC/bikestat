@@ -233,8 +233,29 @@ export async function chooseBasemap({ fetch: f = globalThis.fetch, timeoutMs = D
 	}
 }
 
-/** The one sentence the status line announces when the map switches to the backup mid-visit. */
-export const SWITCH_NOTE = 'Street map unavailable; using a backup map.';
+/** When no street map answers: a plain ground, so our own layers can still be drawn. It names no fonts, so MapLibre
+ * draws the letters itself. */
+export const PLAIN_STYLE = { version: 8, sources: {}, layers: [{ id: 'plain-ground', type: 'background', paint: { 'background-color': '#ecebe8' } }] };
+
+/**
+ * The backup street map, or the plain ground when that does not answer either.
+ * @param {{ fetch?: typeof fetch, timeoutMs?: number }} [opts] @returns {Promise<{ kind: 'fallback' | 'none', style: any }>}
+ */
+export async function chooseBackup({ fetch: f = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+	try {
+		const style = await withDeadline((signal) => f(FALLBACK_STYLE_URL, { signal }).then((r) => r.json()), timeoutMs);
+		if (isUsableStyle(style)) return { kind: 'fallback', style };
+	} catch { /* the plain ground */ }
+	return { kind: 'none', style: PLAIN_STYLE };
+}
+
+/** What the map tips say about the street map. `switched`: the backup took over in the middle of a visit. */
+export const STREET_NOTE = {
+	city: '',
+	fallback: 'The City street map did not load, so a backup map is shown.',
+	switched: 'Street map unavailable; using a backup map.',
+	none: 'No street map loaded, so there are no streets under the summonses and bike routes.'
+};
 
 /**
  * True if a MapLibre `error` event comes from the City basemap: a tile from its `esri` source
