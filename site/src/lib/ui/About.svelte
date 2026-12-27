@@ -228,9 +228,12 @@
 		<ul>
 			<li>the page's address, without anything after a ? or #;</li>
 			<li>the page title;</li>
-			<li>the site you came from;</li>
+			<li>the site you came from: only its name, not the page. If you came from another BikeStat page, it sends that page's address,
+				also without anything after a ? or #;</li>
 			<li>your screen width;</li>
-			<li>your browser's name and version.</li>
+			<li>your browser's name and version;</li>
+			<li>a mark, if your browser says a program is running it and not a person;</li>
+			<li>a random number, new each time, so the request is never answered from a saved copy.</li>
 		</ul>
 		<p>The map's view and filters are in the part of the address after the #, so they are never sent.</p>
 		<p>What GoatCounter does with it:</p>
@@ -239,6 +242,10 @@
 			<li>To tell a new visit from a repeat one, it holds your IP address and browser in memory for up to 8 hours.</li>
 			<li>It keeps only totals, by hour and by day.</li>
 		</ul>
+		<p>On the map page, your browser also asks for the City's street map from Esri's map server (tiles.arcgis.com), or for
+			OpenFreeMap's (tiles.openfreemap.org) if that fails. Like any website, those servers see your IP address, and they can tell
+			roughly which area is on your screen.</p>
+		<p>BikeStat's own pages, data and fonts come from GitHub Pages, so GitHub sees your IP address too.</p>
 		<p>Read more: <a href="https://www.goatcounter.com/help/privacy">GoatCounter's privacy notes</a> and
 			<a href="https://beta.nyc/privacy-policy">BetaNYC's privacy policy</a>.</p>
 		{@render up()}
@@ -251,8 +258,8 @@
 			<li><strong>The AI tool</strong> read the City's dataset schemas (their lists of columns), drafted the code, tests and documentation
 				(including this page), and checked the site in a headless browser (one with no window).</li>
 		</ul>
-		<p>Changes were checked by automated tests. As of December 4, 2026, BetaNYC staff have not yet reviewed the published site, as
-			BetaNYC's AI policy asks for anything AI helped make.</p>
+		<p>Changes were checked by automated tests. BetaNYC staff tested this version of BikeStat (2.0) before it was published, and
+			finished on December 26, 2026.</p>
 		{@render up()}
 
 		<h2 id="inspiration">Inspiration</h2>
@@ -268,6 +275,10 @@
 			<li><strong>Text and other content BetaNYC made for this site:</strong>
 				<a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0)</a>, BetaNYC,
 				a project of the Fund for the City of New York.</li>
+			<li><strong>Fonts:</strong> <a href="https://github.com/itfoundry/Poppins">Poppins</a>
+				(<a href={asset('/fonts/OFL-Poppins.txt')}>SIL Open Font License</a>) and
+				<a href="https://github.com/googlefonts/roboto-classic">Roboto</a> (<a href={asset('/fonts/OFL-Roboto.txt')}>SIL Open Font
+				License</a>). They load from BikeStat itself.</li>
 			<li><strong>The data</strong> stays under its publishers' terms (see <a href="#sources">Sources</a>).</li>
 		</ul>
 		{@render up()}

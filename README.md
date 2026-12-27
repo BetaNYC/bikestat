@@ -214,6 +214,8 @@ dates on the About page.
   writes `ghost_bikes.LICENSE.txt` beside it, and the file itself carries `license` and
   `attribution` fields. The map credits OpenStreetMap contributors whenever the layer is on.
 - NYC Open Data files: NYC Open Data's terms of use.
+- Fonts: Poppins and Roboto, served by the site itself (`site/static/fonts/`), under the SIL Open Font License 1.1;
+  the license files are beside them.
 
 ## What BetaNYC changed
 
@@ -276,9 +278,9 @@ We are telling you this under [BetaNYC's AI policy](https://beta.nyc/about/ai-po
 BetaNYC staff built BikeStat with the help of Claude, an AI coding assistant made by Anthropic.
 BetaNYC staff set the goals, chose the data and the design, and decided what to publish. The AI
 tool read the City's dataset schemas, drafted the code, tests and documentation (including this
-README and the site's About panel), and checked the site in a headless browser. Changes were
-checked by automated tests. As of 2026-12-04, BetaNYC staff have not yet reviewed the published
-site, as BetaNYC's AI policy asks for anything AI helped make; this line will change when they have.
+README and the site's About page), and checked the site in a headless browser. Changes were
+checked by automated tests. BetaNYC staff tested this version of BikeStat (2.0) before it was
+published, and finished on December 26, 2026.
 
 ## Run it
 
@@ -428,7 +430,7 @@ workflows), SLAM (basemap), and the POPS map (design tokens from the New York St
 Code: [MIT License](LICENSE), Copyright (c) 2026 BetaNYC, a project of the Fund for the City of
 New York.
 
-Text and other content BetaNYC made for BikeStat (this README, the site's words and About panel):
+Text and other content BetaNYC made for BikeStat (this README, the site's words and About page):
 [Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/),
 BetaNYC, a project of the Fund for the City of New York.
 

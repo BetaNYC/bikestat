@@ -198,6 +198,27 @@ test('44: the preview card and the noindex tag. 45: BetaNYC’s blue and fonts',
 	expect(h1[1]).toBe('rgb(35, 89, 168)');
 });
 
+test('45: the fonts come from this site, and only the servers named on the About page are asked (#34)', async ({ page, baseURL, isMobile }) => {
+	const asked = new Set(), fonts = new Set();
+	page.on('request', (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol)) asked.add(u.origin); if (r.resourceType() === 'font') fonts.add(u.origin + u.pathname); });
+	const loaded = () => page.evaluate(() => document.fonts.ready.then((all) => [...all].filter((f) => f.status === 'loaded').map((f) => `${f.family} ${f.weight}`.replaceAll('"', '')).sort()));
+	const style = (sel) => page.locator(sel).first().evaluate((e) => { const c = getComputedStyle(e); return [c.fontFamily.split(',')[0], c.fontWeight, Math.round(parseFloat(c.fontSize)), Math.round(parseFloat(c.lineHeight))]; });
+	await openMap(page);
+	expect(await loaded()).toEqual(['Poppins 400', 'Poppins 600', 'Poppins 700', 'Roboto 700']);
+	for (const path of ['/about/', '/about/changes/']) {
+		await page.goto(path);
+		await expect(page.locator('.body h2').first()).toBeVisible();
+		expect(await loaded()).toEqual(expect.arrayContaining(['Poppins 400', 'Poppins 700', 'Roboto 700']));
+		// BetaNYC's style guide: 51, 32, 22 and 17 px on a computer; smaller headings on a phone
+		expect(await style('h1')).toEqual(isMobile ? ['Poppins', '700', 33, 42] : ['Poppins', '700', 51, 66]);
+		expect(await style('.body h2')).toEqual(isMobile ? ['Roboto', '700', 24, 34] : ['Roboto', '700', 32, 45]);
+		if (path === '/about/') expect(await style('.body h3')).toEqual(isMobile ? ['Roboto', '700', 19, 26] : ['Roboto', '700', 22, 30]);
+		expect(await style('.body p')).toEqual(['Poppins', '400', 17, 30]);
+	}
+	expect([...fonts].every((u) => u.startsWith(`${baseURL}/fonts/`)), [...fonts].join()).toBe(true);
+	expect([...asked].sort()).toEqual([baseURL, 'https://tiles.arcgis.com']);
+});
+
 test('47: zoom and 3D buttons, and 3D off turns the map back north', async ({ page }) => {
 	await openMap(page, '/#/?lat=40.75&lng=-73.99&zoom=13&pitch=40&bearing=30');
 	const at = () => page.evaluate(() => { const m = window.__bikestat_map; return [m.getZoom(), m.getPitch(), m.getBearing()].map(Math.round); });

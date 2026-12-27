@@ -11,6 +11,8 @@
 	let meta = $state(/** @type {any} */ (null));
 	let failed = $state('');
 	let back = $state(resolve('/'));
+	// Firefox leaves a link the keyboard is on partly under the bar; this brings all of it out
+	const whole = (e) => { if (e.target.matches('a:focus-visible')) e.target.scrollIntoView({ block: 'nearest' }); };
 
 	onMount(async () => {
 		try { const h = sessionStorage.getItem(MAP_HASH_KEY); if (h?.startsWith('#/')) back = `${resolve('/')}${h}`; } catch { /* plain link */ }
@@ -28,7 +30,7 @@
 
 <div class="page">
 	<div class="bar"><TopBar {page} map={back} /></div>
-	<main>
+	<main onfocusin={whole}>
 		<div class="text head">
 			{#if page === 'under'}<p class="up"><a href={resolve('/about/')} data-sveltekit-reload><span aria-hidden="true">←</span> About BikeStat</a></p>{/if}
 			<h1>{title}</h1>
@@ -57,23 +59,24 @@
 	.contents:focus { outline: none; }
 	.contents:focus .toc { outline: 3px solid var(--nys-color-theme); outline-offset: 2px; }
 	.toc { margin: 1rem 0; padding: .75rem 1rem; border-top: 3px solid var(--nys-color-theme); background: var(--nys-color-theme-weaker); }
-	.toc h2 { margin: 0; font: 700 1rem var(--nys-font-family-heading); color: var(--nys-color-theme-strong); }
+	.toc h2 { margin: 0; font: 700 1.0625rem/1.4 var(--nys-font-family-heading); color: var(--nys-color-theme-strong); }
 	.toc ul { list-style: none; margin: 0; padding: 0; }
-	.toc a { display: flex; align-items: center; min-height: 44px; padding: 3px 0; line-height: 1.3; font-size: .9375rem; }
+	.toc a { display: flex; align-items: center; min-height: 44px; padding: 3px 0; line-height: 1.3; font-size: 1.0625rem; }
 	.up { margin: 1.25rem 0 -.75rem; }
 	.up a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 	.back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--nys-color-theme);
 		border-radius: var(--nys-radius-md, 4px); background: #fff; color: var(--nys-color-theme-strong); font: 600 .9375rem var(--nys-font-family-ui);
 		text-decoration: none; white-space: nowrap; }
 	.back:hover { background: var(--nys-color-theme-weaker); }
-	h1 { font: 700 1.75rem/1.2 var(--nys-font-family-heading); margin: 1.25rem 0 .5rem; color: var(--nys-color-theme-strong); }
+	/* the sizes of BetaNYC's style guide, as on SLAM's About page: title 51 px in Poppins, h2 32, h3 22, text 17/30. Headings shrink on a phone */
+	h1 { font: 700 clamp(2rem, 1.5rem + 2.2vw, 3.1875rem)/1.3 var(--nys-font-family-body); margin: 1.25rem 0 .5rem; color: var(--nys-color-theme-strong); }
 	.end { margin-top: 2rem; }
 	/* the words of both pages */
-	.text { line-height: 1.6; font-size: 1rem; overflow-wrap: anywhere; }
+	.text { line-height: 1.765; font-size: 1.0625rem; overflow-wrap: anywhere; }
 	main a { color: var(--nys-color-link); }
 	.body > :global(* > h2:first-child) { margin-top: 1rem; }
-	.text :global(h2) { font: 700 1.375rem/1.3 var(--nys-font-family-heading); margin: 2.25rem 0 .4rem; color: var(--nys-color-theme-strong); }
-	.text :global(h3) { font: 700 1.0625rem/1.3 var(--nys-font-family-heading); margin: 1.75rem 0 .5rem; padding-bottom: .25rem; border-bottom: 1px solid var(--nys-color-theme-weak); color: var(--nys-color-theme-strong); }
+	.text :global(h2) { font: 700 clamp(1.5rem, 1.3rem + .9vw, 2rem)/1.4 var(--nys-font-family-heading); margin: 2.25rem 0 .75rem; color: var(--nys-color-theme-strong); }
+	.text :global(h3) { font: 700 clamp(1.2rem, 1.13rem + .3vw, 1.375rem)/1.36 var(--nys-font-family-heading); margin: 1.75rem 0 .5rem; padding-bottom: .25rem; border-bottom: 1px solid var(--nys-color-theme-weak); color: var(--nys-color-theme-strong); }
 	.text :global(a) { color: var(--nys-color-link); }
 	.text :global(li) { margin-bottom: .35rem; }
 	.text :global(code) { font-size: .92em; }
@@ -81,14 +84,14 @@
 	.text :global(dt) { font-weight: 700; margin-top: .75rem; }
 	.text :global(dd) { margin: .1rem 0 0; }
 	.text :global(dd > *) { margin: 0 0 .4rem; }
-	.text :global(.to-top) { margin: 1rem 0 0; font-size: .9375rem; }
+	.text :global(.to-top) { margin: 1rem 0 0; }
 	.text :global(.to-top a) { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 	.text :global(.small) { font-size: .875rem; color: var(--nys-color-text-weak); }
 	@media (max-width: 767px) { :global(html) { scroll-padding-top: 6.5rem; } } /* the bar has two rows there */
 	@container (37.5rem <= width < 62.5rem) { .toc ul { columns: 2; column-gap: 1.5rem; } .toc li { break-inside: avoid; } }
 	/* beside the text on a computer, and it stays in view */
 	@container (width >= 62.5rem) {
-		main { display: grid; grid-template-columns: 15rem minmax(0, 760px); column-gap: 2.5rem; align-items: start; max-width: 1072px; }
+		main { display: grid; grid-template-columns: 17rem minmax(0, 760px); column-gap: 2.5rem; align-items: start; max-width: 1104px; }
 		.head { grid-column: 2; }
 		.body { grid-column: 2; }
 		.contents { grid-column: 1; grid-row: 1 / span 2; align-self: stretch; }
