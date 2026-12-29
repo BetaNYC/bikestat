@@ -70,6 +70,7 @@ for (const now of ['2027-01-01T00:01:00-05:00', '2027-01-02T09:00:00-05:00', '20
 const LONGEST = 'The Battery-Governors Island-Ellis Island-Liberty Island';
 for (const [width, height] of [[377, 580], [320, 568]]) test(`a: the longer words in January, at 200 percent text on a ${width} by ${height} phone: every button stays in reach (#56)`, async ({ page }) => {
 	await page.setViewportSize({ width, height });
+	await page.route('**/data/boundaries/**', (route) => route.fulfill({ status: 404 })); // the box that says so must not cover a button either
 	await open(page, SEPTEMBER, `/#/?geo=neighborhood&id=${encodeURIComponent(LONGEST)}`, '2027-01-02T09:00:00-05:00');
 	await page.addStyleTag({ content: 'html { font-size: 200%; }' });
 	await expect(page.locator('.strip')).toContainText(NOT_YET);
@@ -81,6 +82,8 @@ for (const [width, height] of [[377, 580], [320, 568]]) test(`a: the longer word
 	expect(show.bottom).toBeLessThanOrEqual(strip.top);
 	expect(tools.top).toBeGreaterThanOrEqual(map.top);
 	expect(strip.bottom).toBeLessThanOrEqual(height);
+	await expect(page.getByRole('alert')).toContainText('The district lines could not load');
+	expect((await box('.floating')).bottom).toBeLessThanOrEqual(show.top);
 	await expect(page.locator('.strip')).toHaveAttribute('tabindex', '0'); // it scrolls, so the keyboard can reach it
 	expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 	await page.locator('.panel-show').click();
