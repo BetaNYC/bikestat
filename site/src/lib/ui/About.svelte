@@ -96,7 +96,7 @@
 
 			{#if cx || sh}
 				<h3 id="layer-words">Extra layers</h3>
-				<p>You can switch these on in the map options. <strong>They ignore every filter.</strong> They show everything that has a location,
+				<p>You can switch these on and off in the map options. {#if sh}The station houses are on at the start. {/if}<strong>They ignore every filter.</strong> They show everything that has a location,
 					whatever dates, vehicle types, codes and areas you set. Picking an area still moves the map there.</p>
 				<dl>
 					{#if cx}

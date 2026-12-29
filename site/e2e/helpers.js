@@ -8,13 +8,16 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 
 // The street map is the City's own style with empty tiles, so a pull request never waits on the
 // City's server. axe cannot read the map's canvas anyway; the credit comes from the style.
-export const emptyBasemap = (page) =>
-	page.route(`${CITY_SERVICE_URL}/**`, (route) => {
+// Every test starts here, so this sets the day too: in January, before NYPD posts, the page says more (new-year.spec.js).
+export const emptyBasemap = async (page) => {
+	await clockAt(page, '2026-12-15T12:00:00-05:00');
+	await page.route(`${CITY_SERVICE_URL}/**`, (route) => {
 		const url = route.request().url();
 		if (url.endsWith('.png')) return route.fulfill({ contentType: 'image/png', body: PIXEL });
 		if (url.endsWith('.pbf')) return route.fulfill({ contentType: 'application/x-protobuf', body: '' });
 		return route.fulfill({ json: url.endsWith('root.json') ? JSON.parse(STYLE) : {} });
 	});
+};
 
 const changes = new WeakMap();
 /** Change the notes about the data (meta.json) for this test. Call it before the page opens; every change counts.
@@ -30,6 +33,9 @@ export async function changeNotes(page, change) {
 }
 /** This test makes up these data files, so the notes must not know their checksums. @param {RegExp} files */
 export const standIns = (page, files) => changeNotes(page, ({ sums = {} }) => ({ sums: Object.fromEntries(Object.entries(sums).filter(([name]) => !files.test(name))) }));
+/** The computer's clock says this, and runs on from there. Call it before the page opens.
+ * @param {import('@playwright/test').Page} page @param {string} time */
+export const clockAt = (page, time) => page.clock.install({ time: new Date(time) });
 /** The data ends in September 2026, whenever the test runs: for tests that need a year with several months. */
 export const inSeptember2026 = (page) => changeNotes(page, ({ years }) => ({ years: years.filter((y) => y <= 2026), max_month: '2026-09', max_date: '2026-09-30' }));
 

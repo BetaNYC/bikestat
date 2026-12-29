@@ -83,7 +83,7 @@ export function summonsesLayer(map, { names }) {
 		note: '',
 		/** The layers a finger can point at. */
 		layers: ['summons', ...STACKS, ...DISCS],
-		/** @param {string} before @param {string[]} font the street map's own bold font, for the totals */
+		/** The totals go over the area lines, so a line never crosses out a number. @param {string} before the rest goes under this @param {string[]} font the street map's own bold font, for the totals */
 		add(before, font) {
 			addSources(map, ['summons', 'chips', 'chip-points', 'discs']);
 			const hidden = { visibility: /** @type {const} */ ('none') };
@@ -100,7 +100,7 @@ export function summonsesLayer(map, { names }) {
 			const total = { ...hidden, 'text-field': ['number-format', ['get', 'n'], { locale: 'en-US' }], 'text-font': font, 'text-size': 11, 'text-overlap': 'never', 'symbol-sort-key': ['get', 's'] };
 			const ink = { 'text-color': C.LABEL_COLOR, 'text-halo-color': '#fff', 'text-halo-width': 1.5 };
 			const full = ['>', ['get', 'n'], C.STACK_CAP];
-			add({ id: 'chip-label', type: 'symbol', source: 'chip-points', filter: full, layout: total, paint: { ...ink, 'text-translate': [0, -(C.STACK_CAP * C.STACK_STEP_PX + 8)], 'text-translate-anchor': 'viewport' } });
+			map.addLayer({ id: 'chip-label', type: 'symbol', source: 'chip-points', filter: full, layout: total, paint: { ...ink, 'text-translate': [0, -(C.STACK_CAP * C.STACK_STEP_PX + 8)], 'text-translate-anchor': 'viewport' } });
 			// Tilted: a column per point, as tall as its count. A little see-through, so a bike route behind one still shows.
 			const tall = { 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] };
 			add({ id: 'discs', type: 'fill-extrusion', source: 'discs', layout: hidden, filter: ['all', ['!', ['has', 'rim']], ...(C.MARKED.length ? [['!', marked]] : [])],
@@ -114,7 +114,7 @@ export function summonsesLayer(map, { names }) {
 			}
 			// 3D has no outlines, so a set with rim3d draws a dark ring over each disc's top edge
 			if (C.RIM_3D) add({ id: 'disc-rims', type: 'fill-extrusion', source: 'discs', layout: hidden, filter: ['has', 'rim'], paint: { 'fill-extrusion-color': C.CHIP_EDGE, ...tall } });
-			add({ id: 'disc-label', type: 'symbol', source: 'chip-points', filter: full, layout: { ...total, 'symbol-height-offset': ['get', 'top'] }, paint: ink });
+			map.addLayer({ id: 'disc-label', type: 'symbol', source: 'chip-points', filter: full, layout: { ...total, 'symbol-height-offset': ['get', 'top'] }, paint: ink });
 		},
 
 		/**

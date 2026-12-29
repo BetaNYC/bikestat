@@ -59,7 +59,7 @@ export async function addLayers(map, street, { words, names }) {
 	const layers = { area: areaLayer(map), routes: routesLayer(map, words), summonses: summonsesLayer(map, { names }), context: contextLayer(map), stations: stationsLayer(map) };
 	layers.area.add();
 	layers.routes.add('area-fill');
-	layers.summonses.add('area-line', labelFont(street));
+	layers.summonses.add('area-edge', labelFont(street));
 	await layers.context.add();
 	await layers.stations.add('ctx-places');
 	for (const id of [...layers.summonses.layers, 'area-fill', ...layers.context.layers, ...layers.stations.layers]) {

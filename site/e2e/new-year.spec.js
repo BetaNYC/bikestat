@@ -2,17 +2,18 @@
 // NYPD's (our copy fills in), then Historic has it. The files themselves: pipeline/tests (test_new_year_...).
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { changeNotes, emptyBasemap, openMap } from './helpers.js';
+import { changeNotes, clockAt, emptyBasemap, openMap } from './helpers.js';
 
 const TO_2026 = Array.from({ length: 9 }, (_, i) => 2018 + i);
 const JANUARY = { years: [...TO_2026, 2027], min_month: '2018-01', max_month: '2027-01', max_date: '2027-01-31' };
 const CSV = 'evnt_key,violation_date,chg_law_cd,violation_code,veh_category,community_board,neighborhood\nJ,YEAR-01-02,NYC,406B1,BIKE,101,Midtown\nD,YEAR-12-30,NYC,406B1,BIKE,101,Midtown\n';
 const yearOf = (route) => route.request().url().match(/(\d{4})\.\w+$/)[1];
 
-/** Open the page with these notes. Every year is a copy of 2026's file, with its own year in it. */
-async function open(page, notes, link) {
+/** Open the page with these notes, on this day. Every year is a copy of 2026's file, with its own year in it. */
+async function open(page, notes, link, now = '2027-02-20T12:00:00-05:00') {
 	const file = await (await page.request.get('/data/packed/summons-2026.bin')).body();
 	await emptyBasemap(page);
+	await clockAt(page, now);
 	await changeNotes(page, () => ({ sums: {}, bytes: {}, kept_years: {}, gaps: [], ...notes }));
 	await page.route('**/data/packed/summons-*.bin', (route) => route.fulfill({ body: Buffer.from(file.toString('latin1').replace('"year":2026', `"year":${yearOf(route)}`), 'latin1') }));
 	await page.route('**/data/summons/*.csv', (route) => route.fulfill({ body: CSV.replaceAll('YEAR', yearOf(route)) }));
@@ -29,23 +30,64 @@ async function csv(page) {
 }
 test.beforeEach(({ isMobile }) => test.skip(isMobile, 'the same code runs on a phone'));
 
-test('a: January, and NYPD has posted nothing new', async ({ page }) => {
-	await open(page, { years: TO_2026, min_month: '2018-01', max_month: '2026-09', max_date: '2026-09-30' });
+const SEPTEMBER = { years: TO_2026, min_month: '2018-01', max_month: '2026-09', max_date: '2026-09-30' };
+const NOT_YET = 'NYPD has not posted October 2026 to December 2026 yet';
+
+test('a: the last minutes of 2026', async ({ page }) => {
+	await open(page, SEPTEMBER, '/', '2026-12-31T23:50:00-05:00');
 	await expect(lede(page)).toHaveText('Citywide · January 2026 to September 2026');
 	await expect(presets(page)).toHaveText(['2026 so far', '2025', 'All years']);
 	await noNonsense(page);
 });
 
-test('a: 2026 is all there, so it is not "so far" any more', async ({ page }) => {
-	await open(page, { years: TO_2026, min_month: '2018-01', max_month: '2026-12', max_date: '2026-12-31' });
-	await expect(lede(page)).toHaveText('Citywide · January 2026 to December 2026');
-	await expect(presets(page)).toHaveText(['2026', '2025', 'All years']);
+for (const now of ['2027-01-01T00:01:00-05:00', '2027-01-02T09:00:00-05:00', '2027-01-08T12:00:00-05:00']) test(`a: ${now.slice(0, 10)}, and NYPD has posted nothing new: 2027 is on, and 2026 is a full year (#56)`, async ({ page }) => {
+	await open(page, SEPTEMBER, '/', now);
+	const said = page.locator('.body > [role=status]');
+	await expect(presets(page)).toHaveText(['2027 so far', '2026', 'All years']);
+	for (const which of ['From year', 'To year']) await expect(page.getByLabel(which).locator('option').first()).toHaveText('2027');
+	await expect(lede(page)).toHaveText('Citywide · January 2026 to December 2026'); // not an empty 2027
+	await expect(said).toHaveText(new RegExp(`^[1-9][\\d,]* summonses \\(${NOT_YET}\\), Citywide`));
 	await expect(page.locator('.mbar')).toHaveCount(12);
+	await expect(page.locator('.applied')).toHaveCount(0);
+	await noNonsense(page);
+	await presets(page).nth(0).click();
+	await expect(said).toHaveText('0 summonses (NYPD has not posted January 2027 yet), Citywide, January 2027');
+	await expect(page.locator('.stats')).toContainText("NYPD's files have nothing for January 2027. It does not mean there were no summonses.");
+	await noNonsense(page);
+	await presets(page).nth(1).click();
+	await expect(lede(page)).toHaveText('Citywide · January 2026 to December 2026');
+	expect(await csv(page)).toEqual(['bikestat_2026-01_2026-12.csv', '2026-01-02', '2026-12-30']);
+	await presets(page).nth(2).click();
+	await expect(years(page)).toHaveText(TO_2026.map(String));
+	await noNonsense(page);
+	await page.goto('/about/');
+	await expect(page.locator('h1 + p')).toHaveText('Summonses from January 1, 2018 to September 30, 2026.'); // what the data has
+});
+
+test('a: the longer words in January, at 200 percent text on a very small phone: "Map options" stays in reach (#56)', async ({ page }) => {
+	await page.setViewportSize({ width: 377, height: 580 });
+	await open(page, SEPTEMBER, '/', '2027-01-02T09:00:00-05:00');
+	await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+	await expect(page.locator('.strip')).toContainText(NOT_YET);
+	const edge = (sel, side) => page.locator(sel).evaluate((e, s) => e.getBoundingClientRect()[s], side);
+	expect(await edge('.panel-show', 'bottom')).toBeLessThanOrEqual(await edge('.strip', 'top'));
+	await page.locator('.panel-show').click();
+	await expect(page.locator('#panel')).toBeVisible();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	expect(await page.locator('.head').evaluate((h) => h.scrollWidth <= h.clientWidth)).toBe(true);
+});
+
+test('a: 2026 is all there, and nothing of 2027', async ({ page }) => {
+	await open(page, { ...SEPTEMBER, max_month: '2026-12', max_date: '2026-12-31' }, '/', '2027-01-20T12:00:00-05:00');
+	await expect(lede(page)).toHaveText('Citywide · January 2026 to December 2026');
+	await expect(presets(page)).toHaveText(['2027 so far', '2026', 'All years']);
+	await expect(page.locator('.mbar')).toHaveCount(12);
+	await expect(page.locator('.stats')).not.toContainText("NYPD's files have nothing");
 	await noNonsense(page);
 });
 
 test('b: one month of 2027, and the end of 2026 was never posted', async ({ page }) => {
-	const missing = "NYPD's files have nothing for October 2026, November 2026, December 2026.";
+	const missing = "NYPD's files have nothing for October 2026 to December 2026.";
 	await open(page, { ...JANUARY, gaps: ['2026-10', '2026-11', '2026-12'], kept_years: { 2026: 1793890800 } });
 	await expect(lede(page)).toHaveText('Citywide · January 2027');
 	await expect(page.locator('.stats')).not.toContainText(missing);
@@ -81,7 +123,7 @@ test('c: one month of 2027, and all of 2026: the totals, the buttons, the menus,
 	await noNonsense(page);
 	expect(await csv(page)).toEqual(['bikestat_2027-01_2027-01.csv', '2027-01-02']);
 	await page.getByLabel('From month').selectOption('9'); // there is no September 2027
-	expect(await dates(page)).toBe('January 2027 January 2027');
+	expect(await dates(page)).toBe('2027 January 2027 January');
 	await presets(page).nth(1).click();
 	await expect(years(page)).toHaveText(['2026']);
 	await expect(page.locator('.mbar')).toHaveCount(12);
@@ -99,5 +141,5 @@ test('c: a link from last year still opens last year', async ({ page }) => {
 	await open(page, JANUARY, '/#/?start=2026-01&end=2026-09');
 	await expect(lede(page)).toHaveText('Citywide · January 2026 to September 2026');
 	await expect(years(page)).toHaveText(['2026']);
-	expect(await dates(page)).toBe('January 2026 September 2026');
+	expect(await dates(page)).toBe('2026 January 2026 September');
 });

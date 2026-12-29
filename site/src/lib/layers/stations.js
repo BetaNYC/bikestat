@@ -8,10 +8,10 @@ export function stationsLayer(map) {
 	return {
 		layers: ['sh-houses'],
 		/** Over the chips, columns and area line, under the context markers: a death's ring next to a house stays whole. @param {string} [before] */
-		async add(before) {
+		async add(before) { // small when the whole city shows: they are on at the start (#56)
 			await addMarker(map, SH.IMAGE, SH.shieldSVG());
 			addSources(map, ['sh-houses']);
-			map.addLayer({ id: 'sh-houses', type: 'symbol', source: 'sh-houses', layout: { ...MARKER, 'icon-image': SH.IMAGE, 'icon-size': 0.9 } }, before);
+			map.addLayer({ id: 'sh-houses', type: 'symbol', source: 'sh-houses', layout: { ...MARKER, 'icon-image': SH.IMAGE, 'icon-size': ['interpolate', ['linear'], ['zoom'], 9.5, 0.5, 12.5, 0.9] } }, before);
 		},
 		/** Draw every house. @returns how many, for the legend */
 		update(all) {

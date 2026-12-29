@@ -10,6 +10,10 @@ export function wasOpen(box) {
 export function rememberOpen(box, open) {
 	try { localStorage.setItem(`bikestat.${box}`, open ? 'open' : 'closed'); } catch { /* not remembered */ }
 }
+/** Forget all of them. */
+export function forgetOpen() {
+	try { for (const box of ['legend', 'filters', 'tips']) localStorage.removeItem(`bikestat.${box}`); } catch { /* nothing was remembered */ }
+}
 
 /** Move focus to what a selector finds, once the page has changed. @param {Promise<void>} changed tick() @param {string} sel */
 export const focusOn = (changed, sel) => changed.then(() => /** @type {HTMLElement | null} */ (document.querySelector(sel))?.focus());

@@ -19,6 +19,7 @@
 		for (let y = +meta.max_month.slice(0, 4); y >= +meta.min_month.slice(0, 4); y--) out.push(y);
 		return out;
 	});
+	let newest = $derived(meta.max_month.slice(0, 4));
 	const pad = (m) => String(m).padStart(2, '0');
 
 	function setDate(which, part, value) {
@@ -32,7 +33,7 @@
 		onchange();
 	}
 	function preset(kind) {
-		const y = meta.max_month.slice(0, 4);
+		const y = newest;
 		if (kind === 'ytd') { f.startDate = `${y}-01`; f.endDate = meta.max_month; }
 		if (kind === 'all') { f.startDate = meta.min_month; f.endDate = meta.max_month; }
 		if (kind === 'last') { f.startDate = `${+y - 1}-01`; f.endDate = `${+y - 1}-12`; }
@@ -54,21 +55,21 @@
 		<h2 id="h-dates">Dates</h2>
 		<div class="dates" role="group" aria-labelledby="h-dates">
 			{#each [['startDate', 'From'], ['endDate', 'To']] as [which, word]}
-				<label>{word} month
-					<select value={+f[which].slice(5, 7)} onchange={(e) => { setDate(which, 'month', e.currentTarget.value); e.currentTarget.value = String(+f[which].slice(5, 7)); }}><!-- a month the data does not have becomes the nearest one: show that -->
-						{#each MONTH_NAMES as name, i}<option value={i + 1}>{name}</option>{/each}
-					</select>
-				</label>
 				<label>{word} year
 					<select value={+f[which].slice(0, 4)} onchange={(e) => setDate(which, 'year', e.currentTarget.value)}>
 						{#each years as y}<option value={y}>{y}</option>{/each}
 					</select>
 				</label>
+				<label>{word} month
+					<select value={+f[which].slice(5, 7)} onchange={(e) => { setDate(which, 'month', e.currentTarget.value); e.currentTarget.value = String(+f[which].slice(5, 7)); }}><!-- a month the data does not have becomes the nearest one: show that -->
+						{#each MONTH_NAMES as name, i}<option value={i + 1}>{name}</option>{/each}
+					</select>
+				</label>
 			{/each}
 		</div>
 		<div class="chips">
-			<button class="chip" onclick={() => preset('ytd')}>{meta.max_month.slice(0, 4)}{meta.max_date.endsWith('12-31') ? '' : ' so far'}</button>
-			<button class="chip" onclick={() => preset('last')}>{+meta.max_month.slice(0, 4) - 1}</button>
+			<button class="chip" onclick={() => preset('ytd')}>{newest}{meta.max_date === `${newest}-12-31` ? '' : ' so far'}</button>
+			<button class="chip" onclick={() => preset('last')}>{+newest - 1}</button>
 			<button class="chip" onclick={() => preset('all')}>All years</button>
 		</div>
 	</section>

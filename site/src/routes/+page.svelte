@@ -8,8 +8,8 @@
 	import * as D from '#lib/drill.js';
 	import { allAreas, areaLabel, fmt, missingMonths, monthSpan } from '#lib/labels.js';
 	import { problemList } from '#lib/problems.svelte.js';
-	import { focusOn, rememberOpen, wasOpen } from '#lib/remember.js';
-	import { MAP_HASH_KEY, readHash, writeHash } from '#lib/state.js';
+	import { focusOn, forgetOpen, rememberOpen, wasOpen } from '#lib/remember.js';
+	import { MAP_HASH_KEY, readHash, writeHash, yearTurned } from '#lib/state.js';
 	import Filters from '#lib/ui/Filters.svelte';
 	import Legend from '#lib/ui/Legend.svelte';
 	import MapTips from '#lib/ui/MapTips.svelte';
@@ -55,7 +55,7 @@
 	const summonses = (p, onProgress) => files.summons(p, meta.years, onProgress);
 	const percent = ({ done, total }) => (total ? `Loading… ${Math.floor((100 * done) / total)}%` : 'Loading…');
 	let place = $derived(!f ? '' : f.geo === 'citywide' ? 'Citywide' : !f.identifier ? allAreas(f.geo) : areaLabel(f.geo, f.identifier, meta.boundaries));
-	let big = $derived(status.match(/^[\d,]+(?= )/)?.[0] ?? ''); // the number in it
+	let [, big, words, notYet] = $derived(/** @type {string[]} */ (status.match(/^([\d,]+(?= ))?(.*?)( \(.*\))?$/))); // the number in it, and the months not posted
 	let chips = $derived(f ? D.applied(f, meta) : []);
 
 	/** Put the filter and the map's place in the link. */
@@ -180,6 +180,10 @@
 		keepFocus(panelOpen ? '.lede' : '.panel-show');
 	}
 
+	/** Every setting back to the start: open the page again with nothing in the link and nothing remembered. The
+	 * browser's Back button brings the old view back. */
+	function reset() { forgetOpen(); location.hash = ''; } // hashchange opens it again
+
 	onMount(() => {
 		const mq = matchMedia('(max-width: 767px)');
 		phone = mq.matches;
@@ -193,7 +197,7 @@
 
 	/** Open the page: the notes about the data, then the total, then the map. */
 	async function start() {
-		try { meta = await files.meta(); } catch (e) { problems.add('meta', 'The data', e, start); return; }
+		try { meta = yearTurned(await files.meta()); } catch (e) { problems.add('meta', 'The data', e, start); return; }
 		problems.clear('meta');
 		const { f: linked, view } = readHash(location.hash, meta);
 		[f, look] = [linked, view];
@@ -268,12 +272,13 @@
 		</div>
 
 		{#if phone && f}
-			<p class="strip"><strong>{#if big}<b>{big}</b>{/if}{status.slice(big.length)}</strong><br /><small>{place} · {monthSpan(f.startDate, f.endDate)}</small></p>
+			<p class="strip"><strong>{#if big}<b>{big}</b>{/if}{words}</strong>{#if notYet}<small>{notYet}</small>{/if}<small>{place} · {monthSpan(f.startDate, f.endDate)}</small></p>
 		{/if}
 
 		<aside id="panel" class="panel" class:hidden={!panelOpen} aria-label="Map options" tabindex="-1">
 			<div class="head">
 				<h2>Map options</h2>
+				<button type="button" class="reset" onclick={reset}>Reset all settings</button>
 				<button type="button" class="panel-hide" aria-label="Close map options" aria-expanded="true" aria-controls="panel" onclick={() => setPanel(false)}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
 			</div>
 			<div class="opts">
@@ -324,6 +329,9 @@
 	.panel.hidden { display: none; }
 	.head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--nys-color-neutral-100, #d0d0ce); }
 	h2 { margin: 0; color: var(--nys-color-theme); font: 700 1rem/1.25 var(--nys-font-family-heading); }
+	.reset { margin-left: auto; min-height: 36px; padding: 0 12px; border: 1px solid var(--nys-color-theme); border-radius: 18px; background: #fff; color: var(--nys-color-theme-strong);
+		font: 600 .8125rem/1.2 var(--nys-font-family-ui); cursor: pointer; }
+	.reset:hover { background: var(--nys-color-theme-weaker); }
 	.panel-hide { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--nys-color-ink); cursor: pointer; }
 	.panel-hide svg { display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
 	.panel-hide:focus-visible { outline-offset: -3px; }
@@ -343,7 +351,7 @@
 	.strip { grid-area: 2 / 1; z-index: 6; margin: 0; padding: 6px calc(12px + var(--r)) 8px 12px; border-top: 3px solid var(--nys-color-theme); background: #fff; font-size: .9375rem; line-height: 1.4; }
 	.strip strong { font-weight: 600; }
 	.strip b { font: 700 1.25rem/1.25 var(--nys-font-family-heading); color: var(--nys-color-theme); }
-	.strip small { font-size: .8125rem; color: var(--nys-color-text-weak); }
+	.strip small { display: block; font-size: .8125rem; line-height: 1.3; color: var(--nys-color-text-weak); }
 	/* No room for both, on a phone on its side or with very big text: the panel takes all of it, and the keyboard skips the map. */
 	@container body (max-height: 24rem) {
 		.phone .panel { height: 100%; }

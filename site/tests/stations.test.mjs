@@ -28,16 +28,17 @@ test('every house is drawn, whatever the filters', () => {
 	assert.match(SH.LAYER_SCOPE, /ignores every filter, areas included/);
 });
 
-test('the switch is kept in the link as sh=1', () => {
+test('on at the start, and kept in the link both ways; a link from before that opens as it was sent (#56)', () => {
 	const meta = { min_month: '2018-01', max_month: '2026-09' };
-	assert.equal(readHash('#/?sh=1', meta).f.sh, true);
-	assert.equal(readHash('#/?sh=yes', meta).f.sh, false);
-	assert.equal(readHash('', meta).f.sh, false);
-	const { f } = readHash('#/?sh=1&ctx=1', meta);
-	const h = writeHash(f, null);
-	assert.match(h, /sh=1/);
-	assert.match(h, /ctx=1/);
-	assert.doesNotMatch(writeHash(readHash('', meta).f, null), /sh=/);
+	const sh = (hash) => readHash(hash, meta).f.sh;
+	for (const start of ['', '#', '#/', '#/?']) assert.equal(sh(start), true, start);
+	assert.equal(sh('#/?sh=1'), true);
+	for (const off of ['#/?start=2026-01&end=2026-09&geo=citywide', '#/?geo=senate&id=29', '#/?sh=0', '#/?sh=yes']) assert.equal(sh(off), false, off);
+	for (const on of [true, false]) {
+		const h = writeHash({ ...readHash('', meta).f, sh: on }, null);
+		assert.match(h, on ? /sh=1/ : /sh=0/);
+		assert.equal(sh(h), on);
+	}
 });
 
 test('card: the house, its address, one source line', () => {

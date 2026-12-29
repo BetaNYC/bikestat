@@ -1,4 +1,4 @@
-// The district lines, and the picked area: everything outside it dimmed, a dark line with a white halo around it.
+// The district lines, dark with a white edge so they read among the dots, columns and bike routes (#56), and the picked area: everything outside it dimmed, a heavier line around it.
 import { boxOf } from '../../../../map-core/shapes.js';
 import { EMPTY, addSources, setData } from './common.js';
 
@@ -22,15 +22,17 @@ export function areaLayer(map) {
 	let lines = /** @type {any} */ (EMPTY);
 	const layer = {
 		/** The dim goes under everything of ours, the lines over it. Call it first, and put the bike routes before
-		 * 'area-fill' and the summonses before 'area-line'. */
+		 * 'area-fill' and the summonses before 'area-edge'. */
 		add() {
 			addSources(map, ['area-dim', 'area']);
 			map.addLayer({ id: 'area-dim', type: 'fill', source: 'area-dim', paint: { 'fill-color': '#1b1b1b', 'fill-opacity': 0.12 } });
 			map.addLayer({ id: 'area-fill', type: 'fill', source: 'area', paint: { 'fill-color': '#000', 'fill-opacity': 0.02 } });
-			map.addLayer({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#333', 'line-width': 1, 'line-opacity': 0.7 } });
-			// it reads on the map, the dim and the columns: it is drawn after them, so a column never hides it
-			map.addLayer({ id: 'area-halo', type: 'line', source: 'area', filter: is(''), layout: { 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 7, 'line-opacity': 0.9 } });
-			map.addLayer({ id: 'area-selected', type: 'line', source: 'area', filter: is(''), layout: { 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': 3 } });
+			// the lines read on the map, the dim and the columns: they are drawn after them, so a column never hides one
+			const width = (far, near) => /** @type {any} */ (['interpolate', ['linear'], ['zoom'], 10, far, 12.5, near]); // thin when the whole city shows
+			map.addLayer({ id: 'area-edge', type: 'line', source: 'area', layout: { 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': width(2.5, 5.5), 'line-opacity': 0.9 } });
+			map.addLayer({ id: 'area-line', type: 'line', source: 'area', layout: { 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': width(1, 2.25) } });
+			map.addLayer({ id: 'area-halo', type: 'line', source: 'area', filter: is(''), layout: { 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 9, 'line-opacity': 0.9 } });
+			map.addLayer({ id: 'area-selected', type: 'line', source: 'area', filter: is(''), layout: { 'line-join': 'round' }, paint: { 'line-color': '#111', 'line-width': 4 } });
 		},
 		/** Draw one kind of area, with one of them picked or none. @param {any} fc @param {string} id @returns {any} the picked area's shape, or null */
 		update(fc, id) {
