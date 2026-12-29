@@ -53,6 +53,7 @@ export function readHash(hash, meta) {
 	const clamp = (v) => (v < meta.min_month ? meta.min_month : v > meta.max_month ? meta.max_month : v);
 	if (YM.test(q.get('start') ?? '')) f.startDate = clamp(q.get('start'));
 	if (YM.test(q.get('end') ?? '')) f.endDate = clamp(q.get('end'));
+	else if (f.startDate > f.endDate) f.endDate = meta.max_month; // only a start, after the year the page opens on
 	if (f.startDate > f.endDate) [f.startDate, f.endDate] = [f.endDate, f.startDate];
 	const geo = q.get('geo') ?? '';
 	if (GEOS.includes(geo)) {

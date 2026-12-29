@@ -32,10 +32,11 @@ test('the panel works before the map is there, and the map catches up', async ({
 	const total = await said.innerText();
 	await page.route('**/data/context/station_houses.geojson', (route) => route.fulfill({ json: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { precinct: '1' }, geometry: { type: 'Point', coordinates: [-73.92, 40.72] } }] } }));
 
+	await page.route(/cyclist_deaths|ghost_bikes/, (route) => route.fulfill({ json: { type: 'FeatureCollection', features: route.request().url().includes('deaths') ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [-73.93, 40.73] } }] : [] } }));
 	go();
 	await expect(page).toHaveURL(/geo=borough&id=3&veh=BIKE%2CEBIKE%2CESCOOTER%2CDBIKE&ctx=1&sh=1&lat=/);
 	await expect.poll(async () => (await camera(page))[0]).toBeGreaterThan(-73.96); // it went to the picked area
-	await expect.poll(() => page.evaluate(() => window.__bikestat_map.queryRenderedFeatures({ layers: ['sh-houses', 'area-selected'] }).map((x) => x.layer.id).sort().join())).toMatch(/area-selected.*sh-houses/);
+	await expect.poll(() => page.evaluate(() => window.__bikestat_map.queryRenderedFeatures({ layers: ['sh-houses', 'area-selected', 'ctx-deaths'] }).map((x) => x.layer.id).sort().join())).toMatch(/area-selected.*ctx-deaths.*sh-houses/);
 	await expect(said).toHaveText(total);
 });
 

@@ -44,7 +44,8 @@ enforcement happens as about what people do.
   clears on its own, and **Clear all** resets them. The rows and bars are buttons, so they work
   from the keyboard too.
 - **Reset all settings**, at the top of the panel, opens the page again with nothing set: dates, area, vehicle
-  types, code, layers, the map's place and tilt, and the boxes this device remembers. The browser's Back button undoes it.
+  types, code, layers, the map's place and tilt, and the boxes this device remembers. The browser's Back button brings the settings
+  back (the boxes stay as they start).
 - Every area's line is dark with a white edge, over the bike routes, the chips and the columns (#56). Picking an area
   flies the map to it, keeping the tilt and turn, and draws its line heavier over a light dim outside it.
 - A **Hide legend** button folds the legend into a **Show legend** pill. It starts open on a

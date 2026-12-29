@@ -9,7 +9,7 @@
 	import { allAreas, areaLabel, fmt, missingMonths, monthSpan } from '#lib/labels.js';
 	import { problemList } from '#lib/problems.svelte.js';
 	import { focusOn, forgetOpen, rememberOpen, wasOpen } from '#lib/remember.js';
-	import { MAP_HASH_KEY, readHash, writeHash, yearTurned } from '#lib/state.js';
+	import { MAP_HASH_KEY, defaults, readHash, writeHash, yearTurned } from '#lib/state.js';
 	import Filters from '#lib/ui/Filters.svelte';
 	import Legend from '#lib/ui/Legend.svelte';
 	import MapTips from '#lib/ui/MapTips.svelte';
@@ -24,7 +24,8 @@
 	/** Save the map's view for this tab, so the About page's links to the map return to it. */
 	function saveView() { try { sessionStorage.setItem(MAP_HASH_KEY, location.hash); } catch { /* back goes to the default view */ } }
 
-	let meta = $state.raw(/** @type {any} */ (null));
+	let posted = /** @type {any} */ (null); // the notes about the data, as they came
+	let meta = $state.raw(/** @type {any} */ (null)); // and what they mean today (yearTurned)
 	let f = $state(/** @type {any} */ (null)); // the filter (state.js)
 	let stats = $state.raw(/** @type {any} */ (null));
 	let status = $state('Loading…'); // the total, or why there is none
@@ -56,6 +57,9 @@
 	const percent = ({ done, total }) => (total ? `Loading… ${Math.floor((100 * done) / total)}%` : 'Loading…');
 	let place = $derived(!f ? '' : f.geo === 'citywide' ? 'Citywide' : !f.identifier ? allAreas(f.geo) : areaLabel(f.geo, f.identifier, meta.boundaries));
 	let [, big, words, notYet] = $derived(/** @type {string[]} */ (status.match(/^([\d,]+(?= ))?(.*?)( \(.*\))?$/))); // the number in it, and the months not posted
+	let stripEl = $state(/** @type {HTMLElement | null} */ (null)), stripHeight = $state(0), stripScrolls = $state(false);
+	// the phone's strip is a stop for the keyboard only while its words do not fit
+	$effect(() => { void [stripHeight, status, place, f?.startDate, f?.endDate]; stripScrolls = !!stripEl && stripEl.scrollHeight > stripEl.clientHeight; });
 	let chips = $derived(f ? D.applied(f, meta) : []);
 
 	/** Put the filter and the map's place in the link. */
@@ -182,7 +186,11 @@
 
 	/** Every setting back to the start: open the page again with nothing in the link and nothing remembered. The
 	 * browser's Back button brings the old view back. */
-	function reset() { forgetOpen(); location.hash = ''; } // hashchange opens it again
+	function reset() {
+		forgetOpen();
+		if (location.hash) location.hash = ''; else location.reload(); // hashchange opens it again
+		saveView(); // About goes back to the start too
+	}
 
 	onMount(() => {
 		const mq = matchMedia('(max-width: 767px)');
@@ -193,17 +201,28 @@
 		tipsOpen = wasOpen('tips') ?? true;
 		addEventListener('hashchange', () => location.reload());
 		start();
+		setInterval(newDay, 60_000); // a sleeping tab catches up when it wakes
 	});
 
 	/** Open the page: the notes about the data, then the total, then the map. */
 	async function start() {
-		try { meta = yearTurned(await files.meta()); } catch (e) { problems.add('meta', 'The data', e, start); return; }
+		try { posted = await files.meta(); meta = yearTurned(posted); } catch (e) { problems.add('meta', 'The data', e, start); return; }
 		problems.clear('meta');
 		const { f: linked, view } = readHash(location.hash, meta);
 		[f, look] = [linked, view];
 		if (f.geo === 'citywide') refresh();
 		else setArea(f.geo, f.identifier, !view);
 		startMap();
+	}
+
+	/** A page left open into a new month or year (#56). Dates nobody changed move on with it; picked ones stay. */
+	function newDay() {
+		if (!f) return;
+		const now = yearTurned(posted), was = defaults(meta), start = defaults(now);
+		if (now.max_month === meta.max_month) return;
+		if (f.startDate === was.startDate && f.endDate === was.endDate) [f.startDate, f.endDate] = [start.startDate, start.endDate];
+		meta = now;
+		refresh();
 	}
 
 	let starting = false;
@@ -272,7 +291,8 @@
 		</div>
 
 		{#if phone && f}
-			<p class="strip"><strong>{#if big}<b>{big}</b>{/if}{words}</strong>{#if notYet}<small>{notYet}</small>{/if}<small>{place} · {monthSpan(f.startDate, f.endDate)}</small></p>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (a box that scrolls has to be a stop for the keyboard) -->
+			<p class="strip" bind:this={stripEl} bind:clientHeight={stripHeight} role={stripScrolls ? 'group' : null} aria-label={stripScrolls ? 'Total' : null} tabindex={stripScrolls ? 0 : null}><strong>{#if big}<b>{big}</b>{/if}{words}</strong>{#if notYet}<small>{notYet}</small>{/if}<small>{place} · {monthSpan(f.startDate, f.endDate)}</small></p>
 		{/if}
 
 		<aside id="panel" class="panel" class:hidden={!panelOpen} aria-label="Map options" tabindex="-1">
@@ -285,7 +305,7 @@
 				<p class="tag">a prototype visualizing moving violations &amp; maybe other things</p>
 				{#if panelOpen}<Problems list={problems.list} />{/if}
 				{#if f && meta}
-					<Filters {f} {meta} {areas} onlayer={() => toggle('ctx')} onstations={() => toggle('sh')} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} {saving} />
+					<Filters {f} {meta} {areas} onlayer={() => toggle('ctx')} onstations={() => toggle('sh')} onchange={() => { datePrev = null; refresh(); }} onarea={(g, id) => setArea(g, id ?? '')} ondownload={download} {saving} none={!!stats && !loading && !gone && !stats.totals.n} />
 					<hr />
 					{#if stats}<Stats s={stats} {loading} {gone} {f} {meta} {place} {chips} back={D.canGoBack(f, meta, datePrev)} about={ABOUT} onabout={saveView}
 						onveh={(k) => { D.pickVehicle(f, k); refresh(); }}
@@ -327,12 +347,12 @@
 	.panel { width: 380px; flex: 0 0 380px; display: flex; flex-direction: column; border-left: 3px solid var(--nys-color-theme); background: #fff; }
 	.opts { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; }
 	.panel.hidden { display: none; }
-	.head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--nys-color-neutral-100, #d0d0ce); }
+	.head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--nys-color-neutral-100, #d0d0ce); }
 	h2 { margin: 0; color: var(--nys-color-theme); font: 700 1rem/1.25 var(--nys-font-family-heading); }
 	.reset { margin-left: auto; min-height: 36px; padding: 0 12px; border: 1px solid var(--nys-color-theme); border-radius: 18px; background: #fff; color: var(--nys-color-theme-strong);
 		font: 600 .8125rem/1.2 var(--nys-font-family-ui); cursor: pointer; }
 	.reset:hover { background: var(--nys-color-theme-weaker); }
-	.panel-hide { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--nys-color-ink); cursor: pointer; }
+	.panel-hide { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--nys-color-ink); cursor: pointer; }
 	.panel-hide svg { display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
 	.panel-hide:focus-visible { outline-offset: -3px; }
 	.tag { margin: 10px 0 14px; font-size: .8125rem; color: var(--nys-color-text-weak); }
@@ -348,7 +368,9 @@
 	.phone .hi > :global(.tools) { order: 1; margin-left: auto; }
 	.sheet .over { bottom: calc(var(--sheet) + 10px); }
 	.sheet .lo { display: none; }
-	.strip { grid-area: 2 / 1; z-index: 6; margin: 0; padding: 6px calc(12px + var(--r)) 8px 12px; border-top: 3px solid var(--nys-color-theme); background: #fff; font-size: .9375rem; line-height: 1.4; }
+	.strip { grid-area: 2 / 1; z-index: 6; margin: 0; padding: 6px calc(12px + var(--r)) 8px 12px; border-top: 3px solid var(--nys-color-theme); background: #fff; font-size: .9375rem; line-height: 1.4;
+		max-height: 40cqh; overflow-y: auto; } /* very big text on a very small phone: it scrolls, and the map's buttons keep their room */
+	.strip:focus-visible { outline-offset: -3px; }
 	.strip strong { font-weight: 600; }
 	.strip b { font: 700 1.25rem/1.25 var(--nys-font-family-heading); color: var(--nys-color-theme); }
 	.strip small { display: block; font-size: .8125rem; line-height: 1.3; color: var(--nys-color-text-weak); }

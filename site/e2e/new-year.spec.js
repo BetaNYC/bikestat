@@ -1,6 +1,7 @@
 // New Year, on pretend data: NYPD posts nothing new, then Year to Date starts over and 2026 is in no file of
 // NYPD's (our copy fills in), then Historic has it. The files themselves: pipeline/tests (test_new_year_...).
 import { readFileSync } from 'node:fs';
+import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@playwright/test';
 import { changeNotes, clockAt, emptyBasemap, openMap } from './helpers.js';
 
@@ -16,7 +17,7 @@ async function open(page, notes, link, now = '2027-02-20T12:00:00-05:00') {
 	await clockAt(page, now);
 	await changeNotes(page, () => ({ sums: {}, bytes: {}, kept_years: {}, gaps: [], ...notes }));
 	await page.route('**/data/packed/summons-*.bin', (route) => route.fulfill({ body: Buffer.from(file.toString('latin1').replace('"year":2026', `"year":${yearOf(route)}`), 'latin1') }));
-	await page.route('**/data/summons/*.csv', (route) => route.fulfill({ body: CSV.replaceAll('YEAR', yearOf(route)) }));
+	await page.route('**/data/summons/*.csv', (route) => route.fulfill({ body: CSV.replaceAll('YEAR', yearOf(route)).replace('2026-12-30', notes.max_date < '2026-12-30' ? notes.max_date : '2026-12-30') }));
 	await openMap(page, link);
 }
 const lede = (page) => page.locator('.stats .lede .sub');
@@ -53,10 +54,12 @@ for (const now of ['2027-01-01T00:01:00-05:00', '2027-01-02T09:00:00-05:00', '20
 	await presets(page).nth(0).click();
 	await expect(said).toHaveText('0 summonses (NYPD has not posted January 2027 yet), Citywide, January 2027');
 	await expect(page.locator('.stats')).toContainText("NYPD's files have nothing for January 2027. It does not mean there were no summonses.");
+	await expect(page.locator('.stats')).toContainText('One month: not posted.');
+	await expect(page.getByRole('button', { name: 'No summonses to download' })).toHaveAttribute('aria-disabled', 'true');
 	await noNonsense(page);
 	await presets(page).nth(1).click();
 	await expect(lede(page)).toHaveText('Citywide · January 2026 to December 2026');
-	expect(await csv(page)).toEqual(['bikestat_2026-01_2026-12.csv', '2026-01-02', '2026-12-30']);
+	expect(await csv(page)).toEqual(['bikestat_2026-01_2026-12.csv', '2026-01-02', '2026-09-30']); // nothing after what NYPD posted
 	await presets(page).nth(2).click();
 	await expect(years(page)).toHaveText(TO_2026.map(String));
 	await noNonsense(page);
@@ -64,17 +67,54 @@ for (const now of ['2027-01-01T00:01:00-05:00', '2027-01-02T09:00:00-05:00', '20
 	await expect(page.locator('h1 + p')).toHaveText('Summonses from January 1, 2018 to September 30, 2026.'); // what the data has
 });
 
-test('a: the longer words in January, at 200 percent text on a very small phone: "Map options" stays in reach (#56)', async ({ page }) => {
-	await page.setViewportSize({ width: 377, height: 580 });
-	await open(page, SEPTEMBER, '/', '2027-01-02T09:00:00-05:00');
+const LONGEST = 'The Battery-Governors Island-Ellis Island-Liberty Island';
+for (const [width, height] of [[377, 580], [320, 568]]) test(`a: the longer words in January, at 200 percent text on a ${width} by ${height} phone: every button stays in reach (#56)`, async ({ page }) => {
+	await page.setViewportSize({ width, height });
+	await open(page, SEPTEMBER, `/#/?geo=neighborhood&id=${encodeURIComponent(LONGEST)}`, '2027-01-02T09:00:00-05:00');
 	await page.addStyleTag({ content: 'html { font-size: 200%; }' });
 	await expect(page.locator('.strip')).toContainText(NOT_YET);
-	const edge = (sel, side) => page.locator(sel).evaluate((e, s) => e.getBoundingClientRect()[s], side);
-	expect(await edge('.panel-show', 'bottom')).toBeLessThanOrEqual(await edge('.strip', 'top'));
+	await expect(page.locator('.strip')).toContainText(LONGEST);
+	const box = (sel) => page.locator(sel).evaluate((e) => e.getBoundingClientRect().toJSON());
+	const [show, map, strip, tools] = [await box('.panel-show'), await box('.mapwrap'), await box('.strip'), await box('.tools')];
+	expect(show.height).toBeGreaterThanOrEqual(44);
+	expect(show.top).toBeGreaterThanOrEqual(tools.bottom);
+	expect(show.bottom).toBeLessThanOrEqual(strip.top);
+	expect(tools.top).toBeGreaterThanOrEqual(map.top);
+	expect(strip.bottom).toBeLessThanOrEqual(height);
+	await expect(page.locator('.strip')).toHaveAttribute('tabindex', '0'); // it scrolls, so the keyboard can reach it
+	expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 	await page.locator('.panel-show').click();
 	await expect(page.locator('#panel')).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	expect(await page.locator('.head').evaluate((h) => h.scrollWidth <= h.clientWidth)).toBe(true);
+	const [title, reset, close] = [await box('.head h2'), await box('.reset'), await box('.panel-hide')];
+	expect(close.width).toBe(44);
+	expect(reset.left - title.right).toBeGreaterThanOrEqual(8);
+});
+
+test('a: a phone on its side still says that no street map loaded', async ({ page }) => {
+	await page.setViewportSize({ width: 667, height: 375 });
+	await emptyBasemap(page);
+	await page.route(/arcgis\.com|openfreemap\.org/, (route) => route.abort());
+	await openMap(page);
+	await expect(page.locator('#map-tips')).toBeVisible();
+	await expect(page.locator('#map-tips')).toContainText(/street map/i);
+});
+
+test('a: a page left open over midnight turns the year by itself; picked dates stay (#56)', async ({ page }) => {
+	await open(page, SEPTEMBER, '/', '2026-12-31T23:50:00-05:00');
+	await expect(presets(page)).toHaveText(['2026 so far', '2025', 'All years']);
+	await page.clock.fastForward('15:00');
+	await expect(presets(page)).toHaveText(['2027 so far', '2026', 'All years']);
+	await expect(lede(page)).toHaveText('Citywide · January 2026 to December 2026');
+	await expect(page.locator('.applied')).toHaveCount(0);
+});
+
+test('a: dates picked before midnight stay picked after it (#56)', async ({ page }) => {
+	await open(page, SEPTEMBER, '/#/?start=2026-03&end=2026-05', '2026-12-31T23:50:00-05:00');
+	await page.clock.fastForward('15:00');
+	await expect(presets(page)).toHaveText(['2027 so far', '2026', 'All years']);
+	await expect(lede(page)).toHaveText('Citywide · March 2026 to May 2026');
 });
 
 test('a: 2026 is all there, and nothing of 2027', async ({ page }) => {

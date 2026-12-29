@@ -7,8 +7,8 @@
 	import * as SH from '../stations.js';
 
 	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[], onlayer: () => void, onstations: () => void,
-	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void, saving?: string }} saving: what the download button says while the file is made */
-	let { f, meta, areas, onlayer, onstations, onchange, onarea, ondownload, saving = '' } = $props();
+	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void, saving?: string, none?: boolean }} saving: what the download button says while the file is made. none: nothing to put in one */
+	let { f, meta, areas, onlayer, onstations, onchange, onarea, ondownload, saving = '', none = false } = $props();
 	// typed words narrow the area list; every word must be in the label, borough included
 	let areaQ = $state('');
 	let shownAreas = $derived(areaQ ? areas.filter((a) => matchesArea(a.label, areaQ)) : areas);
@@ -148,7 +148,7 @@
 
 	<section>
 		<h2>Data</h2>
-		<button class="opt wide" onclick={ondownload} aria-disabled={!!saving}>{saving || 'Download these summonses (CSV)'}</button>
+		<button class="opt wide" onclick={() => none || ondownload()} aria-disabled={!!saving || none}>{saving || (none ? 'No summonses to download' : 'Download these summonses (CSV)')}</button>
 	</section>
 </div>
 

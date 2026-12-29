@@ -24,6 +24,8 @@ test('the year turns at midnight in New York: the old one is a full year, and th
 	assert.deepEqual([jan.max_month, jan.max_date, jan.gaps], ['2027-01', '2026-09-30', ['2020-04', '2026-10', '2026-11', '2026-12', '2027-01']]);
 	assert.deepEqual(span(jan), ['2026-01', '2026-12'], 'it opens on the newest year there is data for');
 	assert.deepEqual(readHash('#/?start=2026-01&end=2026-09', jan).f.endDate, '2026-09');
+	const from = readHash('#/?start=2027-01', jan).f;
+	assert.deepEqual([from.startDate, from.endDate], ['2027-01', '2027-01'], 'a link with only a start');
 	assert.deepEqual(notes.gaps, ['2020-04'], 'the notes themselves do not change');
 	// all of 2026 is posted, and nothing of 2027
 	const full = at('2027-02-10T12:00:00-05:00', { max_month: '2026-12', max_date: '2026-12-31', gaps: [] });

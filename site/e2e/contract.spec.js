@@ -102,6 +102,17 @@ test('Reset all settings: everything is as at the start, and Back brings it back
 	await expect(page).toHaveURL(/pal=3&lat=40.75000&lng=-73.99000&zoom=15&pitch=40&bearing=20$/);
 });
 
+test('Reset all settings works when the data did not load (#56)', async ({ page, isMobile }) => {
+	let down = true;
+	await page.route('**/data/meta.json', (route) => (down ? route.fulfill({ status: 500 }) : route.fallback()));
+	await page.goto('/');
+	await expect(page.getByRole('alert')).toBeVisible();
+	await panel(page, isMobile);
+	down = false;
+	await page.getByRole('button', { name: 'Reset all settings' }).click();
+	await expect(said(page)).toHaveText(/^[1-9][\d,]* summonses, Citywide/);
+});
+
 test('the lines of every area are drawn over the 3D columns and the bike routes, with a white edge; the totals over them (#56)', async ({ page }) => {
 	await openMap(page, '/#/?geo=borough&lat=40.75&lng=-73.99&zoom=13&pitch=60');
 	await expect.poll(() => page.evaluate(() => window.__bikestat_draw.view)).toBe('3d');

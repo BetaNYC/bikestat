@@ -41,6 +41,4 @@
 		color: #fff; font: 700 .75rem/1 Georgia, serif; font-style: italic; }
 	.note-close:focus-visible, .note-pill:focus-visible { outline: 3px solid var(--nys-color-focus, #004dd1); outline-offset: 2px; }
 	.note.phone { font-size: .75rem; }
-	/* very big text on a very small phone: "Map options" needs the room more */
-	@container mapwrap (max-height: 270px) { .note.phone { display: none; } }
 </style>
