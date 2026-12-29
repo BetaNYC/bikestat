@@ -1,5 +1,5 @@
 // The page's state in the URL hash, so a link opens the same view:
-// #/?start=2026-01&end=2026-09&geo=city_council&id=9&veh=BIKE,EBIKE&code=NYC%20406B1&retired=1&ctx=1&lat=&lng=&zoom=
+// #/?start=2026-01&end=2026-09&geo=city_council&id=9&veh=BIKE,EBIKE&code=NYC%20406B1&retired=1&ctx=1&sh=1&lat=&lng=&zoom=
 // Pure functions, tested in tests/state.test.mjs.
 import { CATEGORIES, GEOS, codeKey } from './filters.js';
 import { readLayer, writeLayer } from './context.js';
@@ -8,12 +8,32 @@ import { ACTIVE, DEFAULT_PALETTE } from './palettes.js';
 
 const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** The starting filter: every vehicle type, the newest year's months, citywide. */
+/**
+ * The notes about the data, once the year has turned (#56). NYPD posts a new year months after it starts, so until then
+ * the notes end in the old year. From January 1, New York time, that year is a full one and the new one can be picked:
+ * the months since then count as not posted yet (`gaps`, which the page names wherever it gives a total).
+ * At most one year on, so a computer with its clock far ahead does not add years.
+ * @param {any} meta meta.json @param {number} [now]
+ */
+export function yearTurned(meta, now = Date.now()) {
+	const today = new Date(now).toLocaleDateString('sv-SE', { timeZone: 'America/New_York' }).slice(0, 7); // 2027-01
+	const last = +meta.max_month.slice(0, 4);
+	if (+today.slice(0, 4) <= last) return meta;
+	const end = +today.slice(0, 4) === last + 1 ? today : `${last + 1}-12`, gaps = [...(meta.gaps ?? [])];
+	for (let y = last, m = +meta.max_month.slice(5) + 1; ; m++) {
+		if (m > 12) { m = 1; y++; }
+		const month = `${y}-${String(m).padStart(2, '0')}`;
+		if (month > end) return { ...meta, max_month: end, gaps };
+		gaps.push(month);
+	}
+}
+
+/** The starting filter: every vehicle type, the newest year NYPD has posted, citywide. */
 export function defaults(meta) {
-	const end = meta.max_month;
+	const year = meta.max_date?.slice(0, 4) ?? meta.max_month.slice(0, 4);
 	return {
-		startDate: `${end.slice(0, 4)}-01` < meta.min_month ? meta.min_month : `${end.slice(0, 4)}-01`,
-		endDate: end,
+		startDate: `${year}-01` < meta.min_month ? meta.min_month : `${year}-01`,
+		endDate: `${year}-12` < meta.max_month ? `${year}-12` : meta.max_month,
 		geo: 'citywide',
 		identifier: '',
 		vehicles: Object.fromEntries(CATEGORIES.map((c) => [c, true])),
@@ -21,8 +41,8 @@ export function defaults(meta) {
 		retired: false,
 		// the context layer (#4): off by default, kept in the link as ctx=1
 		ctx: false,
-		// NYPD station houses (#8): off by default, kept in the link as sh=1
-		sh: false
+		// NYPD station houses (#8): on by default (#56), kept in the link as sh=1 or sh=0
+		sh: true
 	};
 }
 
@@ -33,6 +53,7 @@ export function readHash(hash, meta) {
 	const clamp = (v) => (v < meta.min_month ? meta.min_month : v > meta.max_month ? meta.max_month : v);
 	if (YM.test(q.get('start') ?? '')) f.startDate = clamp(q.get('start'));
 	if (YM.test(q.get('end') ?? '')) f.endDate = clamp(q.get('end'));
+	else if (f.startDate > f.endDate) f.endDate = meta.max_month; // only a start, after the year the page opens on
 	if (f.startDate > f.endDate) [f.startDate, f.endDate] = [f.endDate, f.startDate];
 	const geo = q.get('geo') ?? '';
 	if (GEOS.includes(geo)) {
@@ -52,7 +73,8 @@ export function readHash(hash, meta) {
 	}
 	f.retired = q.get('retired') === '1';
 	f.ctx = readLayer(q.get('ctx'));
-	f.sh = SH.readLayer(q.get('sh'));
+	// a link from before #56 says nothing when they are off: it opens as it was sent
+	if (q.size) f.sh = SH.readLayer(q.get('sh'));
 	const lat = +q.get('lat'), lng = +q.get('lng'), zoom = +q.get('zoom');
 	const pitch = Math.min(Math.max(+q.get('pitch') || 0, 0), 60), bearing = (((+q.get('bearing') || 0) % 360) + 360) % 360;
 	const view = lat > 40 && lat < 41.2 && lng > -74.6 && lng < -73.4 && zoom > 0 && zoom < 22 ? { center: [lng, lat], zoom, pitch, bearing } : null;
@@ -68,7 +90,7 @@ export function writeHash(f, view, pal = ACTIVE.id) {
 	if (f.code) q.set('code', f.code);
 	if (f.retired) q.set('retired', '1');
 	if (f.ctx) q.set('ctx', writeLayer(true));
-	if (f.sh) q.set('sh', SH.writeLayer(true));
+	q.set('sh', SH.writeLayer(f.sh));
 	// a color set tried from a link (pal=<n>) stays in the link (palettes.js)
 	if (pal !== DEFAULT_PALETTE) q.set('pal', String(pal));
 	if (view) {

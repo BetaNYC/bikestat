@@ -71,6 +71,59 @@ test('4, 5: months and years stay inside the data and in order, and the presets'
 	}
 });
 
+test('dates: the year first, then the month (#56)', async ({ page, isMobile }) => {
+	await openMap(page);
+	await panel(page, isMobile);
+	expect(await page.locator('.dates select').evaluateAll((all) => all.map((s) => s.labels[0].firstChild.textContent.trim()))).toEqual(['From year', 'From month', 'To year', 'To month']);
+	const at = await page.locator('.dates select').evaluateAll((all) => all.map((s) => { const b = s.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y)]; }));
+	expect(at[0][0] < at[1][0] && at[0][1] === at[1][1], 'the year is left of the month').toBe(true);
+});
+
+test('Reset all settings: everything is as at the start, and Back brings it back (#56)', async ({ page, isMobile }) => {
+	await inSeptember2026(page);
+	await openMap(page);
+	await expect(page).toHaveURL(/zoom=/);
+	const look = async () => ({ link: page.url(), said: await said(page).innerText(), legend: await page.locator('section.legend').count(), tips: await page.locator('.note-close').count(), panel: await page.locator('#panel').isVisible() });
+	const start = await look();
+	await page.goto('/about/');
+	const link = '/#/?start=2026-03&end=2026-04&geo=borough&id=1&veh=BIKE&code=NYC+406B1&retired=1&ctx=1&sh=0&pal=3&lat=40.75000&lng=-73.99000&zoom=15&pitch=40&bearing=20';
+	await openMap(page, link);
+	await page.locator('.note-close').click();
+	await page.locator(isMobile ? '.legend-pill' : '.lg-toggle').click();
+	await panel(page, isMobile);
+	const reset = page.getByRole('button', { name: 'Reset all settings' });
+	await reset.focus();
+	await page.keyboard.press('Enter');
+	await expect(page).toHaveURL(start.link, { timeout: 20_000 });
+	await expect(page.locator('#map-tips')).toBeVisible();
+	expect(await look()).toEqual(start);
+	await page.goBack();
+	await expect(said(page)).toHaveText(/Manhattan, March 2026 to April 2026/);
+	await expect(page).toHaveURL(/pal=3&lat=40.75000&lng=-73.99000&zoom=15&pitch=40&bearing=20$/);
+});
+
+test('Reset all settings works when the data did not load (#56)', async ({ page, isMobile }) => {
+	let down = true;
+	await page.route('**/data/meta.json', (route) => (down ? route.fulfill({ status: 500 }) : route.fallback()));
+	await page.goto('/');
+	await expect(page.getByRole('alert')).toBeVisible();
+	await panel(page, isMobile);
+	down = false;
+	await page.getByRole('button', { name: 'Reset all settings' }).click();
+	await expect(said(page)).toHaveText(/^[1-9][\d,]* summonses, Citywide/);
+});
+
+test('the lines of every area are drawn over the 3D columns and the bike routes, with a white edge; the totals over them (#56)', async ({ page }) => {
+	await openMap(page, '/#/?geo=borough&lat=40.75&lng=-73.99&zoom=13&pitch=60');
+	await expect.poll(() => page.evaluate(() => window.__bikestat_draw.view)).toBe('3d');
+	await settled(page);
+	const { order, wide, seen } = await page.evaluate(() => { const m = window.__bikestat_map; return { order: m.getLayersOrder(), wide: m.getPaintProperty('area-edge', 'line-width').at(-1) - m.getPaintProperty('area-line', 'line-width').at(-1), seen: m.queryRenderedFeatures({ layers: ['area-line'] }).length }; });
+	expect(seen).toBeGreaterThan(0);
+	expect(wide).toBeGreaterThan(2);
+	const mine = ['routes-I', 'discs', 'disc-rims', 'area-edge', 'area-line', 'area-halo', 'area-selected', 'disc-label', 'sh-houses'];
+	expect(order.filter((id) => mine.includes(id))).toEqual(mine);
+});
+
 test('7, 9: a tap on the map picks an area, the map goes there, and the rest is dimmed', async ({ page }) => {
 	await openMap(page, '/#/?veh=&geo=borough&lat=40.73&lng=-73.95&zoom=11'); // no summonses in the way
 	await expect(said(page)).toHaveText(/All Boroughs/);

@@ -7,8 +7,8 @@
 	import * as SH from '../stations.js';
 
 	/** @type {{ f: any, meta: any, areas: { id: string, label: string }[], onlayer: () => void, onstations: () => void,
-	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void, saving?: string }} saving: what the download button says while the file is made */
-	let { f, meta, areas, onlayer, onstations, onchange, onarea, ondownload, saving = '' } = $props();
+	 *   onchange: () => void, onarea: (geo: string, id?: string) => void, ondownload: () => void, saving?: string, none?: boolean }} saving: what the download button says while the file is made. none: nothing to put in one */
+	let { f, meta, areas, onlayer, onstations, onchange, onarea, ondownload, saving = '', none = false } = $props();
 	// typed words narrow the area list; every word must be in the label, borough included
 	let areaQ = $state('');
 	let shownAreas = $derived(areaQ ? areas.filter((a) => matchesArea(a.label, areaQ)) : areas);
@@ -19,6 +19,7 @@
 		for (let y = +meta.max_month.slice(0, 4); y >= +meta.min_month.slice(0, 4); y--) out.push(y);
 		return out;
 	});
+	let newest = $derived(meta.max_month.slice(0, 4));
 	const pad = (m) => String(m).padStart(2, '0');
 
 	function setDate(which, part, value) {
@@ -32,7 +33,7 @@
 		onchange();
 	}
 	function preset(kind) {
-		const y = meta.max_month.slice(0, 4);
+		const y = newest;
 		if (kind === 'ytd') { f.startDate = `${y}-01`; f.endDate = meta.max_month; }
 		if (kind === 'all') { f.startDate = meta.min_month; f.endDate = meta.max_month; }
 		if (kind === 'last') { f.startDate = `${+y - 1}-01`; f.endDate = `${+y - 1}-12`; }
@@ -54,21 +55,21 @@
 		<h2 id="h-dates">Dates</h2>
 		<div class="dates" role="group" aria-labelledby="h-dates">
 			{#each [['startDate', 'From'], ['endDate', 'To']] as [which, word]}
-				<label>{word} month
-					<select value={+f[which].slice(5, 7)} onchange={(e) => { setDate(which, 'month', e.currentTarget.value); e.currentTarget.value = String(+f[which].slice(5, 7)); }}><!-- a month the data does not have becomes the nearest one: show that -->
-						{#each MONTH_NAMES as name, i}<option value={i + 1}>{name}</option>{/each}
-					</select>
-				</label>
 				<label>{word} year
 					<select value={+f[which].slice(0, 4)} onchange={(e) => setDate(which, 'year', e.currentTarget.value)}>
 						{#each years as y}<option value={y}>{y}</option>{/each}
 					</select>
 				</label>
+				<label>{word} month
+					<select value={+f[which].slice(5, 7)} onchange={(e) => { setDate(which, 'month', e.currentTarget.value); e.currentTarget.value = String(+f[which].slice(5, 7)); }}><!-- a month the data does not have becomes the nearest one: show that -->
+						{#each MONTH_NAMES as name, i}<option value={i + 1}>{name}</option>{/each}
+					</select>
+				</label>
 			{/each}
 		</div>
 		<div class="chips">
-			<button class="chip" onclick={() => preset('ytd')}>{meta.max_month.slice(0, 4)}{meta.max_date.endsWith('12-31') ? '' : ' so far'}</button>
-			<button class="chip" onclick={() => preset('last')}>{+meta.max_month.slice(0, 4) - 1}</button>
+			<button class="chip" onclick={() => preset('ytd')}>{newest}{meta.max_date === `${newest}-12-31` ? '' : ' so far'}</button>
+			<button class="chip" onclick={() => preset('last')}>{+newest - 1}</button>
 			<button class="chip" onclick={() => preset('all')}>All years</button>
 		</div>
 	</section>
@@ -147,7 +148,7 @@
 
 	<section>
 		<h2>Data</h2>
-		<button class="opt wide" onclick={ondownload} aria-disabled={!!saving}>{saving || 'Download these summonses (CSV)'}</button>
+		<button class="opt wide" onclick={() => none || ondownload()} aria-disabled={!!saving || none}>{saving || (none ? 'No summonses to download' : 'Download these summonses (CSV)')}</button>
 	</section>
 </div>
 
@@ -166,6 +167,7 @@
 	.chip:hover, .opt:hover { background: var(--nys-color-theme-weaker); }
 	.opt[aria-pressed='true'] { background: var(--nys-color-theme); color: #fff; }
 	.opt.wide { width: 100%; text-align: center; }
+	.opt[aria-disabled='true'] { border-color: var(--nys-color-neutral-600, #62666a); background: #fff; color: var(--nys-color-text-weak, #4a4d4f); cursor: default; }
 	.geo-grid .opt { font-size: .875rem; line-height: 1.2; padding: 6px 10px; }
 	.veh { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 	.veh li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

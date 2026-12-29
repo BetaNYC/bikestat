@@ -34,8 +34,8 @@ export function shieldSVG(scale = 2) {
 
 /** Whether a link turns the layer on: `sh=1`. */
 export const readLayer = (value) => String(value ?? '').trim() === '1';
-/** The `sh` value: '1' when on, '' when off. */
-export const writeLayer = (on) => (on ? '1' : '');
+/** The `sh` value. Off is said too: a link without `sh` is an old one (state.js). */
+export const writeLayer = (on) => (on ? '1' : '0');
 
 /** The features to draw: all of them, whatever the filters. `k` is each one's place in the file. */
 export function visible(fc) {

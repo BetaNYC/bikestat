@@ -1,12 +1,19 @@
 // Labels (src/lib/labels.js): only what a source says, or the code itself. Run: npm test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allAreas, categoryLabel, codeLabel, areaLabel, matchesArea, monthSpan, LAW } from '../src/lib/labels.js';
+import { allAreas, categoryLabel, codeLabel, areaLabel, matchesArea, missingMonths, monthSpan, LAW } from '../src/lib/labels.js';
 
 test('categories show the code; DBIKE, which NYPD does not define, is the code alone', () => {
 	assert.equal(categoryLabel('BIKE'), 'Bicycle (BIKE)');
 	assert.equal(categoryLabel('DBIKE'), 'DBIKE');
 	assert.equal(categoryLabel('XYZ'), 'XYZ');
+});
+
+test('months not posted: months in a row are one span, also over New Year (#56)', () => {
+	const meta = { gaps: ['2020-04', '2026-11', '2026-12', '2027-01'] };
+	assert.equal(missingMonths(meta), 'April 2020, November 2026 to January 2027');
+	assert.equal(missingMonths(meta, '2026-01', '2026-11'), 'November 2026');
+	assert.equal(missingMonths({}), '');
 });
 
 test('every area of a kind', () => {

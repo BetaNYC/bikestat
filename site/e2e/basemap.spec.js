@@ -17,7 +17,7 @@ test('it does not answer at the start: the backup, and it says so', async ({ pag
 	await page.route(`${CITY_SERVICE_URL}/resources/styles/root.json`, (route) => route.abort());
 	await openMap(page);
 	await expect(page.locator('#map-tips')).toContainText('The City street map did not load, so a backup map is shown.');
-	expect((await layers(page))[0]).toBe('backup-ground');
+	await expect.poll(async () => (await layers(page))[0]).toBe('backup-ground'); // it says so before it is drawn
 	await expect.poll(() => drawn(page, 'summons')).toBeGreaterThan(10);
 });
 

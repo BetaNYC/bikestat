@@ -48,7 +48,7 @@ test('years that do not come: never the old total next to the new dates', async 
 	const before = await page.locator('.stats .big').textContent();
 	let go;
 	const held = new Promise((r) => { go = r; });
-	const newest = await page.evaluate(() => performance.getEntriesByType('resource').find((e) => /summons-\d+\.bin/.test(e.name)).name.match(/(\d+)\.bin/)[1]);
+	const newest = 2026;
 	await page.route('**/data/packed/summons-*.bin', async (route) => { await held; await route.fulfill({ status: 404, body: '' }); });
 	if (isMobile) await page.locator('.panel-show').click();
 	await page.getByRole('button', { name: String(newest - 1), exact: true }).click();
@@ -107,17 +107,21 @@ test('the district lines: the total for a linked area does not need them', async
 
 test('the context layer and the station houses', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same code runs on a phone');
-	await openMap(page);
 	const [crash, house] = [at([-73.95, 40.7], { collision_id: '1', number_of_cyclist_killed: '1' }), at([-73.95, 40.7], { precinct: '1' })];
+	let mend = await broken(page, '**/data/context/station_houses.geojson', fc(house));
+	await openMap(page);
+	const houses = page.getByRole('switch', { name: 'NYPD station houses' });
+	await expect(houses).toBeChecked(); // on at the start (#56)
+	await mendsWith(page, 'The station houses', mend);
+	await expect.poll(() => drawn(page, 'sh-houses')).toBe(1);
+	await houses.uncheck();
+	await expect.poll(() => drawn(page, 'sh-houses')).toBe(0);
+	await expect(page).toHaveURL(/&sh=0&/);
 	await page.route('**/data/context/ghost_bikes.geojson', (route) => route.fulfill({ json: fc() }));
-	let mend = await broken(page, '**/data/context/cyclist_deaths.geojson', fc(crash));
+	mend = await broken(page, '**/data/context/cyclist_deaths.geojson', fc(crash));
 	await page.getByRole('switch', { name: 'Cyclist deaths and ghost bikes' }).check();
 	await mendsWith(page, 'The context layer', mend);
 	await expect.poll(() => drawn(page, 'ctx-deaths')).toBe(1);
-	mend = await broken(page, '**/data/context/station_houses.geojson', fc(house));
-	await page.getByRole('switch', { name: 'NYPD station houses' }).check();
-	await mendsWith(page, 'The station houses', mend);
-	await expect.poll(() => drawn(page, 'sh-houses')).toBe(1);
 });
 
 test('the CSV download', async ({ page, isMobile }) => {
@@ -190,7 +194,7 @@ test('a year that does not come: no zeros, no rows and no circles from the year 
 
 test('switched off while it loads, and then it fails: nothing to say', async ({ page, isMobile }) => {
 	test.skip(isMobile, 'the same code runs on a phone');
-	await openMap(page);
+	await openMap(page, '/#/?sh=0');
 	let go;
 	const held = new Promise((r) => { go = r; });
 	for (const f of ['context/station_houses.geojson', 'context/ghost_bikes.geojson', 'context/cyclist_deaths.geojson', 'packed/routes-retired.bin']) await page.route(`**/data/${f}`, async (route) => { await held; await route.fulfill({ status: 404, body: '' }); });

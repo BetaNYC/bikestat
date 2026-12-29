@@ -28,7 +28,8 @@
 		let y = +s.start.slice(0, 4), m = +s.start.slice(5, 7);
 		const end = +s.end.slice(0, 4) * 100 + +s.end.slice(5, 7);
 		while (y * 100 + m <= end && out.length < 400) {
-			out.push({ y, m, n: have.get(y * 100 + m) ?? 0 });
+			const n = have.get(y * 100 + m) ?? 0;
+			out.push({ y, m, n, said: !n && meta.gaps?.includes(`${y}-${String(m).padStart(2, '0')}`) ? 'not posted' : fmt(n) });
 			if (++m > 12) { m = 1; y++; }
 		}
 		return out;
@@ -100,19 +101,19 @@
 				{@const on = isMonth(r)}
 				<!-- the whole column is the target, so a short bar is as easy to hit as a tall one -->
 				<g class="mbar" class:on role="button" tabindex="0" aria-pressed={on}
-					aria-label={`${MONTH_NAMES[r.m - 1]} ${r.y}: ${fmt(r.n)}. ${on ? 'Go back to the months before' : 'Show only this month'}`}
+					aria-label={`${MONTH_NAMES[r.m - 1]} ${r.y}: ${r.said}. ${on ? 'Go back to the months before' : 'Show only this month'}`}
 					onclick={() => onmonth(r.y, r.m)} onkeydown={key(() => onmonth(r.y, r.m))}>
 					<rect class="hit" x={i * bw} y="0" width={bw} height={H}></rect>
 					<rect x={i * bw + bw * 0.1} y={H - h} width={Math.max(0.5, bw * 0.8)} height={h}></rect>
-					<title>{MONTH_NAMES[r.m - 1]} {r.y}: {fmt(r.n)}</title>
+					<title>{MONTH_NAMES[r.m - 1]} {r.y}: {r.said}</title>
 				</g>
 			{/each}
 			<text x="0" y={H + 13}>{MONTH_NAMES[months[0].m - 1].slice(0, 3)} {months[0].y}</text>
 			<text x={W} y={H + 13} text-anchor="end">{MONTH_NAMES[months.at(-1).m - 1].slice(0, 3)} {months.at(-1).y}</text>
 		</svg>
-		<p class="hint">Highest month: {fmt(maxMonth)}. Hover a bar for its count; click or tap it to show only that month.</p>
+		<p class="hint">{maxMonth || !missing ? `Highest month: ${fmt(maxMonth)}. ` : ''}Hover a bar for its count; click or tap it to show only that month.</p>
 	{:else}
-		<p class="hint">One month: {fmt(months[0]?.n ?? 0)}.{#if back} <button type="button" class="back" onclick={() => onmonth(months[0].y, months[0].m)}>Go back to the months before</button>{/if}</p>
+		<p class="hint">One month: {months[0]?.said ?? 0}.{#if back} <button type="button" class="back" onclick={() => onmonth(months[0].y, months[0].m)}>Go back to the months before</button>{/if}</p>
 	{/if}
 
 	<h3>Issuing command</h3>

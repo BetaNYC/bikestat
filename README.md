@@ -35,7 +35,7 @@ enforcement happens as about what people do.
   (Borough)", for example "Bay Terrace-Clearview (Queens)", with the borough from NYC Planning's
   own `boroname` field in the NTA dataset (9nt8-h7nd). Links and filters still use the NTA name
   alone, so older links keep working.
-- Filter by month range (2018 to the newest month), vehicle type (a toggle for each of BIKE,
+- Filter by month range (year first, then month; 2018 to the newest month), vehicle type (a toggle for each of BIKE,
   EBIKE, ESCOOTER, DBIKE and MOPED) and violation code, for example NYC Traffic Rule 4-06(b)(1),
   which NYPD publishes as `NYCTRR 406B1` (listed as NYC Traffic Rules; see below).
 - Totals by vehicle type, the most common codes, counts by year and by month, and the issuing
@@ -43,8 +43,11 @@ enforcement happens as about what people do.
   link follow); click it again to go back. "Applied" chips above the totals show what is set, each
   clears on its own, and **Clear all** resets them. The rows and bars are buttons, so they work
   from the keyboard too.
-- Picking an area flies the map to it, keeping the tilt and turn, and draws its line dark with a
-  white edge over a light dim outside it.
+- **Reset all settings**, at the top of the panel, opens the page again with nothing set: dates, area, vehicle
+  types, code, layers, the map's place and tilt, and the boxes this device remembers. The browser's Back button brings the settings
+  back (the boxes stay as they start).
+- Every area's line is dark with a white edge, over the bike routes, the chips and the columns (#56). Picking an area
+  flies the map to it, keeping the tilt and turn, and draws its line heavier over a light dim outside it.
 - A **Hide legend** button folds the legend into a **Show legend** pill. It starts open on a
   desktop and folded on a phone, and the device remembers the choice.
 - The blue bar, the map's buttons (zoom in, zoom out, 3D) and the **Map options** panel are the same as
@@ -77,7 +80,8 @@ enforcement happens as about what people do.
   only what happened, the date, the street address, the match and the source. On a phone the map
   tips step aside while a card is open. BikeStat computes no correlation between any of these. A summons
   is an enforcement record; a crash record is not a summons; neither one alone explains the other.
-- **NYPD station houses** (its own switch, off by default, kept in the link as `sh=1`; #8): a small
+- **NYPD station houses** (its own switch, on by default since #56, kept in the link as `sh=1` or `sh=0`; a link
+  from before that, with neither, opens without them, as it was sent; #8): a small
   blue shield (the site's NYS Design System theme blue, never red) at each of NYPD's 78 precinct
   station houses, the 77 numbered precincts and the Central Park Precinct. It ignores every filter
   and draws above the chips and columns, flat or in 3D. A card gives "NYPD 19th Precinct station
@@ -371,7 +375,9 @@ NYPD updates the summons data quarterly. The data is built again every Monday
 2. Open the site and check the newest month, the totals by vehicle type, and the About page.
 3. If NYPD added or renamed a column, `fetch_summons.py` stops and says which; read the data
    dictionary before changing the script.
-4. When a new year starts, the historic dataset (`bme5-7ty4`) takes the old year's rows. The build
+4. On January 1, New York time, the site turns the year by itself (`yearTurned` in `site/src/lib/state.js`, #56): the
+   old year reads as a full one, and the new one can be picked, with a note that NYPD has not posted it yet. The map
+   still opens on the newest year with data. The historic dataset (`bme5-7ty4`) takes the old year's rows later. The build
    keeps one copy of each summons, so nothing is counted twice.
 5. When NYC Planning publishes a new district release, run `fetch_boundaries.py`, commit
    `data/reference/`, and update the release named here.

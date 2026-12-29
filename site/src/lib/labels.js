@@ -104,6 +104,12 @@ export const MONTH_NAMES = MONTHS;
 export const monthName = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 /** "January 2026 to September 2026", or one month. */
 export const monthSpan = (a, b) => (a === b ? monthName(a) : `${monthName(a)} to ${monthName(b)}`);
-/** Months between `a` and `b` that NYPD never gave out (meta.json `gaps`), in words, or ''. */
-export const missingMonths = (meta, a = '', b = '9999') => (meta.gaps ?? []).filter((m) => m >= a && m <= b).map(monthName).join(', ');
+/** Months between `a` and `b` that NYPD never gave out (meta.json `gaps`), in words, or ''. Months in a row are said as one span. */
+export function missingMonths(meta, a = '', b = '9999') {
+	const nth = (ym) => +ym.slice(0, 4) * 12 + +ym.slice(5), runs = [];
+	for (const m of (meta.gaps ?? []).filter((x) => x >= a && x <= b)) {
+		if (runs.length && nth(m) === nth(runs.at(-1)[1]) + 1) runs.at(-1)[1] = m; else runs.push([m, m]);
+	}
+	return runs.map(([from, to]) => monthSpan(from, to)).join(', ');
+}
 export const fmt = (n) => (n ?? 0).toLocaleString('en-US');

@@ -1,7 +1,7 @@
 // The URL hash (src/lib/state.js). Run: npm test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readHash, writeHash, defaults } from '../src/lib/state.js';
+import { readHash, writeHash, defaults, yearTurned } from '../src/lib/state.js';
 
 const meta = { min_month: '2018-01', max_month: '2026-09' };
 
@@ -11,6 +11,31 @@ test('defaults: the newest year so far, citywide, every vehicle type', () => {
 	assert.equal(f.endDate, '2026-09');
 	assert.equal(f.geo, 'citywide');
 	assert.ok(Object.values(f.vehicles).every(Boolean));
+});
+
+test('the year turns at midnight in New York: the old one is a full year, and the new one can be picked (#56)', () => {
+	const notes = { min_month: '2018-01', max_month: '2026-09', max_date: '2026-09-30', gaps: ['2020-04'] };
+	const at = (time, more) => yearTurned({ ...notes, ...more }, Date.parse(time));
+	const span = (m) => { const f = defaults(m); return [f.startDate, f.endDate]; };
+	const dec = at('2026-12-31T23:59:00-05:00');
+	assert.deepEqual(dec, notes);
+	assert.deepEqual(span(dec), ['2026-01', '2026-09']);
+	const jan = at('2027-01-01T00:00:00-05:00');
+	assert.deepEqual([jan.max_month, jan.max_date, jan.gaps], ['2027-01', '2026-09-30', ['2020-04', '2026-10', '2026-11', '2026-12', '2027-01']]);
+	assert.deepEqual(span(jan), ['2026-01', '2026-12'], 'it opens on the newest year there is data for');
+	assert.deepEqual(readHash('#/?start=2026-01&end=2026-09', jan).f.endDate, '2026-09');
+	const from = readHash('#/?start=2027-01', jan).f;
+	assert.deepEqual([from.startDate, from.endDate], ['2027-01', '2027-01'], 'a link with only a start');
+	assert.deepEqual(notes.gaps, ['2020-04'], 'the notes themselves do not change');
+	// all of 2026 is posted, and nothing of 2027
+	const full = at('2027-02-10T12:00:00-05:00', { max_month: '2026-12', max_date: '2026-12-31', gaps: [] });
+	assert.deepEqual([full.max_month, full.gaps, span(full)], ['2027-02', ['2027-01', '2027-02'], ['2026-01', '2026-12']]);
+	// 2027 is posted: the data says it all
+	const posted = { max_month: '2027-03', max_date: '2027-03-31' };
+	assert.deepEqual(at('2027-05-10T12:00:00-04:00', posted), { ...notes, ...posted });
+	assert.deepEqual(span(at('2027-05-10T12:00:00-04:00', posted)), ['2027-01', '2027-03']);
+	assert.equal(at('2099-05-01T12:00:00Z').max_month, '2027-12', 'a clock far ahead');
+	assert.deepEqual(at('2001-05-01T12:00:00Z'), notes, 'a clock far behind');
 });
 
 test('a written hash reads back the same', () => {
