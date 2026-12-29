@@ -111,7 +111,7 @@
 			<text x="0" y={H + 13}>{MONTH_NAMES[months[0].m - 1].slice(0, 3)} {months[0].y}</text>
 			<text x={W} y={H + 13} text-anchor="end">{MONTH_NAMES[months.at(-1).m - 1].slice(0, 3)} {months.at(-1).y}</text>
 		</svg>
-		<p class="hint">Highest month: {fmt(maxMonth)}. Hover a bar for its count; click or tap it to show only that month.</p>
+		<p class="hint">{maxMonth || !missing ? `Highest month: ${fmt(maxMonth)}. ` : ''}Hover a bar for its count; click or tap it to show only that month.</p>
 	{:else}
 		<p class="hint">One month: {months[0]?.said ?? 0}.{#if back} <button type="button" class="back" onclick={() => onmonth(months[0].y, months[0].m)}>Go back to the months before</button>{/if}</p>
 	{/if}

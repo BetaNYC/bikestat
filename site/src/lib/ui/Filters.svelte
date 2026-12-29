@@ -167,6 +167,7 @@
 	.chip:hover, .opt:hover { background: var(--nys-color-theme-weaker); }
 	.opt[aria-pressed='true'] { background: var(--nys-color-theme); color: #fff; }
 	.opt.wide { width: 100%; text-align: center; }
+	.opt[aria-disabled='true'] { border-color: var(--nys-color-neutral-600, #62666a); background: #fff; color: var(--nys-color-text-weak, #4a4d4f); cursor: default; }
 	.geo-grid .opt { font-size: .875rem; line-height: 1.2; padding: 6px 10px; }
 	.veh { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 	.veh li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

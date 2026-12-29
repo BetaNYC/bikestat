@@ -215,7 +215,9 @@
 		startMap();
 	}
 
-	/** A page left open into a new month or year (#56). Dates nobody changed move on with it; picked ones stay. */
+	/** A page left open into a new month or year (#56). Dates nobody changed move on with it; picked ones stay.
+	 * ponytail: dates picked to be the same as the starting ones move too. The link always has dates, so nothing tells them
+	 * apart, and the months added have no summonses yet: the total is the same. */
 	function newDay() {
 		if (!f) return;
 		const now = yearTurned(posted), was = defaults(meta), start = defaults(now);

@@ -110,6 +110,13 @@ test('a: a page left open over midnight turns the year by itself; picked dates s
 	await expect(page.locator('.applied')).toHaveCount(0);
 });
 
+test('a: February, and still nothing of 2027: no month is said to be 0 (#56)', async ({ page }) => {
+	await open(page, SEPTEMBER, '/#/?start=2027-01', '2027-02-10T12:00:00-05:00');
+	await expect(page.locator('.mbar')).toHaveCount(2);
+	await expect(page.locator('.mbar').last()).toHaveAccessibleName(/^February 2027: not posted/);
+	await expect(page.locator('.stats')).not.toContainText('Highest month');
+});
+
 test('a: dates picked before midnight stay picked after it (#56)', async ({ page }) => {
 	await open(page, SEPTEMBER, '/#/?start=2026-03&end=2026-05', '2026-12-31T23:50:00-05:00');
 	await page.clock.fastForward('15:00');
