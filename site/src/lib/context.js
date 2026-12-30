@@ -7,7 +7,7 @@
 //
 // Data (pipeline/context.py, written by build.py):
 //   data/context/cyclist_deaths.geojson   NYPD crashes (h9gi-nx95) with number_of_cyclist_killed > 0,
-//     every published field kept (location aside), plus `ym` (year * 100 + month), the 26c district
+//     every published field kept (location aside), plus `ym` (year * 100 + month), the 26d district
 //     ids the summonses use, and `ghost_link` when a ghost bike was linked to it
 //   data/context/ghost_bikes.geojson      OpenStreetMap nodes and ways tagged memorial=ghost_bike,
 //     tags as published under `tags`, osm_type, osm_id, the district ids, and `crash_link`

@@ -16,7 +16,7 @@ export function codeKey(law, code) {
 	return `${lawGroup(law)} ${code ?? ''}`.trim();
 }
 
-/** Boundary types the map can filter by, all placed by where the point is (NYC Planning 26c). */
+/** Boundary types the map can filter by, all placed by where the point is (NYC Planning 26d). */
 export const GEOS = ['citywide', 'borough', 'community_board', 'city_council', 'assembly', 'senate', 'nypd_precinct', 'neighborhood'];
 
 /**

@@ -4,7 +4,7 @@
 
 No network calls: the portal client is driven with a fake curl, clock and sleep. The build test
 uses small real samples of the two summons datasets (pipeline/tests/fixtures, plates never
-downloaded) and the committed 26c boundaries; DuckDB loads its spatial extension.
+downloaded) and the committed 26d boundaries; DuckDB loads its spatial extension.
 """
 import hashlib
 import json
@@ -639,7 +639,7 @@ class FetchGhostBikesTest(unittest.TestCase):
 
 class BuildContextTest(unittest.TestCase):
     """context.py on the samples: parsing, the points left off the map, and district placement
-    with the committed 26c lines."""
+    with the committed 26d lines."""
 
     @classmethod
     def setUpClass(cls):
@@ -928,7 +928,7 @@ class StationHousesTest(unittest.TestCase):
         raw, ref = self.tmp / "raw", self.tmp / "ref.json"
         ok = lambda: FakeCurl([(200, self.page, "HTTP/1.1 200\r\n\r\n")])
         t0 = dt.datetime(2026, 12, 4, tzinfo=dt.UTC)
-        kw = dict(raw=raw, reference=ref, open_pad=self.fake_open_pad)
+        kw = dict(raw=raw, reference=ref, open_pad=self.fake_open_pad, release="26c")
         rec = fetch_station_houses.fetch(run=ok(), now=lambda: t0, **kw)
         self.assertEqual((rec["listed"], rec["checked"]), (20, "2026-12-04"))
         self.assertEqual(rec["houses"][0]["source_url"], fetch_station_houses.PAGE_URL)

@@ -6,7 +6,7 @@ The two context layers (#5), built by build.py after the summonses:
   context/ghost_bikes.geojson      ghost bikes from OpenStreetMap (#3), (c) OpenStreetMap
                                    contributors, ODbL; context/ghost_bikes.LICENSE.txt beside it
 
-Each point is placed in the same NYC Planning 26c districts as the summonses (build.place), so the
+Each point is placed in the same NYC Planning 26d districts as the summonses (build.place), so the
 map's area filter works on all three. Each function stops the build when its raw pull is missing
 or empty, rather than shipping an empty layer.
 
@@ -170,7 +170,7 @@ def ghost_layer(con, raw: pathlib.Path, place) -> tuple[list[dict], dict]:
     for f in feats:
         f["properties"].update({k: v for k, v in where.get(key(f), {}).items() if v is not None})
     unplaced = sum(1 for f in feats if "community_board" not in f["properties"])
-    print(f"ghost bikes: {len(feats)} ({unplaced} outside the 26c community districts)")
+    print(f"ghost bikes: {len(feats)} ({unplaced} outside the 26d community districts)")
     return feats, {"source": rec.get("source"), "endpoint": rec.get("endpoint"), "fetched_at": rec.get("fetched_at"),
             "osm_base": rec.get("osm_base"), "ghost_bikes": len(feats), "outside_districts": unplaced,
             "nodes": sum(f["properties"]["osm_type"] == "node" for f in feats),
