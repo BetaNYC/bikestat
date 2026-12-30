@@ -31,7 +31,7 @@ changed. Congress (j3u5-usz2) is not fetched: BikeStat has no congressional filt
 
 Polite to the portal: see soda.py.
 
-Usage: uv run pipeline/fetch_boundaries.py [--release 26c]
+Usage: uv run pipeline/fetch_boundaries.py [--release 26d]
 """
 import argparse
 import datetime as dt
@@ -49,7 +49,7 @@ import soda
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "data/reference/boundaries_wkb"
 PORTAL = soda.PORTAL
-RELEASE = "26c"
+RELEASE = "26d"
 
 # table: (dataset id, id field, words the dataset's name must contain, numeric id?)
 LAYERS = {
@@ -66,7 +66,7 @@ def log(event: str, **kw) -> None:
 
 
 def release_of(meta: dict) -> str | None:
-    """'Current version: 26c' in the dataset's description."""
+    """'Current version: 26d' in the dataset's description."""
     m = re.search(r"Current version:\s*(\d{2}[a-z])\b", meta.get("description") or "", re.IGNORECASE)
     return m.group(1).lower() if m else None
 

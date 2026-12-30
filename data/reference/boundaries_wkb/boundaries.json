@@ -1,14 +1,14 @@
 {
- "release": "26c",
+ "release": "26d",
  "publisher": "NYC Department of City Planning, on NYC Open Data",
- "fetched": "2026-12-04",
+ "fetched": "2026-12-30",
  "layers": {
   "nyc_city_council": {
    "dataset": "872g-cjhh",
    "name": "City Council Districts",
    "id_field": "coundist",
    "url": "https://data.cityofnewyork.us/d/872g-cjhh",
-   "rowsUpdatedAt": "2026-11-02T19:34:16+00:00",
+   "rowsUpdatedAt": "2026-12-28T22:34:23+00:00",
    "features": 51
   },
   "nyc_community_board": {
@@ -16,7 +16,7 @@
    "name": "Community Districts",
    "id_field": "boro_cd",
    "url": "https://data.cityofnewyork.us/d/5crt-au7u",
-   "rowsUpdatedAt": "2026-11-02T19:40:00+00:00",
+   "rowsUpdatedAt": "2026-12-28T22:39:07+00:00",
    "features": 71
   },
   "nyc_neighborhood": {
@@ -24,7 +24,7 @@
    "name": "2020 Neighborhood Tabulation Areas (NTAs)",
    "id_field": "ntaname",
    "url": "https://data.cityofnewyork.us/d/9nt8-h7nd",
-   "rowsUpdatedAt": "2026-11-02T19:20:21+00:00",
+   "rowsUpdatedAt": "2026-12-28T22:21:15+00:00",
    "features": 262
   },
   "nyc_nypd_precinct": {
@@ -32,7 +32,7 @@
    "name": "Police Precincts",
    "id_field": "precinct",
    "url": "https://data.cityofnewyork.us/d/y76i-bdw7",
-   "rowsUpdatedAt": "2026-11-02T20:23:14+00:00",
+   "rowsUpdatedAt": "2026-12-28T23:17:45+00:00",
    "features": 78
   },
   "nyc_senate": {
@@ -40,7 +40,7 @@
    "name": "State Senate Districts",
    "id_field": "st_sen_dist",
    "url": "https://data.cityofnewyork.us/d/afns-vxeu",
-   "rowsUpdatedAt": "2026-11-02T20:51:21+00:00",
+   "rowsUpdatedAt": "2026-12-28T23:34:26+00:00",
    "features": 28
   },
   "nyc_assembly": {
@@ -48,7 +48,7 @@
    "name": "State Assembly Districts",
    "id_field": "assembly_district",
    "url": "https://data.cityofnewyork.us/d/5yfv-9hkp",
-   "rowsUpdatedAt": "2026-11-04T16:39:41+00:00",
+   "rowsUpdatedAt": "2026-12-28T23:29:39+00:00",
    "features": 65
   }
  },

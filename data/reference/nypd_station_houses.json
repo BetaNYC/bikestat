@@ -5,7 +5,7 @@
  "fetched_at": "2026-12-04T21:09:27+00:00",
  "geocoder": "BetaNYC, with NYC Planning's PAD in DuckDB",
  "pad_url": "https://planninglabs.nyc3.digitaloceanspaces.com/geosearch-data/latest/labs-geosearch-pad-normalized.csv",
- "pad_version": "26c",
+ "pad_version": "26d",
  "listed": 78,
  "placed": 78,
  "unplaced": [],
@@ -27,7 +27,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -48,7 +48,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -69,7 +69,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -90,7 +90,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -111,7 +111,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -132,7 +132,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -153,7 +153,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -174,7 +174,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -195,7 +195,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -216,7 +216,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -237,7 +237,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -258,7 +258,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -277,7 +277,7 @@
     "name": "NYPD PRECINCT 22",
     "bin": "1083813"
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -298,7 +298,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -319,7 +319,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -340,7 +340,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -361,7 +361,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -382,7 +382,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -403,7 +403,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -424,7 +424,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -445,7 +445,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -466,7 +466,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -487,7 +487,7 @@
     "same_building": false,
     "distance_m": 1185.9
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -508,7 +508,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -529,7 +529,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -550,7 +550,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -571,7 +571,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -592,7 +592,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -613,7 +613,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -634,7 +634,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -655,7 +655,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -676,7 +676,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -697,7 +697,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -718,7 +718,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -739,7 +739,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -760,7 +760,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -781,7 +781,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -802,7 +802,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -823,7 +823,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -844,7 +844,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -865,7 +865,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -886,7 +886,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -907,7 +907,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -928,7 +928,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -949,7 +949,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -970,7 +970,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -991,7 +991,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1012,7 +1012,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1033,7 +1033,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1054,7 +1054,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1075,7 +1075,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1096,7 +1096,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1117,7 +1117,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1138,7 +1138,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1159,7 +1159,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1180,7 +1180,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1201,7 +1201,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1222,7 +1222,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1243,7 +1243,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1264,7 +1264,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1285,7 +1285,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1306,7 +1306,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1327,7 +1327,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1348,7 +1348,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1369,7 +1369,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1390,7 +1390,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1411,7 +1411,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1432,7 +1432,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1453,7 +1453,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1474,7 +1474,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1495,7 +1495,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1516,7 +1516,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1537,7 +1537,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1553,7 +1553,7 @@
    "bbl": "4132650030",
    "geocode": "PAD address match (as written)",
    "pad_place": null,
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1574,7 +1574,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1595,7 +1595,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1616,7 +1616,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   },
@@ -1637,7 +1637,7 @@
     "same_building": true,
     "distance_m": 0.0
    },
-   "pad_version": "26c",
+   "pad_version": "26d",
    "source_url": "https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page",
    "checked": "2026-12-04"
   }

@@ -11,7 +11,7 @@ Inputs
                                      (fetch_summons.py)
   data/raw/bme5-7ty4/part-*.csv      summonses, 2018 to last year (optional: without it, YTD only)
   data/raw/mzxg-pwib/*.geojson       NYC DOT bike routes, Current and Retired (fetch_routes.py)
-  data/reference/boundaries_wkb/     NYC Planning district lines, release 26c (fetch_boundaries.py)
+  data/reference/boundaries_wkb/     NYC Planning district lines, release 26d (fetch_boundaries.py)
 
 Output (site/static/data/, published with the site, never committed)
   packed/*.bin             what the map loads: summonses by year (pack_summons.py) and bike routes
@@ -33,7 +33,7 @@ What BetaNYC changes, in order (also written to meta.json `modified` for the Abo
   3. Each year comes whole from one place (choose_years): the historic dataset if it has that year, else the
      year-to-date one, else our last copy. A summons (evnt_key) is counted once.
   4. Points outside New York City's box, or at 0/0, are kept as rows but not mapped.
-  5. Each mapped point is placed in NYC Planning's 26c districts (community district, council,
+  5. Each mapped point is placed in NYC Planning's 26d districts (community district, council,
      Assembly, Senate, NTA, police precinct). Socrata's computed region columns are not used.
 """
 import argparse
@@ -92,7 +92,7 @@ def assign_sql(points: str, tbl: str, cast: str, key: str = "evnt_key") -> str:
 
 def place(con: duckdb.DuckDBPyConnection, points: str, key: str) -> str:
     """Put the points of table `points` (columns `key` and `geom`, a POINT or NULL) in the same
-    26c districts as the summonses, with the same rule (assign_sql). Returns the name of a table
+    26d districts as the summonses, with the same rule (assign_sql). Returns the name of a table
     with `key` and one column per district type (NULL where a point is in none). The boundary
     tables must be loaded (load_boundaries)."""
     for col, (tbl, cast) in BOUNDARIES.items():

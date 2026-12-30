@@ -20,7 +20,7 @@ City's bike route network.
 - **Report generated:** 2026-12-04 (context layer added the same day)
 - **Data current as of:** summonses 2018-01-01 to 2026-09-30 (NYPD's year-to-date dataset last
   updated 2026-11-05, the historic dataset 2026-04-28); bike routes last updated 2026-07-24;
-  district lines NYC Planning release 26c. The published site rebuilds every Monday and shows its
+  district lines NYC Planning release 26d. The published site rebuilds every Monday and shows its
   own dates on the About page.
 
 A summons is an enforcement record. It shows where and when a summons was written. It is not a
@@ -149,15 +149,15 @@ Highway Units.
 | Moving Violation B Summons (Year to Date) | [57p3-pdcj](https://data.cityofnewyork.us/d/57p3-pdcj) | NYPD, on NYC Open Data |
 | Moving Violation B Summons (Historic) | [bme5-7ty4](https://data.cityofnewyork.us/d/bme5-7ty4) | NYPD, on NYC Open Data |
 | New York City Bike Routes | [mzxg-pwib](https://data.cityofnewyork.us/d/mzxg-pwib) | NYC Department of Transportation |
-| City Council districts | [872g-cjhh](https://data.cityofnewyork.us/d/872g-cjhh) | NYC Department of City Planning, release 26c |
-| Community districts | [5crt-au7u](https://data.cityofnewyork.us/d/5crt-au7u) | NYC Department of City Planning, release 26c |
-| Neighborhood Tabulation Areas | [9nt8-h7nd](https://data.cityofnewyork.us/d/9nt8-h7nd) | NYC Department of City Planning, release 26c |
-| Police precincts | [y76i-bdw7](https://data.cityofnewyork.us/d/y76i-bdw7) | NYC Department of City Planning, release 26c |
-| State Senate districts | [afns-vxeu](https://data.cityofnewyork.us/d/afns-vxeu) | NYC Department of City Planning, release 26c |
-| State Assembly districts | [5yfv-9hkp](https://data.cityofnewyork.us/d/5yfv-9hkp) | NYC Department of City Planning, release 26c |
+| City Council districts | [872g-cjhh](https://data.cityofnewyork.us/d/872g-cjhh) | NYC Department of City Planning, release 26d |
+| Community districts | [5crt-au7u](https://data.cityofnewyork.us/d/5crt-au7u) | NYC Department of City Planning, release 26d |
+| Neighborhood Tabulation Areas | [9nt8-h7nd](https://data.cityofnewyork.us/d/9nt8-h7nd) | NYC Department of City Planning, release 26d |
+| Police precincts | [y76i-bdw7](https://data.cityofnewyork.us/d/y76i-bdw7) | NYC Department of City Planning, release 26d |
+| State Senate districts | [afns-vxeu](https://data.cityofnewyork.us/d/afns-vxeu) | NYC Department of City Planning, release 26d |
+| State Assembly districts | [5yfv-9hkp](https://data.cityofnewyork.us/d/5yfv-9hkp) | NYC Department of City Planning, release 26d |
 | Motor Vehicle Collisions - Crashes (cyclist deaths layer) | [h9gi-nx95](https://data.cityofnewyork.us/d/h9gi-nx95) | NYPD, on NYC Open Data (updated daily; terms: NYC Open Data's terms of use, no license stated on the dataset) |
 | Ghost bikes (`memorial=ghost_bike`) | [OpenStreetMap](https://www.openstreetmap.org/copyright), read through the [Overpass API](https://overpass-api.de/) | © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) |
-| NYPD station houses (addresses) | [NYPD, Precincts](https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page) on nyc.gov, read 2026-12-04; geocoded by BetaNYC with NYC Planning's Property Address Directory (PAD 26c, always the same release as the district lines) | NYPD; BetaNYC placed the points |
+| NYPD station houses (addresses) | [NYPD, Precincts](https://www.nyc.gov/site/nypd/bureaus/patrol/precincts-landing.page) on nyc.gov, read 2026-12-04; geocoded by BetaNYC with NYC Planning's Property Address Directory (PAD 26d, always the same release as the district lines) | NYPD; BetaNYC placed the points |
 | Street map | NYC OTI basemap, powered by Esri; [OpenFreeMap](https://openfreemap.org) positron if it does not load | NYC Office of Technology and Innovation |
 
 NYPD's data dictionary (`NYPD_B-Summons_DataDictionary.xlsx`, attached to both summons datasets)
@@ -239,7 +239,7 @@ readers, `/about/changes/` (`site/src/lib/ui/Changes.svelte`); change both toget
   has read what is in it (`COLUMNS` in `pipeline/fetch_summons.py`).
 - Took each year whole from one place: the historic dataset if it has that year, else the year-to-date
   one, else our last copy of it (`choose_years` in `pipeline/build.py`). They are never mixed.
-- Placed each point in the release 26c districts: inside a district first, then on its line; on a
+- Placed each point in the release 26d districts: inside a district first, then on its line; on a
   tie, the lowest `cartodb_id`. A borough is the borough of that community district.
 - Summonses with no usable location are counted but not mapped.
 - Joined map points a few meters apart. NYPD gives the same block or corner slightly different
@@ -250,12 +250,12 @@ readers, `/about/changes/` (`site/src/lib/ui/Changes.svelte`); change both toget
   `latitude` and `longitude` fields keep NYPD's values; only the map point moves.
 - Cyclist deaths: only crashes with a cyclist killed (filtered on the portal); Socrata's `location`
   column left out (latitude and longitude hold the same point); every other field kept as
-  published; counts read as numbers and `crash_date` as a date; each crash placed in the same 26c
+  published; counts read as numbers and `crash_date` as a date; each crash placed in the same 26d
   districts as the summonses; crashes with no location counted but not mapped; a `ghost_link`
   added where a ghost bike was linked. This copy should not be considered the official record.
   Official record: [Motor Vehicle Collisions - Crashes](https://data.cityofnewyork.us/d/h9gi-nx95) (NYPD).
 - Ghost bikes: tags kept as published; a way is drawn at the center Overpass gives it (none on
-  2026-12-04); each placed in the 26c districts; a `crash_link` added where a crash was linked.
+  2026-12-04); each placed in the 26d districts; a `crash_link` added where a crash was linked.
 - NYPD station houses: NYPD's addresses as published, geocoded by BetaNYC with the City's own
   address file (PAD, as normalized for NYC Planning Labs' GeoSearch), in DuckDB, without a web
   geocoder. The address is read as written first; then "64-2" in Queens is read as 64-02, "19 1/2"
